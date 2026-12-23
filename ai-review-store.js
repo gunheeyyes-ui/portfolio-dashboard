@@ -8,6 +8,8 @@ import {
 } from "node:fs";
 import path from "node:path";
 
+import { scanJsonlSync } from "./server/derived/jsonl.mjs";
+
 export const AI_REVIEW_STORE_VERSION = "ai-review-store-v1";
 
 function ensureParent(filePath) {
@@ -39,6 +41,15 @@ function readJsonl(filePath) {
       try { return JSON.parse(line); } catch { return null; }
     })
     .filter(Boolean);
+}
+
+function readReviewedRows(filePath, reviews) {
+  const reviewed = new Set(reviews.map((review) => `${review.signalDate}:${review.code}`));
+  const rows = [];
+  scanJsonlSync(filePath, (row) => {
+    if (row && reviewed.has(`${row.signalDate}:${row.code}`)) rows.push(row);
+  });
+  return rows;
 }
 
 function finite(value) {
@@ -124,9 +135,11 @@ export function createAiReviewStore({ dataDir }) {
     return { recorded: true, reason: "RECORDED", count: newRows.length };
   }
 
-  function buildSummary() {
+  // The derived store passes precomputed `strategyRows`; without them only the
+  // reviewed rows of the 50 MB history are kept while streaming it.
+  function buildSummary({ strategyRows = null } = {}) {
     const reviews = readJsonl(historyFile);
-    const strategyRows = readJsonl(strategyHistoryFile);
+    strategyRows ??= readReviewedRows(strategyHistoryFile, reviews);
     const strategyByKey = new Map(strategyRows.map((row) => [`${row.signalDate}:${row.code}`, row]));
     const joined = reviews.map((review) => {
       const performance = strategyByKey.get(`${review.signalDate}:${review.code}`);

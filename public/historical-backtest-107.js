@@ -66,7 +66,7 @@ el("historicalFilter").addEventListener("change", (event) => {
   render();
 });
 
-fetch("/historical-backtest-107.json", {cache: "no-store"}).then((r) => {
+fetch("/historical-backtest-107.json", {cache: "no-cache"}).then((r) => {
   if (!r.ok) throw Error(`HTTP ${r.status}`);
   return r.json();
 }).then((json) => {

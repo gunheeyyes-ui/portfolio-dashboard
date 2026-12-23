@@ -1,0 +1,31 @@
+[Unit]
+Description=Stock radar digest to Telegram
+After=network-online.target portfolio-dashboard.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=gunhee-bot
+WorkingDirectory=/opt/portfolio-dashboard
+# Optional: DASHBOARD_USERNAME / DASHBOARD_PASSWORD when the dashboard asks for a login.
+EnvironmentFile=-/etc/radar-digest.env
+ExecStart=/usr/bin/node --max-old-space-size=48 /opt/portfolio-dashboard/notify/send-radar-digest.mjs
+StateDirectory=radar-digest
+StateDirectoryMode=0700
+UMask=0077
+# Longest case: waiting for the 10:25 or 16:50 limit, then Telegram retries.
+TimeoutStartSec=90min
+MemoryMax=128M
+Nice=5
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

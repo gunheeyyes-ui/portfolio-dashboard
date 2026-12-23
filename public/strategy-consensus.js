@@ -1,3 +1,4 @@
+import { finite } from "./lib/num.js";
 import {
   RANKERS,
   enabledStrategies,
@@ -18,10 +19,6 @@ export const STRATEGY_AXES = [
 const BASE_STRATEGIES = enabledStrategies();
 const AXIS_ORDER = new Map(STRATEGY_AXES.map((axis, index) => [axis.id, index]));
 const AXIS_LABEL = new Map(STRATEGY_AXES.map((axis) => [axis.id, axis.label]));
-
-function finite(value) {
-  return value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value));
-}
 
 export function strategyAxes(strategy) {
   const id = String(strategy?.id ?? "");

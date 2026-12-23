@@ -1,3 +1,4 @@
+import { finite } from "./lib/num.js";
 import { evaluateBaseConsensus } from "./strategy-consensus.js";
 
 export const SIMULATION_V2_HORIZONS = [1, 3, 5, 10, 20];
@@ -7,10 +8,6 @@ export const SIMULATION_V2_COHORTS = [
   { id: "core", label: "🔥 핵심후보" },
   { id: "strong", label: "⭐ 강한후보" }
 ];
-
-function finite(value) {
-  return value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value));
-}
 
 function average(values) {
   const clean = values.filter(finite).map(Number);

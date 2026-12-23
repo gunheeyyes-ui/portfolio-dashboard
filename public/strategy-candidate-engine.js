@@ -1,3 +1,4 @@
+import { finite, numberOrNull } from "./lib/num.js";
 import { rankMarketRowsV2, reboundRankingTier } from "./rebound-ranking-v2.js";
 import { simulationCategory } from "./simulation-category.js";
 import {
@@ -22,14 +23,6 @@ const FEATURED_SET = new Set(FEATURED_STRATEGY_IDS);
 const ALL_STRATEGIES = enabledStrategies();
 const STRATEGY_INDEX = new Map(ALL_STRATEGIES.map((strategy, index) => [strategy.id, index]));
 const SIGNAL_KEYS = ["R", "F", "F2", "B", "H2", "H3"];
-
-function finite(value) {
-  return value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value));
-}
-
-function numberOrNull(value) {
-  return finite(value) ? Number(value) : null;
-}
 
 function boolOrNull(source, value) {
   return source ? value === true : null;

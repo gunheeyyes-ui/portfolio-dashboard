@@ -2,6 +2,8 @@ import {
   buildEntryReviewCandidates,
   mergeEntryCandidates
 } from "./entry-review-candidates.js";
+import { fetchJson } from "./lib/api.js";
+import { finite, fmtInt, fmtNum, pct, price, stockLink, toneClass, won } from "./lib/format.js";
 
 const state = {
   data: null,
@@ -9,36 +11,6 @@ const state = {
   reviewCandidates: [],
   reviewLoaded: false
 };
-
-const fmtWon = new Intl.NumberFormat("ko-KR", { style: "currency", currency: "KRW", maximumFractionDigits: 0 });
-const fmtNum = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 1 });
-const fmtInt = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
-
-function finite(value) {
-  return value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value));
-}
-
-function won(value) {
-  return fmtWon.format(Math.round(value ?? 0));
-}
-
-function price(value) {
-  return value ? `${fmtInt.format(Math.round(value))}원` : "-";
-}
-
-function pct(value) {
-  if (!finite(value)) return "-";
-  const n = Number(value);
-  return `${n >= 0 ? "+" : ""}${fmtNum.format(n)}%`;
-}
-
-function tone(value) {
-  return (value ?? 0) >= 0 ? "positive" : "negative";
-}
-
-function naverStockUrl(code) {
-  return `https://stock.naver.com/domestic/stock/${code}/price`;
-}
 
 function badgeClass(category) {
   if (category === "분할 후보" || category === "우선 검토") return "buy";
@@ -54,11 +26,7 @@ async function loadSimulation({ record = false, force = false } = {}) {
   if (record) params.set("record", "1");
   if (force) params.set("force", "1");
   if (force) params.set("t", Date.now());
-  const response = await fetch(`/api/simulation${params.toString() ? `?${params}` : ""}`, {
-    signal: AbortSignal.timeout(240000)
-  });
-  if (!response.ok) throw new Error((await response.json()).error ?? "simulation failed");
-  state.data = await response.json();
+  state.data = await fetchJson(`/api/simulation${params.toString() ? `?${params}` : ""}`, { timeoutMs: 240000 });
   state.loading = false;
   render();
 }
@@ -79,8 +47,8 @@ function renderMetrics() {
   const coreCount = rows.filter((row) => row.coreCandidate).length;
   const strongCount = rows.filter((row) => row.strongCandidate).length;
   const metrics = [
-    ["현재 보유", `${summary.openCount ?? 0}개`, `과거 진입 후 보유 중 · 평가손익 ${won(summary.openPnlAmount ?? 0)} · ${pct(summary.openPnlPct ?? 0)}`, tone(summary.openPnlAmount)],
-    ["과거 청산", `${summary.closedCount ?? 0}건`, `이미 종료된 거래 · 실현 ${won(summary.realizedPnlAmount ?? 0)} · ${pct(summary.realizedPnlPct ?? 0)}`, tone(summary.realizedPnlAmount)],
+    ["현재 보유", `${summary.openCount ?? 0}개`, `과거 진입 후 보유 중 · 평가손익 ${won(summary.openPnlAmount ?? 0)} · ${pct(summary.openPnlPct ?? 0)}`, toneClass(summary.openPnlAmount)],
+    ["과거 청산", `${summary.closedCount ?? 0}건`, `이미 종료된 거래 · 실현 ${won(summary.realizedPnlAmount ?? 0)} · ${pct(summary.realizedPnlPct ?? 0)}`, toneClass(summary.realizedPnlAmount)],
     ["승률", pct(summary.winRate ?? 0), "종료된 시뮬 기준", (summary.winRate ?? 0) >= 50 ? "positive" : ""],
     ["오늘 검토후보", `${rows.length || actualCount}개`, `현재 신호 · 🔥 핵심 ${coreCount} · ⭐ 강한 ${strongCount} · ✅ 진입판정 ${actualCount}`, "watch-text"]
   ];
@@ -145,7 +113,7 @@ function renderTodayCandidates() {
         <span class="badge buy">${entryLabel(row)}</span>
         <small>${row.market || row.sourceLabel || "시장"}${row.actualEntry ? " · 오늘 진입판정" : " · 검토후보"}</small>
       </div>
-      <a class="stock-link sim-name" href="${naverStockUrl(row.code)}" target="_blank" rel="noopener noreferrer">${row.name}</a>
+      ${stockLink(row, "stock-link sim-name")}
       <div class="cell-sub">${row.code} · ${price(row.price)} · 전일 ${pct(row.changeRate)}</div>
       <div class="sim-mini">
         <span>Leader <b>${leaderText}</b></span>
@@ -171,14 +139,14 @@ function renderOpenPositions() {
   document.querySelector("#openPositions").innerHTML = rows.length ? rows.map((row) => `
     <tr>
       <td>
-        <a class="stock-link" href="${naverStockUrl(row.code)}" target="_blank" rel="noopener noreferrer">${row.name}</a>
+        ${stockLink(row)}
         <div class="cell-sub">${row.code} · ${row.sourceLabel}</div>
       </td>
       <td><span class="badge ${badgeClass(row.category)}">보유 중</span><div class="cell-sub">진입 ${row.entryDate ?? "-"} · 당시 ${row.category}</div></td>
       <td><b>${row.entryDate ?? "-"}</b><div class="cell-sub">${price(row.entryPrice)}</div></td>
       <td>${price(row.lastPrice)}</td>
       <td>
-        <b class="${tone(row.pnlPct)}">${pct(row.pnlPct)}</b>
+        <b class="${toneClass(row.pnlPct)}">${pct(row.pnlPct)}</b>
         <div class="cell-sub">${won(row.pnlAmount)}</div>
       </td>
       <td>${row.heldDays}/${row.targetDays}일</td>
@@ -198,7 +166,7 @@ function renderClosedPositions() {
   document.querySelector("#closedPositions").innerHTML = rows.length ? rows.slice(0, 50).map((row) => `
     <tr>
       <td>
-        <a class="stock-link" href="${naverStockUrl(row.code)}" target="_blank" rel="noopener noreferrer">${row.name}</a>
+        ${stockLink(row)}
         <div class="cell-sub">${row.code} · ${row.sourceLabel}</div>
       </td>
       <td><span class="badge ${badgeClass(row.category)}">${row.category}</span></td>
@@ -206,7 +174,7 @@ function renderClosedPositions() {
       <td>${price(row.entryPrice)}</td>
       <td>${price(row.exitPrice)}</td>
       <td>
-        <b class="${tone(row.pnlPct)}">${pct(row.pnlPct)}</b>
+        <b class="${toneClass(row.pnlPct)}">${pct(row.pnlPct)}</b>
         <div class="cell-sub">${won(row.pnlAmount)}</div>
       </td>
       <td>${row.exitReason ?? "관찰 종료"}</td>

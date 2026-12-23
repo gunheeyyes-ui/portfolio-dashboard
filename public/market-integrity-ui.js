@@ -1,17 +1,12 @@
-const fmt = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 2 });
+import { fetchJson, sharedJson } from "./lib/api.js";
+import { finite, toneClass } from "./lib/format.js";
 
-function finite(value) {
-  return value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value));
-}
+const fmt = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 2 });
 
 function pct(value) {
   if (!finite(value)) return "—";
   const n = Number(value);
   return `${n > 0 ? "+" : ""}${fmt.format(n)}%`;
-}
-
-function tone(value) {
-  return finite(value) && Number(value) < 0 ? "negative" : "positive";
 }
 
 function reasonText(reason) {
@@ -87,9 +82,9 @@ function renderIntegrity(integrity, paper) {
     const q = Number(h3.quarantined ?? 0) + Number(h5.quarantined ?? 0);
     return `<tr>
       <td><b>${label}</b></td>
-      <td><span class="${tone(h3.raw?.avgReturnPct)}">${pct(h3.raw?.avgReturnPct)}</span> → <b class="${tone(h3.comparable?.avgReturnPct)}">${pct(h3.comparable?.avgReturnPct)}</b><div class="cell-sub">n ${h3.raw?.n ?? 0} → ${h3.comparable?.n ?? 0}</div></td>
-      <td><span class="${tone(h5.raw?.avgReturnPct)}">${pct(h5.raw?.avgReturnPct)}</span> → <b class="${tone(h5.comparable?.avgReturnPct)}">${pct(h5.comparable?.avgReturnPct)}</b><div class="cell-sub">n ${h5.raw?.n ?? 0} → ${h5.comparable?.n ?? 0}</div></td>
-      <td><b class="${tone(p5.totalReturnPct)}">${pct(p5.totalReturnPct)}</b><div class="cell-sub">${p5.completedTrades ?? 0}건 · MDD ${pct(p5.realizedMaxDrawdownPct)}</div></td>
+      <td><span class="${toneClass(h3.raw?.avgReturnPct)}">${pct(h3.raw?.avgReturnPct)}</span> → <b class="${toneClass(h3.comparable?.avgReturnPct)}">${pct(h3.comparable?.avgReturnPct)}</b><div class="cell-sub">n ${h3.raw?.n ?? 0} → ${h3.comparable?.n ?? 0}</div></td>
+      <td><span class="${toneClass(h5.raw?.avgReturnPct)}">${pct(h5.raw?.avgReturnPct)}</span> → <b class="${toneClass(h5.comparable?.avgReturnPct)}">${pct(h5.comparable?.avgReturnPct)}</b><div class="cell-sub">n ${h5.raw?.n ?? 0} → ${h5.comparable?.n ?? 0}</div></td>
+      <td><b class="${toneClass(p5.totalReturnPct)}">${pct(p5.totalReturnPct)}</b><div class="cell-sub">${p5.completedTrades ?? 0}건 · MDD ${pct(p5.realizedMaxDrawdownPct)}</div></td>
       <td>${q}건</td>
     </tr>`;
   }).join("");
@@ -100,7 +95,7 @@ function renderIntegrity(integrity, paper) {
       <td>${row.signalDate}<div class="cell-sub">${row.market}</div></td>
       <td><b>${row.name || row.code}</b><div class="cell-sub">${row.code}</div></td>
       <td>${row.horizon === 0 ? "0D" : `${row.horizon}D`}</td>
-      <td class="${tone(row.netReturnPct)}"><b>${pct(row.netReturnPct)}</b></td>
+      <td class="${toneClass(row.netReturnPct)}"><b>${pct(row.netReturnPct)}</b></td>
       <td>${(row.reasons ?? []).map(reasonText).join(" · ")}</td>
     </tr>`).join("") : `<tr><td colspan="5" class="loading">현재 격리된 가격단절/특수종목 결과가 없습니다.</td></tr>`;
 }
@@ -108,13 +103,10 @@ function renderIntegrity(integrity, paper) {
 async function loadMarketIntegrity() {
   ensurePanel();
   try {
-    const [integrityResponse, paperResponse] = await Promise.all([
-      fetch("/api/simulation-integrity", { signal: AbortSignal.timeout(20000) }),
-      fetch("/api/paper-auto", { signal: AbortSignal.timeout(20000) })
+    const [integrity, paper] = await Promise.all([
+      fetchJson("/api/simulation-integrity"),
+      sharedJson("/api/paper-auto").catch(() => null)
     ]);
-    if (!integrityResponse.ok) throw new Error(`integrity HTTP ${integrityResponse.status}`);
-    const integrity = await integrityResponse.json();
-    const paper = paperResponse.ok ? await paperResponse.json() : null;
     renderIntegrity(integrity, paper);
   } catch (error) {
     const status = document.querySelector("#marketIntegrityStatus");

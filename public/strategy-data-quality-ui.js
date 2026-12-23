@@ -1,7 +1,7 @@
 import { evaluateResearchQualityGate } from "./strategy-quality-gate.js";
 import { classifyOosGaps } from "./strategy-oos-gap-reasons.js";
+import { escapeHtml as esc } from "./lib/format.js";
 const $=(id)=>document.getElementById(id);
-const esc=(v)=>String(v??"").replace(/[&<>"']/g,x=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[x]));
 const num=(v)=>Number(v||0).toLocaleString("ko-KR");
 const badge=(s)=>s==="PASS"?"통과":s==="WARN"?"주의":s==="UNKNOWN"?"미확인":"검증 차단";
 function renderPitCorrection(report) {
@@ -75,11 +75,11 @@ function show(data,live,evidence,pit,pitCorrection) {
    : "원본 OHLC 재대조 파일을 조회할 수 없습니다. 검증 미완료 상태를 유지합니다.";
 }
 Promise.all([
- fetch("/strategy-data-quality.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw Error("audit HTTP "+r.status);return r.json();}),
- fetch("/api/strategy-validation",{cache:"no-store"}).then(r=>{if(!r.ok)throw Error("OOS HTTP "+r.status);return r.json();}),
- fetch("/strategy-extreme-price-evidence.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null),
- fetch("/strategy-pit-readiness.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null),
- fetch("/strategy-pit-price-only.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null)
+ fetch("/strategy-data-quality.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("audit HTTP "+r.status);return r.json();}),
+ fetch("/api/strategy-validation",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("OOS HTTP "+r.status);return r.json();}),
+ fetch("/strategy-extreme-price-evidence.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).catch(()=>null),
+ fetch("/strategy-pit-readiness.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).catch(()=>null),
+ fetch("/strategy-pit-price-only.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).catch(()=>null)
 ]).then(([data,live,evidence,pit,pitCorrection])=>show(data,live,evidence,pit,pitCorrection)).catch(e=>{
  $("auditGate").innerHTML=`<strong>실전 자동매매 데이터 게이트: 차단</strong><span>${esc(e.message)} · 검사결과 조회 불가, 실패 우선 적용</span>`;
  $("auditDatesStatus").textContent="누락 기간 미확인 — 차단";

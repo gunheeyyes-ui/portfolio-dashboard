@@ -1,7 +1,7 @@
 import { buildCandidateGuide } from "./strategy-candidate-guide.js";
 import { evaluateResearchQualityGate } from "./strategy-quality-gate.js";
+import { escapeHtml } from "./lib/format.js";
 const $ = (key) => document.getElementById(key);
-const escapeHtml=(value)=>String(value??"").replace(/[&<>"']/g,(x)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[x]));
 const pct=(v)=> v===null||v===undefined||!Number.isFinite(Number(v))?"—":`${v>0?"+":""}${Number(v).toFixed(2)}%`;
 const cls=(v)=>v>0?"positive":v<0?"negative":"";
 const number=(x)=>Number(x??0).toLocaleString("ko-KR");
@@ -134,9 +134,9 @@ for(const control of $("expFilter").querySelectorAll("button"))control.addEventL
 $("expOrder").addEventListener("change",(ev)=>{sortBy=ev.target.value;renderOverview();});
 $("expStrategy").addEventListener("change",(ev)=>{selectedId=ev.target.value;renderDetails();});
 Promise.all([
-  fetch("/strategy-experiments.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw Error("과거 실험 "+r.status);return r.json();}),
-  fetch("/api/strategy-validation?market=ALL",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null),
-  fetch("/strategy-data-quality.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null)
+  fetch("/strategy-experiments.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("과거 실험 "+r.status);return r.json();}),
+  fetch("/api/strategy-validation?market=ALL",{cache:"no-cache"}).then(r=>r.ok?r.json():null).catch(()=>null),
+  fetch("/strategy-data-quality.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).catch(()=>null)
 ]).then(([model,oosData,auditData])=>{
   db=model;
   if(db.schema!=="strategy-robustness-browser-v1"||db.accounts?.length!==107)throw Error("107개 실험자료 누락");

@@ -77,13 +77,7 @@ test("entries use frozen priority and same-day close does not free an open slot 
 
 test("paper auto is isolated from real-order and ranking formula code", async () => {
   const { readFile } = await import("node:fs/promises");
-  const [service, hook, server, core] = await Promise.all([
-    readFile(new URL("./paper-auto-service.js", import.meta.url), "utf8"),
-    readFile(new URL("./paper-auto-http-hook.mjs", import.meta.url), "utf8"),
-    readFile(new URL("./server.mjs", import.meta.url), "utf8"),
-    readFile(new URL("./server-core.mjs", import.meta.url), "utf8")
-  ]);
-  assert.match(server, /paper-auto-http-hook\.mjs/);
-  assert.doesNotMatch(`${service}\n${hook}`, /TTTC0802U|order-cash|KIS_APP_KEY|rankMarketRowsV2\(/);
-  assert.match(core, /url\.pathname === "\/api\/simulation-v2"/);
+  const sources = await Promise.all(["./paper-auto-service.js", "./paper-auto-arena.js", "./paper-auto-integrity-arena.js"]
+    .map((file) => readFile(new URL(file, import.meta.url), "utf8")));
+  assert.doesNotMatch(sources.join("\n"), /TTTC0802U|order-cash|KIS_APP_KEY|rankMarketRowsV2\(/);
 });

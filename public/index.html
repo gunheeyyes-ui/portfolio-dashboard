@@ -3,15 +3,38 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Portfolio Signal Dashboard</title>
+    <title>주식 레이더 · 오늘 종목 후보</title>
     <link rel="stylesheet" href="/styles.css">
     <link rel="stylesheet" href="/home-entry-compact.css">
+    <script>
+      // Ask for the data before the modules download; lib/market-data.js picks this up.
+      window.__marketScreenerRequest = fetch("/api/market-screener?limit=100&market=ALL", { signal: AbortSignal.timeout(180000) });
+      window.__marketScreenerRequest.catch(() => {});
+      try { document.documentElement.style.setProperty("--shortlist-rows", localStorage.getItem("shortlistRows") || "16"); } catch {}
+    </script>
+    <link rel="modulepreload" href="/index-entry-review.js">
+    <link rel="modulepreload" href="/index-entry-review-core.js">
+    <link rel="modulepreload" href="/home-candidates.js">
+    <link rel="modulepreload" href="/home-candidate-freshness.js">
+    <link rel="modulepreload" href="/home-ai-review.js">
+    <link rel="modulepreload" href="/strategy-candidate-engine.js">
+    <link rel="modulepreload" href="/strategy-oos-registry.js">
+    <link rel="modulepreload" href="/entry-review-candidates.js">
+    <link rel="modulepreload" href="/rebound-ranking-v2.js">
+    <link rel="modulepreload" href="/simulation-category.js">
+    <link rel="modulepreload" href="/lib/market-data.js">
+    <link rel="modulepreload" href="/lib/format.js">
+    <link rel="modulepreload" href="/lib/num.js">
+    <link rel="modulepreload" href="/lib/api.js">
+    <link rel="modulepreload" href="/app.js">
+    <link rel="modulepreload" href="/home-explorer.js">
+    <link rel="modulepreload" href="/entry-transition.js">
   </head>
   <body>
     <main class="shell">
       <header class="topbar">
         <div>
-          <p class="eyebrow">Daily Portfolio Signal</p>
+          <p class="eyebrow">주식 레이더</p>
           <h1>오늘 종목 후보</h1>
           <p class="page-sub">맨 위 진입후보만 먼저 보고, 필요할 때 종합타이밍 → 주도주 → 반등 품질을 자세히 확인합니다.</p>
         </div>
@@ -23,7 +46,6 @@
           <a class="ghost-btn nav-btn" href="/simulator.html"><i class="nav-full">시뮬레이터</i><i class="nav-short">시뮬</i></a>
           <a class="ghost-btn nav-btn" href="/ranking-validation.html"><i class="nav-full">실전검증</i><i class="nav-short">검증</i></a>
           <button id="refreshBtn" class="icon-btn" title="새로고침" aria-label="새로고침">↻</button>
-          <button id="fallbackBtn" class="ghost-btn">스크린샷 기준</button>
         </nav>
       </header>
 
@@ -36,23 +58,23 @@
         <div class="section-title">
           <div>
             <h2>오늘 진입후보</h2>
-            <p id="homeEntryStatus">백테스트 우선 후보 확인 중</p>
+            <p id="homeEntryStatus">🔥 핵심 · ⭐ 강한 후보 계산 중</p>
           </div>
         </div>
         <section class="score-guide" aria-label="오늘 진입후보 기준">
           <strong>빠른 해석</strong>
           <span><b>🔥 핵심</b> Leader TOP10 + 5전략+ + 3계열+</span>
           <span><b>⭐ 강한</b> Leader A + RS80+ + 3계열+</span>
-          <small>낙폭은 최근 2년 고점 대비 현재가 하락률입니다. Leader는 등급·점수만 표시하며 반등은 Tier·반등우선·반등후보를 함께 봅니다.</small>
+          <small>낙폭은 최근 2년 고점 대비 현재가 하락률입니다. Leader는 등급·점수(A91)만 표시하고, 반등의 우/후 순위는 각각 반등우선·반등후보의 시장 내 순위입니다.</small>
         </section>
         <div class="table-wrap home-entry-table-wrap">
           <table class="holdings-table home-entry-table">
             <thead>
               <tr>
                 <th>후보</th>
-                <th>종목 · 가격/등락</th>
+                <th title="종목명 옆에 현재가·전일·3일 등락과 확인 배지를 함께 표시">종목 · 가격/등락</th>
                 <th title="현재가가 최근 2년 고점보다 얼마나 낮은지 표시">낙폭(2년)</th>
-                <th title="Leader 등급·점수">Leader</th>
+                <th title="Leader 등급·점수. 순위는 KOSPI/KOSDAQ 시장별이라 홈에서는 중복 혼동을 피하려고 숨김">Leader</th>
                 <th title="종합타이밍 = Main 70 + Scout 30">타이밍</th>
                 <th>RS</th>
                 <th>전략·계열</th>
@@ -61,7 +83,7 @@
               </tr>
             </thead>
             <tbody id="homeEntryCandidates">
-              <tr><td colspan="9" class="loading">오늘 후보를 불러오고 있습니다.</td></tr>
+              <tr class="home-entry-message"><td colspan="9" class="loading">시장 200종목에서 백테스트 우선 후보를 찾고 있습니다.</td></tr>
             </tbody>
           </table>
         </div>
@@ -102,16 +124,55 @@
           <span class="legend-tier">순위색 = <b class="legend-tier-chip t1">T1 최우선</b> · <b class="legend-tier-chip t2">T2 하락정지</b> · <b class="legend-tier-chip t3">T3 저위험</b> · <b class="legend-tier-chip t6">T6 제외</b></span><span>신규/유지/재진입 = 직전 확정 거래일 대비</span><span>낙폭 = 2년 고점 대비</span><span>Risk↓ 낮을수록 좋음</span><span>Stab↑ 높을수록 좋음</span><span>RS = 20일 상대강도(참고용)</span><span>타이밍 = 기존 Main 70 + Scout 30</span>
         </div>
         <div id="screenerMarkets" class="market-ranking-list">
-          <div class="loading explorer-loading">시장 후보 불러오는 중...</div>
+          <section class="market-ranking-section kospi" data-market="KOSPI">
+            <header class="market-ranking-header"><h3>KOSPI</h3><span>시장 내 독립 순위</span></header>
+            <div class="table-wrap screener-wrap"><table class="screener-table explorer-table">
+              <thead><tr>
+                <th><button class="sort-btn active" data-screener-sort-field="rank" type="button" title="Tier = 반등후보 검토 우선순위이며, 종목의 종합등급이나 매수등급이 아닙니다.&#10;(T2는 '매수 2등급'이라는 뜻이 아닙니다.)&#10;&#10;T1 최우선 · T2 하락정지 · T3 저위험&#10;T4~T5 후순위 · T6 제외">순위 <span data-screener-sort-icon="rank">●</span></button></th>
+                <th>종목</th>
+                <th><button class="sort-btn" data-screener-sort-field="rs20" type="button" title="RS(20D)&#10;최근 20거래일 수익률을 같은 시장(KOSPI/KOSDAQ) 종목끼리 비교한 상대강도.&#10;0~99이며 높을수록 최근 시장 대비 강함.&#10;매수신호 또는 Ranking 점수가 아님.">RS <span data-screener-sort-icon="rs20">↕</span></button></th>
+                <th><button class="sort-btn" data-screener-sort-field="leader" type="button">주도 <span data-screener-sort-icon="leader">↕</span></button></th>
+                <th><button class="sort-btn" data-screener-sort-field="drawdown" type="button">낙폭 <span data-screener-sort-icon="drawdown">↕</span></button></th>
+                <th><button class="sort-btn" data-screener-sort-field="risk" type="button">Risk <span data-screener-sort-icon="risk">↕</span></button></th>
+                <th><button class="sort-btn" data-screener-sort-field="stabilize" type="button">Stab <span data-screener-sort-icon="stabilize">↕</span></button></th>
+                <th><button class="sort-btn" data-screener-sort-field="liquidity" type="button">거래강도 <span data-screener-sort-icon="liquidity">↕</span></button></th>
+                <th><button class="sort-btn" data-screener-sort-field="timing" type="button">타이밍 <span data-screener-sort-icon="timing">↕</span></button></th>
+                <th>판정</th>
+              </tr></thead>
+              <tbody><tr><td colspan="10" class="loading explorer-loading">시장 후보 불러오는 중...</td></tr></tbody>
+            </table></div>
+          </section>
+          <section class="market-ranking-section kosdaq" data-market="KOSDAQ">
+            <header class="market-ranking-header"><h3>KOSDAQ</h3><span>시장 내 독립 순위</span></header>
+            <div class="table-wrap screener-wrap"><table class="screener-table explorer-table">
+              <thead><tr>
+                <th><button class="sort-btn active" data-screener-sort-field="rank" type="button" title="Tier = 반등후보 검토 우선순위이며, 종목의 종합등급이나 매수등급이 아닙니다.&#10;(T2는 '매수 2등급'이라는 뜻이 아닙니다.)&#10;&#10;T1 최우선 · T2 하락정지 · T3 저위험&#10;T4~T5 후순위 · T6 제외">순위 <span data-screener-sort-icon="rank">●</span></button></th>
+                <th>종목</th>
+                <th><button class="sort-btn" data-screener-sort-field="rs20" type="button" title="RS(20D)&#10;최근 20거래일 수익률을 같은 시장(KOSPI/KOSDAQ) 종목끼리 비교한 상대강도.&#10;0~99이며 높을수록 최근 시장 대비 강함.&#10;매수신호 또는 Ranking 점수가 아님.">RS <span data-screener-sort-icon="rs20">↕</span></button></th>
+                <th><button class="sort-btn" data-screener-sort-field="leader" type="button">주도 <span data-screener-sort-icon="leader">↕</span></button></th>
+                <th><button class="sort-btn" data-screener-sort-field="drawdown" type="button">낙폭 <span data-screener-sort-icon="drawdown">↕</span></button></th>
+                <th><button class="sort-btn" data-screener-sort-field="risk" type="button">Risk <span data-screener-sort-icon="risk">↕</span></button></th>
+                <th><button class="sort-btn" data-screener-sort-field="stabilize" type="button">Stab <span data-screener-sort-icon="stabilize">↕</span></button></th>
+                <th><button class="sort-btn" data-screener-sort-field="liquidity" type="button">거래강도 <span data-screener-sort-icon="liquidity">↕</span></button></th>
+                <th><button class="sort-btn" data-screener-sort-field="timing" type="button">타이밍 <span data-screener-sort-icon="timing">↕</span></button></th>
+                <th>판정</th>
+              </tr></thead>
+              <tbody><tr><td colspan="10" class="loading explorer-loading">시장 후보 불러오는 중...</td></tr></tbody>
+            </table></div>
+          </section>
         </div>
       </section>
 
+      <div id="portfolioArea">
       <section class="metrics" id="metrics"></section>
 
       <section class="action-strip">
         <div class="section-title">
-          <h2>단기 신호 현황</h2>
-          <p id="sourceLabel">데이터 확인 중</p>
+          <div>
+            <h2>단기 신호 현황</h2>
+            <p id="sourceLabel">데이터 확인 중</p>
+          </div>
+          <button id="fallbackBtn" class="ghost-btn" type="button" hidden>스크린샷 기준</button>
         </div>
         <div class="action-grid" id="actionGrid"></div>
       </section>
@@ -165,6 +226,7 @@
           </div>
         </section>
       </section>
+      </div>
     </main>
     <script type="module" src="/index-entry-review.js"></script>
     <script type="module" src="/app.js"></script>

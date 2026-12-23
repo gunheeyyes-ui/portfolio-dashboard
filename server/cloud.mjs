@@ -1,0 +1,189 @@
+// Cloud mode: persisted snapshot, scheduled refreshes and their quality gate.
+import path from "node:path";
+
+import {
+  CLOUD_SNAPSHOT_SCHEMA,
+  cloudFullDataMode,
+  createCloudSnapshotManager,
+  createSnapshotStore,
+  kstParts,
+  marketRefreshQualityIssue,
+  scheduledRefreshKind
+} from "../cloud-dashboard-runtime.js";
+import { CLOUD_MODE, DASHBOARD_DATA_DIR } from "./config.mjs";
+import { kisMetricsDelta, kisMetricsSnapshot } from "./kis-client.mjs";
+import { fetchQuoteWithKrxFallback } from "./market-data.mjs";
+import { buildSnapshot } from "./portfolio.mjs";
+import { buildMarketScreener } from "./screener.mjs";
+import { recordDailySimulation } from "./simulation-ledger.mjs";
+import { mapLimit, structuredLog, withRetry } from "./util.mjs";
+
+function assertFullRefreshQuality(marketScreener, portfolioSnapshot) {
+  const qualityIssue = marketRefreshQualityIssue(marketScreener, {
+    minMarketRows: process.env.CLOUD_MIN_MARKET_ROWS || 80,
+    minLiveRatio: process.env.CLOUD_MIN_LIVE_RATIO || 0.9
+  });
+  if (qualityIssue) throw new Error(qualityIssue);
+  if (!Array.isArray(portfolioSnapshot?.rows) || !portfolioSnapshot.rows.length) {
+    throw new Error("Portfolio refresh returned no rows");
+  }
+}
+
+function buildCloudEnvelope({ marketScreener, portfolioSnapshot, dataMode, startedAt, previousSnapshot, metrics }) {
+  const completedAt = new Date();
+  const marketCounts = {
+    KOSPI: marketScreener.rows?.KOSPI?.length ?? 0,
+    KOSDAQ: marketScreener.rows?.KOSDAQ?.length ?? 0
+  };
+  return {
+    schemaVersion: CLOUD_SNAPSHOT_SCHEMA,
+    generatedAt: completedAt.toISOString(),
+    marketDataAsOf: marketScreener.marketDataAsOf ?? previousSnapshot?.marketDataAsOf ?? null,
+    refreshStartedAt: startedAt.toISOString(),
+    refreshCompletedAt: completedAt.toISOString(),
+    refreshDurationMs: completedAt.getTime() - startedAt.getTime(),
+    dataMode,
+    marketCounts,
+    marketScreener,
+    portfolio: portfolioSnapshot,
+    refresh: {
+      status: "SUCCESS",
+      lastSuccessAt: completedAt.toISOString(),
+      lastAttemptAt: startedAt.toISOString(),
+      lastError: null,
+      kis: metrics,
+      rssBytes: process.memoryUsage().rss
+    }
+  };
+}
+
+async function performCloudFullRefresh({ previousSnapshot, startedAt, reason }) {
+  const before = kisMetricsSnapshot();
+  const screenerLimit = Math.min(150, Math.max(60, Number(process.env.CLOUD_SCREENER_LIMIT || 100)));
+  const marketScreener = await buildMarketScreener(screenerLimit, true, "ALL");
+  const portfolioSnapshot = await buildSnapshot(true, true);
+  assertFullRefreshQuality(marketScreener, portfolioSnapshot);
+  const tradingDate = marketScreener.marketDataAsOf;
+  const today = kstParts().date;
+  if (reason === "schedule" && tradingDate && tradingDate !== today) {
+    throw new Error(`MARKET_CLOSED_OR_NO_EOD_DATA: latest trading date ${tradingDate}`);
+  }
+  return buildCloudEnvelope({
+    marketScreener,
+    portfolioSnapshot,
+    dataMode: cloudFullDataMode({ tradingDate }),
+    startedAt,
+    previousSnapshot,
+    metrics: kisMetricsDelta(before)
+  });
+}
+
+async function performCloudIntradayRefresh({ previousSnapshot, startedAt }) {
+  if (!previousSnapshot) return performCloudFullRefresh({ previousSnapshot, startedAt, reason: "bootstrap" });
+  const before = kisMetricsSnapshot();
+  const failures = [];
+  const rows = {};
+  for (const market of ["KOSPI", "KOSDAQ"]) {
+    rows[market] = await mapLimit(previousSnapshot.marketScreener.rows[market], 3, async (row) => {
+      try {
+        const quote = await withRetry(() => fetchQuoteWithKrxFallback(row.code, true), 2);
+        return {
+          ...row,
+          price: quote.price ?? row.price,
+          quote: { ...(row.quote ?? {}), ...quote },
+          live: Boolean(quote.price),
+          changeRate: quote.changeRate ?? row.changeRate,
+          tradingValue: quote.tradingValue ?? row.tradingValue
+        };
+      } catch (error) {
+        failures.push({ code: row.code, market, message: error.message });
+        return row;
+      }
+    });
+  }
+  const totalRows = rows.KOSPI.length + rows.KOSDAQ.length;
+  if (failures.length > Math.max(10, totalRows * 0.1)) {
+    throw new Error(`Intraday quote coverage failed: ${failures.length}/${totalRows}`);
+  }
+  let portfolioSnapshot = previousSnapshot.portfolio;
+  try {
+    portfolioSnapshot = await buildSnapshot(true, false);
+  } catch (error) {
+    failures.push({ type: "portfolio", message: error.message });
+  }
+  const now = new Date().toISOString();
+  const marketScreener = {
+    ...previousSnapshot.marketScreener,
+    asOf: now,
+    rows,
+    intradayErrors: failures
+  };
+  return buildCloudEnvelope({
+    marketScreener,
+    portfolioSnapshot,
+    dataMode: "INTRADAY_PARTIAL",
+    startedAt,
+    previousSnapshot,
+    metrics: kisMetricsDelta(before)
+  });
+}
+
+const cloudStore = CLOUD_MODE ? createSnapshotStore({
+  snapshotFile: path.join(DASHBOARD_DATA_DIR, "latest-snapshot.json"),
+  stateFile: path.join(DASHBOARD_DATA_DIR, "refresh-state.json")
+}) : null;
+let refreshListener = () => {};
+
+/** Called after every successful refresh, once the new snapshot is served. */
+export function onCloudRefresh(listener) {
+  refreshListener = listener;
+}
+
+export const cloudManager = CLOUD_MODE ? createCloudSnapshotManager({
+  store: cloudStore,
+  logger: (event, fields) => {
+    structuredLog(event, fields);
+    if (event === "REFRESH_SUCCESS") refreshListener();
+  },
+  performRefresh: ({ kind, ...context }) => kind === "intraday"
+    ? performCloudIntradayRefresh(context)
+    : performCloudFullRefresh(context)
+}) : null;
+const cloudSchedulerState = {
+  lastIntradayAttemptAt: null,
+  lastEodAttemptAt: null,
+  lastEodTradingDate: null,
+  marketClosedDate: null
+};
+
+export function startCloudScheduler() {
+  if (!cloudManager) return;
+  const loaded = cloudManager.load();
+  cloudSchedulerState.lastEodTradingDate = loaded?.dataMode === "EOD_FULL" ? loaded.marketDataAsOf : null;
+  const tick = () => {
+    const now = new Date();
+    const kind = scheduledRefreshKind({
+      date: now,
+      state: cloudSchedulerState,
+      intradayIntervalMinutes: Number(process.env.CLOUD_INTRADAY_INTERVAL_MINUTES || 10),
+      eodHour: Number(process.env.CLOUD_EOD_HOUR || 15),
+      eodMinute: Number(process.env.CLOUD_EOD_MINUTE || 50)
+    });
+    if (!kind || cloudManager.getState().isRefreshing) return;
+    if (kind === "intraday") cloudSchedulerState.lastIntradayAttemptAt = now.toISOString();
+    else cloudSchedulerState.lastEodAttemptAt = now.toISOString();
+    const task = cloudManager.run(kind, "schedule");
+    task.promise.then((snapshot) => {
+      if (kind !== "full") return;
+      cloudSchedulerState.lastEodTradingDate = snapshot.marketDataAsOf;
+      recordDailySimulation("schedule-eod", cloudManager.getSnapshot());
+    }).catch((error) => {
+      if (/MARKET_CLOSED_OR_NO_EOD_DATA/.test(error.message)) cloudSchedulerState.marketClosedDate = kstParts(now).date;
+    });
+  };
+  setInterval(tick, 30_000).unref();
+  setTimeout(() => {
+    if (!cloudManager.getSnapshot()) cloudManager.run("full", "bootstrap");
+    else tick();
+  }, 250).unref();
+}
