@@ -17,6 +17,8 @@ import { defaultWaitUntil, digestWarning } from "../server/alerts/radar-digest.m
 const WINDOW = { morning: ["09:00", "12:00"], close: ["15:50", "20:00"] };
 const TELEGRAM_LIMIT = 4096;
 const KEEP_RECORD_DAYS = 60;
+// A start after the time limit (systemd retry) may meet a radar that is just restarting.
+const MIN_FAILED_POLLS = 5;
 const ACTIONS = ["SEND", "WAIT", "WARN", "SKIP"];
 
 export function configFromEnv(env = process.env) {
@@ -251,6 +253,7 @@ async function waitForDigest({ config, slot, today, clock, sleep, log }) {
   const warning = (reason, message) => ({ slot, action: "WARN", reason, items: [], text: digestWarning({ slot, today, message }) });
   let last = null;
   let noted = "";
+  let failedPolls = 0;
   for (;;) {
     let note;
     try {
@@ -258,6 +261,7 @@ async function waitForDigest({ config, slot, today, clock, sleep, log }) {
       if (last.action !== "WAIT") return last;
       note = `waiting: ${last.reason}`;
     } catch (error) {
+      failedPolls += 1;
       note = `radar not usable: ${describe(error)}`;
       if (error.status === 401) {
         // Waiting does not fix a wrong or missing password.
@@ -270,7 +274,8 @@ async function waitForDigest({ config, slot, today, clock, sleep, log }) {
 
     const now = kstDateTime(clock());
     const until = last?.waitUntil ?? defaultWaitUntil(slot, today);
-    if (now.date !== today || now.time >= until) break;
+    const unreachable = noted.startsWith("radar not usable");
+    if (now.date !== today || (now.time >= until && !(unreachable && failedPolls < MIN_FAILED_POLLS))) break;
     await sleep(config.pollMs);
   }
   if (last && noted.startsWith("waiting")) return { ...last, action: "WARN" };

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -16,7 +16,7 @@ Object.assign(process.env, {
   KIS_APP_SECRET: "test",
   KIS_BASE_URL: "http://127.0.0.1:9"
 });
-const { onTrackersIdle, recordsSettled, scheduleRankingLiveMaintenance } = await import("./server/live-trackers.mjs");
+const { latestRecordedClose, onTrackersIdle, recordsSettled, scheduleRankingLiveMaintenance, scheduleStrategyOosMaintenance } = await import("./server/live-trackers.mjs");
 const { createGate } = await import("./server/worker-gate.mjs");
 
 after(() => rmSync(dataDir, { recursive: true, force: true }));
@@ -134,4 +134,30 @@ test("heavy jobs run one at a time and a failure does not block the next", async
   const results = await Promise.allSettled([job("a", true), job("b"), job("c")]);
   assert.deepEqual(results.map((result) => result.status), ["rejected", "fulfilled", "fulfilled"]);
   assert.deepEqual(events, ["a:start", "a:end", "b:start", "b:end", "c:start", "c:end"]);
+});
+
+test("a close refused for missing quotes still has to be recorded; an already recorded one is done", async (t) => {
+  t.mock.method(console, "log", () => {});
+  t.mock.method(console, "error", () => {});
+  for (const reason of ["DEGRADED_REFRESH", "ALREADY_RECORDED"]) {
+    nextFork(t, () => {
+      const child = new EventEmitter();
+      child.kill = () => {};
+      child.send = () => setImmediate(() => child.emit("message", { type: "done", value: { recorded: false, reason } }));
+      return child;
+    });
+    await untilIdle(() => {
+      scheduleStrategyOosMaintenance(nextDay(3));
+      return reason === "DEGRADED_REFRESH" ? assert.rejects(recordsSettled(), /DEGRADED_REFRESH/) : recordsSettled();
+    });
+  }
+});
+
+test("a restart trusts only a close that both trackers have recorded", () => {
+  const write = (name, value) => writeFileSync(path.join(process.env.DASHBOARD_DATA_DIR, name), JSON.stringify(value));
+  write("strategy-oos-state.json", { recordedDates: ["2026-12-23", "2026-12-24"] });
+  write("ranking-live-summary.json", { dates: ["2026-12-23", "2026-12-22"] });
+  assert.equal(latestRecordedClose(), "2026-12-23");
+  write("ranking-live-summary.json", {});
+  assert.equal(latestRecordedClose(), null);
 });

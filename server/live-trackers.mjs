@@ -52,8 +52,8 @@ export function onTrackersIdle(listener) {
 
 /**
  * Resolves once the most recently scheduled close has been handled by both
- * trackers (recorded, or refused for a stated reason); rejects when a recording
- * failed, so the day still has to be recorded.
+ * trackers (recorded, or refused for good); rejects when a recording failed or was
+ * refused because too many quotes were missing, so the day still has to be recorded.
  */
 export function recordsSettled() {
   return Promise.all(Object.values(latestRecord));
@@ -157,8 +157,12 @@ export function scheduleRankingLiveMaintenance({ payload = null, historyByCode =
 // whole strategy registry costs no additional KIS calls for todays universe.
 export function scheduleStrategyOosMaintenance({ payload = null, historyByCode = null, record = false } = {}) {
   if (record && payload) {
-    latestRecord.strategy = enqueue(recordJobs, recordMessage("strategy", payload, historyByCode));
-    latestRecord.strategy
+    const recording = enqueue(recordJobs, recordMessage("strategy", payload, historyByCode));
+    latestRecord.strategy = recording.then((outcome) => {
+      if (outcome.reason === "DEGRADED_REFRESH") throw new Error("close refused: DEGRADED_REFRESH");
+    });
+    latestRecord.strategy.catch(() => {}); // reported by recordsSettled()
+    recording
       .then((outcome) => structuredLog("STRATEGY_OOS_SNAPSHOT", {
         recorded: outcome.recorded === true,
         reason: outcome.reason,
@@ -179,6 +183,13 @@ export function scheduleStrategyOosMaintenance({ payload = null, historyByCode =
     .finally(() => {
       strategyMaintenanceRunning = false;
     });
+}
+
+/** The newest close that both trackers have recorded; null when one of them has none. */
+export function latestRecordedClose() {
+  const strategy = strategyOosHealthSummary().latestRecordedDate;
+  const ranking = readJsonFileSafe(RANKING_LIVE_SUMMARY_FILE, {})?.dates?.[0] ?? null;
+  return strategy && ranking ? [strategy, ranking].sort()[0] : null;
 }
 
 export function strategyOosHealthSummary() {

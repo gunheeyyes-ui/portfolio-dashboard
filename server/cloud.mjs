@@ -11,7 +11,7 @@ import {
   scheduledRefreshKind
 } from "../cloud-dashboard-runtime.js";
 import { CLOUD_MODE, DASHBOARD_DATA_DIR } from "./config.mjs";
-import { recordsSettled, strategyOosHealthSummary } from "./live-trackers.mjs";
+import { latestRecordedClose, recordsSettled } from "./live-trackers.mjs";
 import { kisMetricsDelta, kisMetricsSnapshot } from "./kis-client.mjs";
 import { fetchQuoteWithKrxFallback } from "./market-data.mjs";
 import { buildSnapshot } from "./portfolio.mjs";
@@ -158,9 +158,11 @@ export const cloudManager = CLOUD_MODE ? createCloudSnapshotManager({
  */
 export function createSchedulerTick({ manager, recorded = recordsSettled, latestRecordedDate, onEod = recordDailySimulation }) {
   const loaded = manager.load();
+  // Keeps the 20 minutes between full refreshes across a restart.
+  const previous = manager.getState();
   const cloudSchedulerState = {
     lastIntradayAttemptAt: null,
-    lastEodAttemptAt: null,
+    lastEodAttemptAt: previous.kind === "full" ? previous.lastAttemptAt ?? null : null,
     lastEodTradingDate: loaded?.dataMode === "EOD_FULL" && loaded.marketDataAsOf === latestRecordedDate ? loaded.marketDataAsOf : null,
     marketClosedDate: null
   };
@@ -194,7 +196,7 @@ export function createSchedulerTick({ manager, recorded = recordsSettled, latest
 
 export function startCloudScheduler() {
   if (!cloudManager) return;
-  const tick = createSchedulerTick({ manager: cloudManager, latestRecordedDate: strategyOosHealthSummary().latestRecordedDate });
+  const tick = createSchedulerTick({ manager: cloudManager, latestRecordedDate: latestRecordedClose() });
   setInterval(tick, 30_000).unref();
   setTimeout(() => {
     if (!cloudManager.getSnapshot()) cloudManager.run("full", "bootstrap");

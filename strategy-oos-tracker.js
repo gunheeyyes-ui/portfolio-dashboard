@@ -937,6 +937,11 @@ export function createStrategyOosTracker({
     const selectionKeys = new Set(loaded.selections.map((row) => `${row.signalDate}|${row.market}|${row.strategyId}`));
     const freshRecords = universeRecords.filter((row) => !recordKeys.has(`${row.signalDate}|${row.market}|${row.code}`));
     const freshSelections = selections.filter((row) => !selectionKeys.has(`${row.signalDate}|${row.market}|${row.strategyId}`));
+    // A half-written last line would swallow the first row appended after it.
+    if (loaded.invalidLines) {
+      writeJsonlRecordsSync(historyFile, loaded.records);
+      writeJsonlRecordsSync(selectionFile, loaded.selections);
+    }
     appendJsonl(historyFile, freshRecords);
     appendJsonl(selectionFile, freshSelections);
 

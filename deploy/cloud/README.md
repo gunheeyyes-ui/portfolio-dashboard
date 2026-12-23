@@ -99,6 +99,7 @@ Each date and slot is sent once. The record is `/var/lib/radar-digest/<date>-<sl
 
 ```bash
 sudo systemd-run --pipe --wait -p User=gunhee-bot -p StateDirectory=radar-digest \
+  -p EnvironmentFile=-/etc/radar-digest.env \
   /usr/bin/node /opt/portfolio-dashboard/notify/send-radar-digest.mjs --slot close --force
 ```
 

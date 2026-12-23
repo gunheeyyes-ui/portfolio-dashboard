@@ -486,3 +486,17 @@ test("표본수 등급 경계와 합의 cohort 메타", async () => {
   assert.equal(summary.meta.conditionStrategyCount, 86);
   assert.ok(summary.markets.ALL.some((row) => row.id === "CONSENSUS_5S_3A"));
 });
+
+test("쓰다 끊긴 마지막 줄이 있어도 다시 기록하면 한 종목도 빠지지 않는다", () => {
+  const { dir, tracker } = tempTracker();
+  const payload = makePayload();
+  const file = path.join(dir, "strategy-oos-history.jsonl");
+  const { addedRecords } = tracker.recordSnapshot(payload, historyMapFor(payload));
+  const whole = readFileSync(file, "utf8");
+  writeFileSync(file, whole.slice(0, Math.floor(whole.length * 0.6)));
+  tracker.recordSnapshot(payload, historyMapFor(payload));
+  const after = readJsonl(file);
+  assert.equal(after.invalidLines, 0);
+  assert.equal(new Set(after.records.map((row) => `${row.market}|${row.code}`)).size, addedRecords);
+  assert.equal(after.records.length, addedRecords);
+});

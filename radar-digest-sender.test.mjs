@@ -179,6 +179,14 @@ test("a radar that is down, refuses or talks nonsense leads to one warning", asy
   }
 });
 
+test("a start after the time limit gives a restarting radar two minutes", async (t) => {
+  const env = await setup(t, { now: "2026-12-24T07:55:00Z", radar: (n) => (n < 4 ? "drop" : { body: digestBody("close") }) });
+  assert.equal((await env.go()).action, "SEND");
+  const down = await setup(t, { now: "2026-12-24T07:55:00Z", radar: () => "drop" });
+  assert.equal((await down.go()).reason, "RADAR_UNREACHABLE");
+  assert.equal(down.sent.length, 1);
+});
+
 test("a refused login is reported at once and by its own name", async (t) => {
   const env = await setup(t, { radar: () => ({ status: 401, body: {} }) });
   assert.equal((await env.go()).reason, "RADAR_LOGIN_FAILED");

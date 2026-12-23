@@ -19,7 +19,7 @@ after(() => rmSync(dataDir, { recursive: true, force: true }));
 const TODAY = "2026-12-24";
 const kst = (time) => Date.parse(`${TODAY}T${time}:00+09:00`);
 
-function setup(t, { loaded = null, latestRecordedDate = "2026-12-23", recorded }) {
+function setup(t, { loaded = null, state = {}, latestRecordedDate = "2026-12-23", recorded }) {
   t.mock.method(console, "log", () => {});
   t.mock.timers.enable({ apis: ["Date"], now: kst("15:51") });
   const runs = [];
@@ -27,7 +27,7 @@ function setup(t, { loaded = null, latestRecordedDate = "2026-12-23", recorded }
   const tick = createSchedulerTick({
     manager: {
       load: () => loaded,
-      getState: () => ({ isRefreshing: false }),
+      getState: () => ({ isRefreshing: false, ...state }),
       getSnapshot: () => snapshot,
       run: (kind) => { runs.push(kind); return { promise: Promise.resolve(snapshot) }; }
     },
@@ -59,4 +59,13 @@ test("after a restart a recorded close is not refreshed again", async (t) => {
   const done = setup(t, { loaded: { dataMode: "EOD_FULL", marketDataAsOf: TODAY }, latestRecordedDate: TODAY, recorded: async () => {} });
   await done.at("16:20");
   assert.deepEqual(done.runs, []);
+});
+
+test("restarts do not shorten the 20 minutes between full refreshes", async (t) => {
+  const state = { kind: "full", lastAttemptAt: new Date(kst("15:51")).toISOString() };
+  const { runs, at } = setup(t, { state, recorded: async () => {} });
+  await at("16:02");
+  assert.deepEqual(runs, []);
+  await at("16:12");
+  assert.deepEqual(runs, ["full"]);
 });
