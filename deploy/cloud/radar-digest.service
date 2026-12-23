@@ -2,9 +2,16 @@
 Description=Stock radar digest to Telegram
 After=network-online.target portfolio-dashboard.service
 Wants=network-online.target
+# At most 6 starts per message: a revoked token must not loop.
+StartLimitIntervalSec=4h
+StartLimitBurst=6
 
 [Service]
 Type=oneshot
+# A failed delivery releases its record, so the next start tries again. It cannot send twice
+# (see README.md), and the time window of the sender ends the retries.
+Restart=on-failure
+RestartSec=5min
 User=gunhee-bot
 WorkingDirectory=/opt/portfolio-dashboard
 # Optional: DASHBOARD_USERNAME / DASHBOARD_PASSWORD when the dashboard asks for a login.

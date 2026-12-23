@@ -118,6 +118,36 @@ if [ -f "$APP_DIR/deploy/cloud/backup.sh" ]; then
   echo "Persistent-data backup: $backup_path"
 fi
 
+# The running service starts its child processes from $APP_DIR, so code that has not
+# passed the tests on this machine must not appear there: it could write to the
+# production history. It is checked in a temporary worktree first.
+CHECK_DIR="$(mktemp -d /var/tmp/portfolio-dashboard-check.XXXXXX)"
+remove_check_dir() {
+  cd "$APP_DIR"
+  git worktree remove --force "$CHECK_DIR" >/dev/null 2>&1 || true
+  rm -rf "$CHECK_DIR"
+  git worktree prune || true
+}
+trap remove_check_dir EXIT
+
+check_target() (
+  cd "$CHECK_DIR" || exit 1
+  for script in server.mjs cloud-dashboard-runtime.js deploy/cloud/oos-quality-cleanup.mjs \
+    public/simulator.js public/simulator-strategy-candidates.js public/strategy-candidate-engine.js \
+    public/simulation-category.js public/strategy-oos-registry.js public/strategy-validation.js; do
+    if [ -f "$script" ] && ! node --check "$script"; then exit 1; fi
+  done
+  npm test
+)
+
+git worktree add --quiet --detach "$CHECK_DIR" "$target"
+if ! check_target; then
+  install -d -m 0755 "$(dirname "$FAILED_SHA_FILE")"
+  printf '%s\n' "$target" > "$FAILED_SHA_FILE"
+  echo "Checks failed for $target; $previous keeps running untouched." >&2
+  exit 1
+fi
+
 rollback() {
   install -d -m 0755 "$(dirname "$FAILED_SHA_FILE")"
   printf '%s\n' "$target" > "$FAILED_SHA_FILE"
@@ -141,39 +171,6 @@ else
 fi
 
 git merge --ff-only "origin/$BRANCH"
-
-if ! node --check server.mjs || ! node --check cloud-dashboard-runtime.js || ! node --check public/simulator.js; then
-  rollback
-  exit 1
-fi
-if [ -f deploy/cloud/oos-quality-cleanup.mjs ] && ! node --check deploy/cloud/oos-quality-cleanup.mjs; then
-  rollback
-  exit 1
-fi
-if [ -f public/simulator-strategy-candidates.js ] && ! node --check public/simulator-strategy-candidates.js; then
-  rollback
-  exit 1
-fi
-if [ -f public/strategy-candidate-engine.js ] && ! node --check public/strategy-candidate-engine.js; then
-  rollback
-  exit 1
-fi
-if [ -f public/simulation-category.js ] && ! node --check public/simulation-category.js; then
-  rollback
-  exit 1
-fi
-if [ -f public/strategy-oos-registry.js ] && ! node --check public/strategy-oos-registry.js; then
-  rollback
-  exit 1
-fi
-if [ -f public/strategy-validation.js ] && ! node --check public/strategy-validation.js; then
-  rollback
-  exit 1
-fi
-if ! npm test; then
-  rollback
-  exit 1
-fi
 
 # The 2026-09-15 refresh exposed a historical ordering bug where an incomplete
 # market payload could be frozen into OOS before the cloud quality gate rejected

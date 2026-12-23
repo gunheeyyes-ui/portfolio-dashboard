@@ -10,6 +10,8 @@ import { cacheGet, cacheSet } from "./ttl-cache.mjs";
 const MARKETS = ["KOSPI", "KOSDAQ"];
 const PREVIOUS_RANKS_TTL_MS = 10 * 60 * 1000;
 const PREVIOUS_RANKS_WAIT_MS = 2500;
+// Stands for ranks that are still being computed; the page asks once more for them.
+const RANKS_PENDING = { signalDate: null, ranks: new Map(), pending: true };
 
 export function cloudSnapshotMeta(snapshot, managerState = {}) {
   if (!snapshot) return null;
@@ -174,7 +176,7 @@ export function createMarketViews({ derived, cloudManager = null }) {
       return null;
     });
     let timer;
-    const timeout = new Promise((resolve) => { timer = setTimeout(resolve, PREVIOUS_RANKS_WAIT_MS, null); });
+    const timeout = new Promise((resolve) => { timer = setTimeout(resolve, PREVIOUS_RANKS_WAIT_MS, RANKS_PENDING); });
     return Promise.race([loading, timeout]).finally(() => clearTimeout(timer));
   }
 
@@ -189,11 +191,12 @@ export function createMarketViews({ derived, cloudManager = null }) {
   }
 
   function ranksTag(previous) {
+    if (previous?.pending) return "pending";
     return previous ? `${previous.signalDate}:${previous.ranks.size}` : "none";
   }
 
   function decorated(payload, previous) {
-    return { ...payload, rows: decorateRows(payload.rows, previous) };
+    return { ...payload, rows: decorateRows(payload.rows, previous), ...(previous?.pending ? { rankMovesPending: true } : {}) };
   }
 
   /** Ready-to-send body of one market page, or null while there is no snapshot. */

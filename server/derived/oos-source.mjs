@@ -224,16 +224,21 @@ export function readOosSource({ historyFile, selectionFile, candidateFile, onRec
     records,
     selections,
     invalidLines,
-    // Full rows are not kept in memory during the pass; without a cache file
-    // (read-only cache directory) they are collected by a second pass.
-    loadCandidates() {
-      if (published) return readCandidateFile(candidateFile);
-      const candidates = [];
-      scanJsonlSync(historyFile, (row) => {
-        if (row && wanted.has(rowKey(row.signalDate, row.market, row.code))) candidates.push(row);
-      });
-      return { simulation, candidates };
-    }
+    loadCandidates: candidateLoader({ published, candidateFile, historyFile, wanted, simulation })
+  };
+}
+
+// Full rows are not kept in memory during the pass; without a cache file
+// (read-only cache directory) they are collected by a second pass. A separate
+// function, because a closure made during the pass would keep all its rows alive.
+function candidateLoader({ published, candidateFile, historyFile, wanted, simulation }) {
+  return () => {
+    if (published) return readCandidateFile(candidateFile);
+    const candidates = [];
+    scanJsonlSync(historyFile, (row) => {
+      if (row && wanted.has(rowKey(row.signalDate, row.market, row.code))) candidates.push(row);
+    });
+    return { simulation, candidates };
   };
 }
 

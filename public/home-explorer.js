@@ -410,8 +410,8 @@ function setMode(mode) {
 
 // 오늘 처음 발생한 진입신호를 먼저 보여주고, 없으면 재진입→유지 순으로 연다.
 // 사용자가 직접 모드를 고른 뒤에는 다시 건드리지 않는다.
-function applyDefaultMode() {
-  if (state.modeTouched) return;
+function applyDefaultMode({ keepSort }) {
+  if (state.modeTouched || (keepSort && state.sort)) return;
   const actionable = allRows(state.screener).filter((row) => row.simCategory?.actionable);
   const has = (key) => actionable.some((row) => transitionOf(row)?.key === key);
   const mode = has("new") ? "entry-new"
@@ -437,9 +437,9 @@ function applyTransitions() {
   }
 }
 
-function showLoaded() {
+function showLoaded({ keepSort = false } = {}) {
   applyTransitions();
-  applyDefaultMode();
+  applyDefaultMode({ keepSort });
   renderExplorer();
 }
 
@@ -450,17 +450,24 @@ export function loadEntryHistory() {
 // The entry history can be slow on the server, so the table waits for it only
 // briefly and is re-sorted into 신규/유지/재진입 when it does arrive.
 export async function showScreener(payload, historyRequest) {
+  // The history of another day would compare the new rows with the wrong previous day.
+  if (state.screener?.marketDataAsOf !== payload.marketDataAsOf) state.history = null;
   state.screener = payload;
   state.error = null;
   state.historyPending = true;
+  let shown = false;
   const history = historyRequest.then((result) => {
     if (state.screener !== payload) return;
     state.history = result ?? state.history;
     state.historyPending = false;
-    showLoaded();
+    // The reader may have sorted the table that was shown without the history.
+    showLoaded({ keepSort: shown });
   });
   await Promise.race([history, new Promise((resolve) => setTimeout(resolve, HISTORY_WAIT_MS))]);
-  if (state.historyPending && state.screener === payload) showLoaded();
+  if (state.historyPending && state.screener === payload) {
+    shown = true;
+    showLoaded();
+  }
 }
 
 export function showScreenerError(message) {

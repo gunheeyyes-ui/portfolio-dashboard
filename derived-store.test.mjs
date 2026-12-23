@@ -3,6 +3,8 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSy
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { gunzipSync } from "node:zlib";
 
 import { createAiReviewStore } from "./ai-review-store.js";
@@ -10,9 +12,10 @@ import { buildCandidateFreshness } from "./candidate-freshness-service.js";
 import { createMarketIndexTracker } from "./market-index-tracker.js";
 import { buildPaperAutoIntegrityArena } from "./paper-auto-integrity-arena.js";
 import { buildRankingLiveSummary, previousRanksFrom } from "./ranking-live-tracker.js";
-import { codeVersion } from "./server/derived/catalog.mjs";
+import { codeVersion, createInputStamps } from "./server/derived/catalog.mjs";
 import { createDerivedStore } from "./server/derived/index.mjs";
 import { lastSignalDates, readJsonlRecordsSync, scanJsonl, writeJsonlRecordsSync } from "./server/derived/jsonl.mjs";
+import { readOosSource } from "./server/derived/oos-source.mjs";
 import { buildSimulationIntegrityModel } from "./simulation-integrity-service.js";
 import { buildSimulationV2ServerModel } from "./simulation-v2-service.js";
 import { enabledStrategies } from "./strategy-oos-registry.js";
@@ -308,13 +311,28 @@ test("a new review shows up without recomputing the history", async (t) => {
   await f.computed(1);
 });
 
-test("a restart serves from disk; a rewritten index file with equal prices changes nothing", async (t) => {
+test("a restart serves from disk; a rewritten index file shows its new update time", async (t) => {
   const f = fixture(t);
   const first = await f.open().get("simulation-v2");
-  writeFileSync(f.file("market-index-history.json"), JSON.stringify({ updatedAt: "2026-10-19T09:00:00.000Z", markets: { KOSPI: f.bars, KOSDAQ: f.bars } }));
-  const second = await f.open().get("simulation-v2");
-  assert.equal(second.etag, first.etag);
+  assert.equal((await f.open().get("simulation-v2")).etag, first.etag);
   await f.computed(1);
+  writeFileSync(f.file("market-index-history.json"), JSON.stringify({ updatedAt: "2026-10-19T09:00:00.000Z", markets: { KOSPI: f.bars, KOSDAQ: f.bars } }));
+  const store = f.open();
+  await store.warm("test");
+  assert.equal((await store.getObject("simulation-v2")).health.indexUpdatedAt, "2026-10-19T09:00:00.000Z");
+});
+
+test("reading the input stamps never keeps the index file from being replaced", async (t) => {
+  const f = fixture(t);
+  const readStamps = createInputStamps(f.dataDir);
+  const tracker = createMarketIndexTracker({ file: f.file("market-index-history.json") });
+  for (let index = 0; index < 60; index += 1) {
+    const reading = readStamps();
+    for (let turn = 0; turn < index % 6; turn += 1) await new Promise(setImmediate);
+    tracker.mergeMany({ KOSPI: [{ ...f.bars[0], close: index }], KOSDAQ: [] });
+    await reading;
+  }
+  assert.deepEqual(readdirSync(f.dataDir).filter((name) => name.endsWith(".tmp")), []);
 });
 
 test("a cache of other code is never used and gets removed; damaged packs are recomputed", async (t) => {
@@ -326,6 +344,22 @@ test("a cache of other code is never used and gets removed; damaged packs are re
   await until(() => readdirSync(directory).every((file) => file.includes(".newcode.")));
   for (const file of readdirSync(directory)) truncateSync(path.join(directory, file), Math.floor(statSync(path.join(directory, file)).size / 2));
   same(await f.open({ version: "newcode" }).getObject("paper-auto"), buildPaperAutoIntegrityArena({ ...f.rows, marketStatuses: f.rows.statuses }));
+});
+
+test("results of files newer than this process are not stored under its version", async (t) => {
+  const f = fixture(t);
+  let onDisk = "running";
+  const store = f.open({ readCodeVersion: () => onDisk });
+  const before = await store.get("simulation-integrity");
+  const status = { ...f.rows.statuses[0], code: f.rows.records[1].code };
+  appendFileSync(f.file("market-status-history.jsonl"), lines([status]));
+  onDisk = "merged, not restarted";
+  await store.warm("during a deploy");
+  await f.computed(1);
+  assert.equal((await store.get("simulation-integrity")).etag, before.etag);
+  onDisk = "running";
+  await store.warm("after a rollback");
+  same(await store.getObject("simulation-integrity"), buildSimulationIntegrityModel({ ...f.rows, marketStatuses: [...f.rows.statuses, status] }));
 });
 
 test("the code version covers the model modules", () => {
@@ -363,6 +397,71 @@ test("a crashed worker: error without a cache, last good answer with one, then r
   await failing.warm("still broken");
   assert.equal((await failing.get("paper-auto")).etag, good.etag);
   assert.equal((await f.open({ version: "v" }).getObject("paper-auto")).diagnostics.marketStatusSnapshots, f.rows.statuses.length + 1);
+});
+
+test("a worker that dies again for the same input answers every request and recovers", async (t) => {
+  const f = fixture(t);
+  const worker = path.join(f.root, "sometimes.mjs");
+  const crash = "process.once('message', () => process.exit(3));";
+  writeFileSync(worker, crash);
+  const store = f.open({ workerFile: worker, version: "v" });
+  await assert.rejects(store.get("paper-auto"), /DERIVED_WORKER_EXIT_3/);
+  const realNow = Date.now;
+  t.after(() => { Date.now = realNow; });
+  Date.now = () => realNow() + 11_000;
+  const answered = (promise) => Promise.race([promise, new Promise((resolve, reject) => { setTimeout(reject, 10_000, new Error("still pending")).unref(); })]);
+  await assert.rejects(answered(store.get("paper-auto")), /DERIVED_WORKER_EXIT_3/);
+  await assert.rejects(answered(store.getObject("status-candidates")), /DERIVED_WORKER_EXIT_3/);
+  writeFileSync(worker, `import ${JSON.stringify(new URL("./server/derived/worker.mjs", import.meta.url).href)};`);
+  Date.now = () => realNow() + 90_000;
+  same(await store.getObject("paper-auto"), buildPaperAutoIntegrityArena({ ...f.rows, marketStatuses: f.rows.statuses }));
+});
+
+test("date-sensitive answers fail with the worker instead of using the wrong previous day", async (t) => {
+  const f = fixture(t);
+  await f.open({ version: "v" }).warm("test");
+  const day = dayRows("2026-10-20", 101);
+  appendFileSync(f.file(HISTORY), lines(day.records));
+  appendFileSync(f.file(SELECTIONS), lines(day.selections));
+  appendFileSync(f.file(RANKING), lines(day.ranking));
+  const crash = path.join(f.root, "crash.mjs");
+  writeFileSync(crash, "process.once('message', () => process.exit(3));");
+  const store = f.open({ workerFile: crash, version: "v" });
+  // The old index is still exact for the day that was just recorded, not for the day after.
+  assert.equal((await store.getObject("previous-ranks", { signalDate: "2026-10-20" })).signalDate, "2026-10-19");
+  await assert.rejects(store.getObject("previous-ranks", { signalDate: "2026-10-21" }), /DERIVED_WORKER_EXIT_3/);
+  await assert.rejects(store.getObject("candidate-freshness", { signalDate: "2026-10-21", candidates: [] }), /DERIVED_WORKER_EXIT_3/);
+});
+
+test("the candidates of the day before come with their names, whether they are ranked today or not", async (t) => {
+  const f = fixture(t);
+  const store = f.open();
+  const answer = await store.getObject("previous-candidates", { signalDate: "2026-10-20" });
+  const candidates = f.rows.records.filter((row) => row.signalDate === "2026-10-19").map((row) => ({ code: row.code, market: row.market, leaderRank: 1 }));
+  const members = buildCandidateFreshness({ ...f.rows, signalDate: "2026-10-20", candidates }).rows.filter((row) => row.status === "MAINTAIN");
+  assert.ok(members.length > 0);
+  assert.equal(answer.previousSignalDate, "2026-10-19");
+  const sorted = (rows) => rows.sort((a, b) => a.code.localeCompare(b.code));
+  assert.deepEqual(sorted(answer.rows), sorted(members.map(({ code, market, previousLeaderRank }) => ({ code, market, name: `종목${code}`, previousLeaderRank }))));
+  assert.deepEqual((await store.getObject("previous-candidates", { signalDate: "2020-01-01" })).rows, []);
+});
+
+test("the rows of the full pass can be released before the simulation is built", async (t) => {
+  const f = fixture(t);
+  const collect = (candidateFile) => {
+    const source = readOosSource({ historyFile: f.file(HISTORY), selectionFile: f.file(SELECTIONS), candidateFile });
+    return { records: new WeakRef(source.records), selections: new WeakRef(source.selections), loadCandidates: source.loadCandidates };
+  };
+  setFlagsFromString("--expose-gc");
+  const gc = runInNewContext("gc");
+  for (const candidateFile of [path.join(f.root, "candidates.jsonl"), null]) {
+    const kept = collect(candidateFile);
+    await new Promise((resolve) => setImmediate(resolve));
+    gc();
+    assert.equal(kept.records.deref(), undefined);
+    assert.equal(kept.selections.deref(), undefined);
+    assert.ok(kept.loadCandidates().candidates.length > 0);
+  }
 });
 
 test("a hanging worker is stopped, and closing never waits for one", async (t) => {
@@ -421,5 +520,10 @@ test("JSONL reading matches a plain split for any chunk size", async (t) => {
   assert.throws(() => writeJsonlRecordsSync(file, [{ a: 1 }, { b: 1n }]));
   assert.equal(readFileSync(file, "utf8"), "", "a failed write leaves the old file");
   assert.deepEqual(readdirSync(f.root).filter((name) => name.endsWith(".tmp")), []);
+  const abandoned = [`${file}.123.1798065345623.tmp`, `${file}.9.1.tmp`];
+  const unrelated = [`${file}.tmp`, `${file}.bak.1.2.tmp`, path.join(f.root, "y.jsonl.1.2.tmp")];
+  for (const name of [...abandoned, ...unrelated]) writeFileSync(name, "partial");
+  writeJsonlRecordsSync(file, [{ a: 1 }]);
+  assert.deepEqual(readdirSync(f.root).filter((name) => name.endsWith(".tmp")).sort(), unrelated.map((name) => path.basename(name)).sort(), "copies of killed rewrites are removed");
   for (const blockBytes of [70, 300, 1 << 20]) assert.deepEqual(await lastSignalDates(f.file(HISTORY), { blockBytes }), ["2026-10-19", "2026-10-16"]);
 });

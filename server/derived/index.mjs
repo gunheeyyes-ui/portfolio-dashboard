@@ -19,6 +19,7 @@
 //   strategy-validation-detail{ strategyId, market, limit }
 //   ranking-validation        { market, signalDate }              signalDate or null
 //   candidate-freshness       { signalDate, candidates }
+//   previous-candidates       { signalDate }                      candidates of the day before: code, market, name, previousLeaderRank
 //   entry-transition-history  -
 //   ai-review-summary         -                                   also refreshes ai-review-summary.json
 //   previous-ranks            { signalDate }                      { signalDate, ranks: { "KOSPI|005930": 1 } }
@@ -87,8 +88,11 @@ export function createDerivedStore({
   settleMs = 3000,
   workerTimeoutMs = 5 * 60 * 1000,
   workerFile = WORKER_FILE,
-  version = codeVersion()
+  readCodeVersion = codeVersion,
+  version = readCodeVersion()
 }) {
+  // The worker loads its modules from disk on every start, the version is this process's.
+  const loadedCode = readCodeVersion();
   // Two data directories may share one cache directory (local captures).
   const directory = path.join(cacheDir, "derived", createHash("sha1").update(path.resolve(dataDir)).digest("hex").slice(0, 8));
   const readStamps = createInputStamps(dataDir);
@@ -104,6 +108,7 @@ export function createDerivedStore({
   let refresh = null;
   let closed = false;
   let detailWithoutCache = null;
+  let codeChangeLogged = false;
 
   const fileFor = (name, key) => path.join(directory, `${name}.${version}.${key}.${name === CANDIDATE_FILE ? "jsonl" : "pack"}`);
   const restored = restore();
@@ -149,6 +154,16 @@ export function createDerivedStore({
     return queued;
   }
 
+  // Between `git merge` and the restart the files on disk are newer than this
+  // process. Their results must not be stored under the old version: after a
+  // rollback they would be served as if the old code had made them.
+  function assertLoadedCode() {
+    if (readCodeVersion() === loadedCode) return;
+    if (!codeChangeLogged) log("DERIVED_CODE_CHANGED", { message: "answers stay as they are until the server restarts" });
+    codeChangeLogged = true;
+    throw new Error("DERIVED_CODE_CHANGED");
+  }
+
   async function execute(batch) {
     if (closed) throw new Error("DERIVED_STORE_CLOSED");
     const { stamps } = await readStamps();
@@ -169,6 +184,9 @@ export function createDerivedStore({
       return !skip;
     });
     if (!tasks.length) return;
+    assertLoadedCode();
+    // A failure of an earlier batch says nothing about this one.
+    for (const task of tasks) failures.delete(task);
 
     const startedAt = Date.now();
     await mkdir(directory, { recursive: true }).catch(() => {});
@@ -297,9 +315,9 @@ export function createDerivedStore({
   /**
    * The pack to answer from. `accept(pack)` decides whether an outdated pack is
    * still good enough; by default only while the change is minutes old. When the
-   * worker fails the last good pack is used, unless the caller is `strict`.
+   * worker fails the last good pack is used, but never one that `accept` refused.
    */
-  async function ready(task, { accept, strict = false } = {}) {
+  async function ready(task, { accept } = {}) {
     if (closed) throw new Error("DERIVED_STORE_CLOSED");
     await restored;
     const { stamps, mtimes } = await readStamps();
@@ -325,7 +343,7 @@ export function createDerivedStore({
       await batch.waiters.get(task).promise;
     } catch (error) {
       const last = slots.get(task).pack;
-      if (!last || closed || strict) throw error;
+      if (!last || closed || accept) throw error;
       return last;
     }
     return slots.get(task).pack;
@@ -365,7 +383,8 @@ export function createDerivedStore({
     return before === previousDateOf(pack.meta.dates, date) ? { latest } : null;
   }
 
-  async function freshness(params) {
+  // Calls `build` with the candidate index and the ranks of the recorded day before `signalDate`.
+  async function dayBefore(params, build) {
     let request;
     try {
       request = parseFreshnessRequest(params);
@@ -384,9 +403,23 @@ export function createDerivedStore({
       const dates = newer && !index.dates.includes(newer.latest) ? [...index.dates, newer.latest].sort() : index.dates;
       const previousDate = previousDateOf(dates, request.signalDate);
       const ranks = previousDate && pack.has(`ranks:${previousDate}`) ? await pack.memo(`ranks:${previousDate}`) : {};
-      return freshnessFromIndex({ ...index, dates }, request, (market, code) => numberOrNull(ranks[`${market}|${code}`]));
+      return build({ request, pack, index: { ...index, dates }, previousDate, rankOf: (market, code) => numberOrNull(ranks[`${market}|${code}`]) });
     });
   }
+
+  const freshness = (params) => dayBefore(params, ({ request, index, rankOf }) => freshnessFromIndex(index, request, rankOf));
+
+  const previousCandidates = ({ signalDate } = {}) => dayBefore({ signalDate }, async ({ request, pack, index, previousDate, rankOf }) => {
+    const names = await pack.memo("candidate-names");
+    return {
+      signalDate: request.signalDate,
+      previousSignalDate: previousDate,
+      rows: Object.entries(index.membership).filter(([, dates]) => dates.includes(previousDate)).map(([key]) => {
+        const [market, code] = key.split("|");
+        return { code, market, name: names[key] ?? null, previousLeaderRank: rankOf(market, code) };
+      })
+    };
+  });
 
   async function previousRanks({ signalDate } = {}) {
     // Without a date the newest recorded day is the answer.
@@ -424,6 +457,7 @@ export function createDerivedStore({
     return responses.remember(reviewStore, `detail|${key}|${JSON.stringify(request)}`, async () => {
       const job = chain.then(() => runExclusive(() => {
         if (closed) throw new Error("DERIVED_STORE_CLOSED");
+        assertLoadedCode();
         return runWorker({ dataDir, detail: request });
       }));
       chain = job.catch(() => {});
@@ -498,9 +532,10 @@ export function createDerivedStore({
   };
   const objects = {
     "candidate-freshness": freshness,
+    "previous-candidates": previousCandidates,
     "previous-ranks": previousRanks,
     "status-candidates": async () => {
-      const pack = await ready("oos-index", { accept: async () => false, strict: true });
+      const pack = await ready("oos-index", { accept: async () => false });
       return pack.use(() => pack.object("status-candidates"));
     }
   };

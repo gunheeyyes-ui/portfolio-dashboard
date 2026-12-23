@@ -1,7 +1,7 @@
 // What the worker produces, and from which input files. Shared by both sides.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -49,22 +49,11 @@ export function keyOf(name, stamps) {
   return hash.digest("hex").slice(0, 16);
 }
 
-/** Size + mtime (ns) of every input; `mtimes` in ms for staleness checks. */
+/**
+ * Size + mtime (ns) of every input; `mtimes` in ms for staleness checks. Only
+ * stat: on Windows a file that is open here could not be replaced meanwhile.
+ */
 export function createInputStamps(dataDir) {
-  let indexes = { stamp: null, content: null };
-
-  // Viewing the simulation page rewrites the index file with an unchanged
-  // series and a new updatedAt, so it is compared by content.
-  async function indexContent(stamp) {
-    if (indexes.stamp !== stamp) {
-      const text = await readFile(path.join(dataDir, INPUT_FILES.indexes), "utf8");
-      let markets;
-      try { markets = JSON.stringify(JSON.parse(text).markets); } catch { markets = text; }
-      indexes = { stamp, content: createHash("sha1").update(String(markets)).digest("hex") };
-    }
-    return indexes.content;
-  }
-
   return async function readStamps() {
     const stamps = {};
     const mtimes = {};
@@ -73,7 +62,6 @@ export function createInputStamps(dataDir) {
         const info = await stat(path.join(dataDir, file), { bigint: true });
         stamps[name] = `${info.size}:${info.mtimeNs}`;
         mtimes[name] = Number(info.mtimeNs / 1_000_000n);
-        if (name === "indexes") stamps[name] = await indexContent(stamps[name]);
       } catch (error) {
         if (error.code !== "ENOENT") throw error;
         stamps[name] = MISSING;

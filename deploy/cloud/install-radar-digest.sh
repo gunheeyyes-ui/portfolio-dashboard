@@ -49,4 +49,11 @@ systemctl enable radar-digest.timer
 systemctl restart radar-digest.timer
 systemctl list-timers radar-digest.timer --no-pager
 
+# The timer stays installed either way; without this a wrong login or an unreadable
+# Telegram config would only show in the first message, or in none.
+if ! dry_run close >/dev/null; then
+  echo "WARNING: the test run failed (reason above). No digest will arrive until it is fixed." >&2
+  echo "Check $ENV_FILE (dashboard login) and that $BOT_USER can read the Telegram config, then run --check." >&2
+fi
+
 echo "Installed. Preview without sending: sudo bash deploy/cloud/install-radar-digest.sh --check"

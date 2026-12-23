@@ -1,7 +1,7 @@
 // /api/entry-transition-history: ACTIONABLE_ALL selections per market plus the
 // recorded trading calendar. The selections come precomputed; the two small
 // JSON files are read when they change.
-import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { INPUT_FILES } from "./catalog.mjs";
@@ -42,19 +42,19 @@ function tradingDatesByMarket(parsed, limitPerMarket = 260) {
   ]));
 }
 
-async function readJson(filePath, fallback) {
+// Synchronous on purpose: both files are small, and on Windows this process could
+// not replace the index file while an asynchronous read has it open.
+function readJson(filePath, fallback) {
   try {
-    return JSON.parse(await readFile(filePath, "utf8"));
+    return JSON.parse(readFileSync(filePath, "utf8"));
   } catch {
     return fallback;
   }
 }
 
-export async function buildEntryTransitionHistory(dataDir, selections) {
-  const [indexes, state] = await Promise.all([
-    readJson(path.join(dataDir, INPUT_FILES.indexes), null),
-    readJson(path.join(dataDir, INPUT_FILES.state), {})
-  ]);
+export function buildEntryTransitionHistory(dataDir, selections) {
+  const indexes = readJson(path.join(dataDir, INPUT_FILES.indexes), null);
+  const state = readJson(path.join(dataDir, INPUT_FILES.state), {});
   const tradingDates = tradingDatesByMarket(indexes);
   return {
     schemaVersion: "entry-transition-history-v2",

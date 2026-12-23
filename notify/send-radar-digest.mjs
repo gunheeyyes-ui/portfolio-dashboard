@@ -22,7 +22,7 @@ const ACTIONS = ["SEND", "WAIT", "WARN", "SKIP"];
 export function configFromEnv(env = process.env) {
   return {
     dashboardUrl: (env.RADAR_DIGEST_DASHBOARD_URL || "http://127.0.0.1:5177").replace(/\/+$/, ""),
-    username: env.DASHBOARD_USERNAME || "",
+    username: env.DASHBOARD_USERNAME || "gunhee", // same default as the server (server/http.mjs)
     password: env.DASHBOARD_PASSWORD || "",
     credentialsFile: env.RADAR_DIGEST_TELEGRAM_CONFIG || "/opt/gunhee-stock-ai/config.json",
     telegramApi: (env.RADAR_DIGEST_TELEGRAM_API || "https://api.telegram.org").replace(/\/+$/, ""),
@@ -140,7 +140,7 @@ async function fetchDigest({ config, slot }) {
   const response = await fetch(`${config.dashboardUrl}/api/radar-digest?slot=${slot}`, {
     headers, signal: AbortSignal.timeout(config.fetchTimeoutMs)
   });
-  if (!response.ok) throw new Error(`radar answered HTTP ${response.status}`);
+  if (!response.ok) throw Object.assign(new Error(`radar answered HTTP ${response.status}`), { status: response.status });
   const digest = await response.json();
   if (digest?.slot !== slot || typeof digest.text !== "string" || !digest.text.trim()
     || !ACTIONS.includes(digest.action) || (digest.action === "SEND") !== (digest.deliver === true)) {
@@ -248,6 +248,7 @@ export function parseArgs(argv) {
 }
 
 async function waitForDigest({ config, slot, today, clock, sleep, log }) {
+  const warning = (reason, message) => ({ slot, action: "WARN", reason, items: [], text: digestWarning({ slot, today, message }) });
   let last = null;
   let noted = "";
   for (;;) {
@@ -258,6 +259,11 @@ async function waitForDigest({ config, slot, today, clock, sleep, log }) {
       note = `waiting: ${last.reason}`;
     } catch (error) {
       note = `radar not usable: ${describe(error)}`;
+      if (error.status === 401) {
+        // Waiting does not fix a wrong or missing password.
+        log(note);
+        return warning("RADAR_LOGIN_FAILED", "레이더 로그인에 실패해 종목을 보내지 못했습니다. 서버의 /etc/radar-digest.env 설정 확인이 필요합니다.");
+      }
     }
     if (note !== noted) log(note);
     noted = note;
@@ -268,10 +274,7 @@ async function waitForDigest({ config, slot, today, clock, sleep, log }) {
     await sleep(config.pollMs);
   }
   if (last && noted.startsWith("waiting")) return { ...last, action: "WARN" };
-  return {
-    slot, action: "WARN", reason: "RADAR_UNREACHABLE", items: [],
-    text: digestWarning({ slot, today, message: "레이더 서버가 응답하지 않아 종목을 보내지 못했습니다. 레이더 점검이 필요합니다." })
-  };
+  return warning("RADAR_UNREACHABLE", "레이더 서버가 응답하지 않아 종목을 보내지 못했습니다. 레이더 점검이 필요합니다.");
 }
 
 export async function run({

@@ -57,6 +57,18 @@ curl -fsS -X POST http://127.0.0.1:5177/api/refresh
 
 Structured journal events include `REFRESH_START`, `REFRESH_SUCCESS`, `REFRESH_FAIL`, `REFRESH_SKIPPED_LOCK`, `SNAPSHOT_LOADED`, and `SNAPSHOT_WRITTEN`. Logs and APIs do not include KIS keys or account numbers.
 
+`OOMPolicy=continue` in the unit keeps the web server running when the kernel kills one of its child processes for memory. `update.sh` does not install unit files, so on a machine installed before this line existed add it once:
+
+```bash
+sudo mkdir -p /etc/systemd/system/portfolio-dashboard.service.d
+printf '[Service]\nOOMPolicy=continue\n' | sudo tee /etc/systemd/system/portfolio-dashboard.service.d/oom.conf
+sudo systemctl daemon-reload
+sudo systemctl restart portfolio-dashboard
+systemctl show portfolio-dashboard -p OOMPolicy   # OOMPolicy=continue
+```
+
+`EOD_RECORD_INCOMPLETE` means the close was refreshed but not recorded; the refresh runs again after 20 minutes, until 18:00.
+
 The validation and paper-trading pages are served from precomputed files in `/var/cache/portfolio-dashboard/derived` (about 80 MB, briefly double while a new set replaces the old one; safe to delete). A child process rebuilds them after the history files change and after every code update that touches the calculation. `DERIVED_COMPUTED` logs its duration (`ms`) and memory (`peakRssMb`); until the first one after such an update, those pages wait for it. The Ranking V2 and strategy records are written by another short-lived child process, never at the same time. `MARKET_STATUS_SNAPSHOT` logs the halt and warning flags, collected right after the close has been recorded and then checked every 30 minutes.
 
 ## Telegram digest
@@ -66,7 +78,8 @@ The validation and paper-trading pages are served from precomputed files in `/va
 - 09:30: the candidates of the previous close, in home page order, with this morning's prices.
 - 16:10: the list confirmed by the 15:50 refresh. The sender waits for it until 16:50.
 - Holidays and weekends: nothing. `server/alerts/krx-calendar.mjs` lists the KRX closed days through 2027; add the next year when KRX publishes it (December). A holiday that is not listed is recognised from quotes that did not move and costs one short notice at 10:25.
-- Radar not refreshed or not answering: one short warning (09:50 or 16:50) instead of the list.
+- Radar not refreshed or not answering: one short warning (09:50 or 16:50) instead of the list. A refused dashboard login is reported at once.
+- Telegram not reachable: the unit starts again every 5 minutes (at most 6 starts) while the time window (09:00-12:00, 15:50-20:00) is open.
 - On a day that opens at 10:00 the morning message leaves after the first refresh with real trades.
 
 ```bash
@@ -96,7 +109,7 @@ cd /opt/portfolio-dashboard
 sudo DASHBOARD_GIT_BRANCH=cloud-dashboard bash deploy/cloud/update.sh
 ```
 
-The updater uses a fast-forward-only pull, runs syntax/tests, restarts the service, and checks the intended local health endpoint. If the health check fails, it restores the previous commit and restarts. For a manual rollback:
+The updater checks out the new commit in a temporary worktree and runs syntax checks and tests there, because the running service loads its child processes from the live directory. If they fail, nothing changes. Otherwise it fast-forwards the live checkout, restarts the service, and checks the intended local health endpoint. If that fails, it restores the previous commit and restarts. For a manual rollback:
 
 ```bash
 cd /opt/portfolio-dashboard

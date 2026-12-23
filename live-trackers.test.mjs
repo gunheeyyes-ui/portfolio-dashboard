@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import childProcess from "node:child_process";
+import { EventEmitter } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
@@ -13,7 +16,7 @@ Object.assign(process.env, {
   KIS_APP_SECRET: "test",
   KIS_BASE_URL: "http://127.0.0.1:9"
 });
-const { onTrackersIdle, scheduleRankingLiveMaintenance } = await import("./server/live-trackers.mjs");
+const { onTrackersIdle, recordsSettled, scheduleRankingLiveMaintenance } = await import("./server/live-trackers.mjs");
 const { createGate } = await import("./server/worker-gate.mjs");
 
 after(() => rmSync(dataDir, { recursive: true, force: true }));
@@ -31,8 +34,7 @@ const readRows = () => readFileSync(path.join(dataDir, "ranking-live-history.jso
 
 function untilIdle(action) {
   const idle = new Promise((resolve) => onTrackersIdle(resolve));
-  action();
-  return idle;
+  return Promise.all([idle, action()]);
 }
 
 test("the tracker process records a close, then fills outcomes from candles held by the server", async () => {
@@ -47,6 +49,76 @@ test("the tracker process records a close, then fills outcomes from candles held
   assert.equal(evaluated[0].entryPrice, 101);
   assert.equal(evaluated[0].outcome3.targetTradingDate, "20260907");
   assert.equal(evaluated[0].outcome3.exitPrice, 109);
+});
+
+// Replaces the next child process; later ones are real again.
+function nextFork(t, replacement) {
+  const { fork } = childProcess;
+  const restore = () => { childProcess.fork = fork; syncBuiltinESMExports(); };
+  childProcess.fork = (...args) => { restore(); return replacement(() => fork(...args)); };
+  syncBuiltinESMExports();
+  t.after(restore);
+}
+
+const nextDay = (day) => ({ payload, historyByCode: new Map([["000001", candles(day)], ["000002", candles(day)]]), record: true });
+const lastDate = () => readRows().at(-1).signalDate;
+
+test("a killed recording is reported to whoever waits for it, and the next attempt records the day", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  nextFork(t, (fork) => {
+    const child = fork();
+    child.kill("SIGKILL");
+    return child;
+  });
+  await untilIdle(() => {
+    scheduleRankingLiveMaintenance(nextDay(2));
+    return assert.rejects(recordsSettled(), /tracker worker exited/);
+  });
+  assert.equal(lastDate(), "2026-09-01");
+  assert.match(logged.mock.calls[0].arguments[0], /ranking-live-tracker/);
+  await untilIdle(() => scheduleRankingLiveMaintenance(nextDay(2)));
+  await recordsSettled();
+  assert.equal(lastDate(), "2026-09-02");
+});
+
+test("a child that cannot even start does not block later jobs", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const failures = [
+    () => { throw Object.assign(new Error("spawn ENOMEM"), { code: "ENOMEM" }); },
+    // Out of file handles: fork() returns a child without a channel and reports later.
+    () => {
+      const child = Object.assign(new EventEmitter(), { kill: () => false });
+      setImmediate(() => child.emit("error", new Error("spawn EMFILE")));
+      return child;
+    }
+  ];
+  for (const [index, failure] of failures.entries()) {
+    nextFork(t, failure);
+    await untilIdle(() => {
+      scheduleRankingLiveMaintenance(nextDay(3 + index));
+      return assert.rejects(recordsSettled());
+    });
+    await untilIdle(() => scheduleRankingLiveMaintenance(nextDay(3 + index)));
+    assert.equal(lastDate(), ["2026-09-03", "2026-09-04"][index]);
+  }
+});
+
+test("a child that never answers is stopped after ten minutes", async (t) => {
+  t.mock.method(console, "error", () => {});
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const signals = [];
+  nextFork(t, () => {
+    setImmediate(() => t.mock.timers.tick(10 * 60 * 1000));
+    return Object.assign(new EventEmitter(), { send() {}, kill: (signal) => signals.push(signal) });
+  });
+  await untilIdle(() => {
+    scheduleRankingLiveMaintenance(nextDay(5));
+    return assert.rejects(recordsSettled(), /tracker worker timeout/);
+  });
+  assert.equal(signals[0], "SIGKILL");
+  t.mock.timers.reset();
+  await untilIdle(() => scheduleRankingLiveMaintenance(nextDay(5)));
+  assert.equal(lastDate(), "2026-09-07");
 });
 
 test("heavy jobs run one at a time and a failure does not block the next", async () => {

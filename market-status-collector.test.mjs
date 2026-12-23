@@ -118,6 +118,15 @@ test("weekend and pre-open checks keep their phase names", async (t) => {
   assert.equal(phaseFor(SIGNAL_DATE, { date: SIGNAL_DATE, weekday: "Fri", minuteOfDay: 15 * 60 + 34 }), null);
 });
 
+test("a failing derived worker does not cost the flags: the files are read directly", async (t) => {
+  const f = setup(t);
+  writeFileSync(path.join(f.dataDir, "strategy-oos-history.jsonl"),
+    `${JSON.stringify({ signalDate: SIGNAL_DATE, market: "KOSPI", code: "000007", name: "가", factors: { mtt: true } })}\n`);
+  f.options.derived.getObject = async () => { throw new Error("DERIVED_WORKER_TIMEOUT"); };
+  assert.equal((await createMarketStatusCollector(f.options).collect()).recorded, 1);
+  assert.deepEqual(f.recorded().map((row) => row.code), ["000007"]);
+});
+
 test("skip reasons: running, no history, no credentials", async (t) => {
   const f = setup(t, { credentials: false });
   const both = await Promise.all([f.collector.collect(), f.collector.collect()]);

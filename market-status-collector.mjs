@@ -153,13 +153,24 @@ export function createMarketStatusCollector({
   // Input stamps for which every candidate was already recorded.
   let settled = null;
 
+  // Flags missed before an entry cannot be added later, so a failing worker must not cost them.
+  async function statusCandidates() {
+    if (!derived) return readStatusCandidates(dataDir);
+    try {
+      return await derived.getObject("status-candidates");
+    } catch (error) {
+      console.error(`[market-integrity] reading the files directly: ${error?.message ?? error}`);
+      return readStatusCandidates(dataDir);
+    }
+  }
+
   async function check() {
     if (!existsSync(inputs[0])) return { skipped: "NO_SIGNAL" };
     if (outsideEveryWindow(kstParts(now()))) return { skipped: "NOT_PREENTRY_WINDOW" };
     const stamps = inputs.map(fileStamp).join("|");
     if (settled === stamps) return { skipped: "NOTHING_PENDING" };
 
-    const { signalDate, rows } = derived ? await derived.getObject("status-candidates") : await readStatusCandidates(dataDir);
+    const { signalDate, rows } = await statusCandidates();
     const phase = signalDate ? phaseFor(signalDate, kstParts(now())) : null;
     if (!signalDate || !phase || !rows.length) return { skipped: !signalDate ? "NO_SIGNAL" : !phase ? "NOT_PREENTRY_WINDOW" : "NO_CANDIDATES" };
     if (!process.env.KIS_APP_KEY || !process.env.KIS_APP_SECRET) return { skipped: "NO_KIS_CREDENTIALS" };

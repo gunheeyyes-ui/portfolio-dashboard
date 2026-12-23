@@ -85,3 +85,22 @@ test("the other history-based pages answer, and revalidate with an ETag", async 
     assert.equal(again.status, 304, target);
   }
 });
+
+test("a screener sent before the previous ranks are ready says so, and only then", async (t) => {
+  const { createMarketViews } = await import("./server/market-views.mjs");
+  const snapshot = { marketScreener: { marketDataAsOf: "2026-09-04", rows: { KOSPI: [{ code: "000001" }], KOSDAQ: [] } } };
+  let arrive;
+  const views = createMarketViews({
+    derived: { getObject: () => new Promise((resolve) => { arrive = resolve; }) },
+    cloudManager: { getSnapshot: () => snapshot, getState: () => ({ status: "idle" }) }
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const first = views.screenerObject();
+  t.mock.timers.tick(2500);
+  assert.equal((await first).rankMovesPending, true);
+  arrive({ signalDate: "2026-09-03", ranks: { "KOSPI|000001": 4 } });
+  await new Promise(setImmediate);
+  const second = await views.screenerObject();
+  assert.equal("rankMovesPending" in second, false);
+  assert.equal(second.rows.KOSPI[0].rankMove.previousRank, 4);
+});

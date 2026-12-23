@@ -194,6 +194,7 @@ export function createRoutes({ derived, views, cloudManager }) {
       slot,
       screener: await views.screenerObject(),
       getFreshness: (params) => derived.getObject("candidate-freshness", params),
+      getPreviousCandidates: (params) => derived.getObject("previous-candidates", params),
       getMarketStatuses: readMarketStatuses,
       radarUrl: process.env.RADAR_PUBLIC_URL || null,
       log: (message) => console.error(`[radar-digest] ${message}`)

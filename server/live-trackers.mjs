@@ -31,6 +31,8 @@ const TRACKER_FILES = {
 
 const WORKER_FILE = fileURLToPath(new URL("./tracker-worker.mjs", import.meta.url));
 const WORKER_HEAP_MB = 640;
+// Far above a normal evaluation (about 80 s of KIS pacing plus the file work).
+const JOB_TIMEOUT_MS = 10 * 60 * 1000;
 
 let rankingMaintenanceRunning = false;
 let strategyMaintenanceRunning = false;
@@ -39,11 +41,22 @@ let strategyMaintenanceRunning = false;
 const recordJobs = [];
 const evaluateJobs = [];
 let draining = false;
+// The newest recording job of each tracker, for recordsSettled().
+const latestRecord = { ranking: null, strategy: null };
 let idleListener = () => {};
 
 /** Called whenever the trackers have finished writing their files. */
 export function onTrackersIdle(listener) {
   idleListener = listener;
+}
+
+/**
+ * Resolves once the most recently scheduled close has been handled by both
+ * trackers (recorded, or refused for a stated reason); rejects when a recording
+ * failed, so the day still has to be recorded.
+ */
+export function recordsSettled() {
+  return Promise.all(Object.values(latestRecord));
 }
 
 function trackerError(error) {
@@ -57,12 +70,20 @@ function strategyTrackerError(error) {
 // A child process per job, not a worker thread: running out of heap in a thread
 // aborts the whole server, and a child hands its memory back to the OS.
 function runJob(job) {
-  const child = fork(WORKER_FILE, [], {
-    serialization: "advanced",
-    // Small young generation: same speed, about 130 MB less resident memory.
-    execArgv: [`--max-old-space-size=${WORKER_HEAP_MB}`, "--max-semi-space-size=4"]
-  });
-  const finished = new Promise((resolve, reject) => {
+  let child;
+  let timer;
+  // fork() and send() can throw at once (no memory, no file handles): inside the
+  // executor that is a rejection like any other failure.
+  return new Promise((resolve, reject) => {
+    child = fork(WORKER_FILE, [], {
+      serialization: "advanced",
+      // Small young generation: same speed, about 130 MB less resident memory.
+      execArgv: [`--max-old-space-size=${WORKER_HEAP_MB}`, "--max-semi-space-size=4"]
+    });
+    timer = setTimeout(() => {
+      reject(new Error("tracker worker timeout"));
+      child.kill("SIGKILL");
+    }, JOB_TIMEOUT_MS);
     child.on("error", reject);
     child.on("exit", (code, signal) => reject(new Error(`tracker worker exited (${signal ?? code})`)));
     child.on("message", async (message) => {
@@ -75,17 +96,22 @@ function runJob(job) {
       );
       if (child.connected) child.send(reply, () => {});
     });
+    child.send({ files: TRACKER_FILES[job.message.tracker], job: job.message }, () => {});
+  }).finally(() => {
+    clearTimeout(timer);
+    child?.kill();
   });
-  child.send({ files: TRACKER_FILES[job.message.tracker], job: job.message }, () => {});
-  return finished.finally(() => child.kill());
 }
 
 async function drainJobs() {
-  while (recordJobs.length || evaluateJobs.length) {
-    const job = recordJobs.shift() ?? evaluateJobs.shift();
-    await runJob(job).then(job.resolve, job.reject);
+  try {
+    while (recordJobs.length || evaluateJobs.length) {
+      const job = recordJobs.shift() ?? evaluateJobs.shift();
+      await runJob(job).then(job.resolve, job.reject);
+    }
+  } finally {
+    draining = false;
   }
-  draining = false;
 }
 
 function enqueue(queue, message, loadHistory = fetchHistory) {
@@ -112,7 +138,8 @@ function recordMessage(tracker, payload, historyByCode) {
 
 export function scheduleRankingLiveMaintenance({ payload = null, historyByCode = null, record = false } = {}) {
   if (record && payload) {
-    enqueue(recordJobs, recordMessage("ranking", payload, historyByCode)).catch(trackerError);
+    latestRecord.ranking = enqueue(recordJobs, recordMessage("ranking", payload, historyByCode));
+    latestRecord.ranking.catch(trackerError);
   }
   if (rankingMaintenanceRunning || !hasKisKeys()) return;
   rankingMaintenanceRunning = true;
@@ -130,7 +157,8 @@ export function scheduleRankingLiveMaintenance({ payload = null, historyByCode =
 // whole strategy registry costs no additional KIS calls for todays universe.
 export function scheduleStrategyOosMaintenance({ payload = null, historyByCode = null, record = false } = {}) {
   if (record && payload) {
-    enqueue(recordJobs, recordMessage("strategy", payload, historyByCode))
+    latestRecord.strategy = enqueue(recordJobs, recordMessage("strategy", payload, historyByCode));
+    latestRecord.strategy
       .then((outcome) => structuredLog("STRATEGY_OOS_SNAPSHOT", {
         recorded: outcome.recorded === true,
         reason: outcome.reason,

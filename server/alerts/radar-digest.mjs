@@ -7,8 +7,8 @@
 //   SKIP  market closed; send nothing
 // `previewText` holds the digest that could be built anyway, for --dry-run and debugging.
 //
-// freshness.rows may hold more stocks than the current candidates: any other stock that was
-// a candidate on the previous signal date is reported as dropped out (see collect-digest.mjs).
+// `items` is cut like the home page list. Whether a stock is still a candidate, new or gone is
+// always decided on the full list.
 import { buildHomeEntryCandidates } from "../../public/home-candidates.js";
 import {
   closedReason, isDateText, kstDateTime, previousTradingDay, sessionHours, weekdayLabel
@@ -51,6 +51,17 @@ function shortDate(date) {
 
 function dayLabel(date) {
   return isDateText(date) ? `${shortDate(date)}(${weekdayLabel(date)})` : "날짜 미상";
+}
+
+function movedClose(date) {
+  return isDateText(date) && sessionHours(date).close > "15:30";
+}
+
+// Today's ranking is only final once the close digest is allowed out, and the close refresh at
+// 15:50 is too early for a session that ends later.
+function rankingBasis(signalDate, today) {
+  if (signalDate === today) return "오늘 장중 잠정치";
+  return movedClose(signalDate) ? `${shortDate(signalDate)} 기준` : `${shortDate(signalDate)} 마감 기준`;
 }
 
 function headline(slot, today) {
@@ -106,7 +117,7 @@ function judge({ slot, screener, today }) {
       action: "WAIT",
       reason: "CLOSE_NOT_CONFIRMED",
       waitUntil,
-      message: `마감 자료가 확정되지 않아 오늘 종목을 보내지 못했습니다. 레이더에 남은 순위는 ${shortDate(asOf)} 마감 기준입니다.`
+      message: `마감 자료가 확정되지 않아 오늘 종목을 보내지 못했습니다. 레이더에 남은 순위는 ${rankingBasis(asOf, today)}입니다.`
     };
   }
 
@@ -163,11 +174,15 @@ function statusByStock(marketStatuses) {
   return latest;
 }
 
+function stockKey(row) {
+  return `${row.market}|${row.code}`;
+}
+
 function buildItems({ screener, freshness, marketStatuses }) {
   const fresh = new Map((freshness?.rows ?? []).map((row) => [`${row.market}|${row.code}`, row]));
   const statuses = statusByStock(marketStatuses);
   const quoteFailed = new Set((screener?.intradayErrors ?? []).map((error) => error?.code).filter(Boolean));
-  return buildHomeEntryCandidates(screener).slice(0, HOME_LIST_LIMIT).map((row, index) => {
+  return buildHomeEntryCandidates(screener).map((row, index) => {
     const freshRow = fresh.get(`${row.market}|${row.code}`) ?? null;
     const status = statuses.get(`${row.market}|${row.code}`) ?? null;
     return {
@@ -179,6 +194,7 @@ function buildItems({ screener, freshness, marketStatuses }) {
       badge: row.coreCandidate ? "핵심" : "강한",
       entryConditionsMet: row.actualEntry === true,
       price: row.price,
+      quoteFailed: quoteFailed.has(row.code),
       changeRate: quoteFailed.has(row.code) ? null : num(row.changeRate),
       leaderRank: row.leaderRank,
       previousLeaderRank: num(freshRow?.previousLeaderRank),
@@ -188,29 +204,33 @@ function buildItems({ screener, freshness, marketStatuses }) {
       freshness: freshRow?.status ?? null,
       streakTradingDays: freshRow?.streakTradingDays ?? null,
       gapTradingDays: freshRow?.gapTradingDays ?? null,
+      lastSeenBefore: freshRow?.lastSeenBefore ?? null,
       officialFlags: flagLabels(status),
-      officialFlagsAsOf: status?.signalDate ?? null
+      officialFlagsAsOf: status?.signalDate ?? null,
+      officialFlagsCheckedAt: status?.checkedAt ?? null
     };
   });
 }
 
-function droppedStocks({ items, freshness, screener }) {
-  const previous = freshness?.previousSignalDate;
-  if (!previous) return [];
-  const current = new Set(items.map((item) => `${item.market}|${item.code}`));
+function droppedStocks({ candidates, previousCandidates, screener }) {
+  const current = new Set(candidates.map(stockKey));
   // The candidate engine leaves out a stock whose indicators failed in this refresh.
   const failed = new Set((screener?.errors ?? []).map((error) => error?.code));
-  const names = new Map(allRows(screener).map((row) => [`${row.market}|${row.code}`, row.name]));
-  return (freshness.rows ?? [])
-    .filter((row) => row.lastSeenBefore === previous && !current.has(`${row.market}|${row.code}`))
-    .map((row) => ({
-      code: row.code,
-      market: row.market,
-      name: clipName(names.get(`${row.market}|${row.code}`) ?? row.code),
-      dataFailed: failed.has(row.code),
-      leaderRank: num(row.currentLeaderRank),
-      previousLeaderRank: num(row.previousLeaderRank)
-    }))
+  const ranked = new Map(allRows(screener).map((row) => [stockKey(row), row]));
+  return (previousCandidates?.rows ?? [])
+    .filter((row) => !current.has(stockKey(row)))
+    .map((row) => {
+      const now = ranked.get(stockKey(row));
+      return {
+        code: row.code,
+        market: row.market,
+        name: clipName(now?.name ?? row.name ?? row.code),
+        dataFailed: failed.has(row.code),
+        ranked: Boolean(now),
+        leaderRank: num(now?.leader?.rank),
+        previousLeaderRank: num(row.previousLeaderRank)
+      };
+    })
     .sort((a, b) => (a.previousLeaderRank ?? 9999) - (b.previousLeaderRank ?? 9999));
 }
 
@@ -230,7 +250,8 @@ function badge(item) {
 }
 
 function priceText(item) {
-  return `${item.price === null ? "가격 미확인" : `${number.format(item.price)}원`} <b>${change(item)}</b>`;
+  if (item.price === null) return `가격 미확인 <b>${change(item)}</b>`;
+  return `${number.format(item.price)}원 <b>${item.quoteFailed ? "(이전 시세, 이번 갱신 실패)" : change(item)}</b>`;
 }
 
 function rankText(item) {
@@ -241,8 +262,10 @@ function rankText(item) {
 }
 
 function freshText(item) {
-  if (item.freshness === "NEW") return "🆕 첫 등장";
-  if (item.freshness === "REENTRY") return `↩️ ${item.gapTradingDays + 1}거래일 만에 복귀`;
+  // The records start on 2026-08-24 and have gaps: neither "first time ever" nor a number of
+  // days away can be claimed.
+  if (item.freshness === "NEW") return "🆕 신규";
+  if (item.freshness === "REENTRY") return item.lastSeenBefore ? `↩️ ${shortDate(item.lastSeenBefore)} 이후 복귀` : "↩️ 복귀";
   if (item.freshness === "MAINTAIN") return `${item.streakTradingDays}일째 유지`;
   return null;
 }
@@ -261,11 +284,12 @@ function nameWithChange(item) {
 }
 
 // Core candidates need Leader top 10 plus enough conditions, so a stock that is still
-// in the top 10 can only have left for lack of conditions.
+// in the top 10, or no lower than the day before, can only have left for lack of conditions.
 function droppedText(item) {
   const why = item.dataFailed ? "지표 수신 실패"
+    : !item.ranked ? "순위권 밖"
     : item.leaderRank === null ? "순위 없음"
-    : item.leaderRank <= 10 ? "조건 부족"
+    : item.leaderRank <= Math.max(10, item.previousLeaderRank ?? 0) ? "조건 부족"
     : `주도 ${item.leaderRank}위로 밀림`;
   return `${escapeHtml(item.name)}(${why})`;
 }
@@ -279,16 +303,19 @@ function groupFlags(items) {
   return groups;
 }
 
-function specialLines({ slot, items, shown, freshness, signalDate, today, caps }) {
+function specialLines({ slot, items, shown, freshness, previousCandidates, signalDate, today, caps }) {
   const lines = [];
   const hidden = items.filter((item) => !shown.has(item.code));
 
   if (slot === "morning" && signalDate === today) {
     lines.push("순위가 오늘 장중에 다시 계산된 잠정치입니다. 마감 후 바뀔 수 있습니다.");
   } else if (slot === "morning" && signalDate !== previousTradingDay(today)) {
-    lines.push(`순위가 오래됐습니다. 직전 거래일(${shortDate(previousTradingDay(today))})이 아니라 ${shortDate(signalDate)} 마감 기준입니다.`);
+    lines.push(`순위가 오래됐습니다. 직전 거래일(${shortDate(previousTradingDay(today))})이 아니라 ${rankingBasis(signalDate, today)}입니다.`);
   }
-  if (slot === "close" && sessionHours(today).close > "15:30") {
+  if (slot === "morning" && signalDate !== today && movedClose(signalDate)) {
+    lines.push(`${shortDate(signalDate)}은 ${sessionHours(signalDate).close}에 끝난 날이라 순위가 마감 전 값일 수 있습니다.`);
+  }
+  if (slot === "close" && movedClose(today)) {
     lines.push(`오늘은 ${sessionHours(today).close}에 장이 끝나는 날이라 순위가 장중 잠정치일 수 있습니다.`);
   }
 
@@ -299,6 +326,14 @@ function specialLines({ slot, items, shown, freshness, signalDate, today, caps }
   const unchecked = items.filter((item) => item.officialFlagsAsOf !== signalDate && !item.officialFlags.length);
   if (unchecked.length === items.length) lines.push("거래소 투자경고·거래정지 지정 여부는 아직 확인 전입니다.");
   else if (unchecked.length) lines.push(`거래소 지정 여부 확인 전: ${nameList(unchecked, caps.names)}`);
+  // Designations are checked once per signal date, right after the close, and new ones take
+  // effect the next morning: the oldest check is what the whole list can be trusted for.
+  const checked = kstDateTime(items.map((item) => item.officialFlagsCheckedAt).filter(Boolean).sort()[0]);
+  if (slot === "morning" && checked && unchecked.length < items.length) {
+    lines.push(checked.date === today
+      ? `거래소 지정은 오늘 ${checked.time} 확인 기준입니다.`
+      : `거래소 지정은 ${shortDate(checked.date)} ${checked.time} 확인 기준이며, 그 뒤 바뀐 지정은 반영되지 않았습니다.`);
+  }
 
   const limit = BIG_MOVE_PCT[slot];
   const movers = hidden.filter((item) => item.changeRate !== null && Math.abs(item.changeRate) >= limit)
@@ -319,10 +354,11 @@ function specialLines({ slot, items, shown, freshness, signalDate, today, caps }
     && freshness.previousSignalDate !== previousTradingDay(signalDate)) {
     lines.push(`신규·순위 변화는 ${shortDate(freshness.previousSignalDate)} 기록과 비교한 값입니다.`);
   }
+  if (slot === "close" && !previousCandidates) lines.push("목록에서 빠진 종목은 이번에 계산하지 못했습니다.");
   return lines;
 }
 
-function restLine({ items, shown, caps }) {
+function restLine({ items, total, shown, caps }) {
   const up = items.filter((item) => item.changeRate !== null && change(item).startsWith("▲")).length;
   const down = items.filter((item) => item.changeRate !== null && change(item).startsWith("▼")).length;
   const core = items.filter((item) => item.badge === "핵심").length;
@@ -330,20 +366,20 @@ function restLine({ items, shown, caps }) {
   const counts = join([`🔥핵심 ${core}`, items.length > core ? `⭐강한 ${items.length - core}` : null, `오름 ${up}`, `내림 ${down}`]);
   return [
     rest.length ? `그 밖의 종목: ${nameList(rest, caps.rest, nameWithChange)}` : null,
-    `전체 ${items.length}종목 (${counts})`
+    `전체 ${total}종목${total > items.length ? ` 중 앞 ${items.length}종목` : ""} (${counts})`
   ].filter(Boolean);
 }
 
-function compose({ slot, today, signalDate, screener, freshness, items, dropped, radarUrl, caps }) {
+function compose({ slot, today, signalDate, screener, freshness, previousCandidates, candidates, items, dropped, radarUrl, caps }) {
   const lines = [headline(slot, today)];
   if (slot === "morning") {
     const at = kstDateTime(screener?.cloud?.generatedAt);
-    lines.push(`가격은 ${at && at.date !== today ? `${shortDate(at.date)} ` : ""}${at?.time ?? "시각 미상"}, 종목과 순위는 ${shortDate(signalDate)} 마감 기준`);
+    lines.push(`가격은 ${at && at.date !== today ? `${shortDate(at.date)} ` : ""}${at?.time ?? "시각 미상"}, 종목과 순위는 ${rankingBasis(signalDate, today)}`);
   }
   const radar = radarUrl ? `<a href="${escapeHtml(radarUrl)}">레이더 열기</a>` : null;
 
   if (!items.length) {
-    lines.push(`${slot === "close" ? "오늘은" : `${shortDate(signalDate)} 마감 기준으로`} 핵심·강한 조건을 채운 종목이 없습니다.`);
+    lines.push(`${slot === "close" ? "오늘은" : `${rankingBasis(signalDate, today)}${signalDate === today ? "로" : "으로"}`} 핵심·강한 조건을 채운 종목이 없습니다.`);
     if (dropped.length && slot === "close") lines.push(`목록에서 빠짐: ${nameList(dropped, caps.names, droppedText)}`);
     if (radar) lines.push(radar);
     return lines.join("\n");
@@ -357,34 +393,40 @@ function compose({ slot, today, signalDate, screener, freshness, items, dropped,
     lines.push(`   ${join([rankText(item), `${item.strategyCount}전략·${item.axisCount}계열`, freshText(item), item.entryConditionsMet ? "레이더 진입 조건 충족" : null])}`);
   }
 
-  const fresh = items.filter((item) => !shown.has(item.code) && ["NEW", "REENTRY"].includes(item.freshness))
+  const isFresh = (item) => ["NEW", "REENTRY"].includes(item.freshness);
+  const fresh = items.filter((item) => !shown.has(item.code) && isFresh(item))
     .sort((a, b) => (a.freshness === "NEW" ? 0 : 1) - (b.freshness === "NEW" ? 0 : 1) || a.position - b.position);
   // The evening message already told who left; repeating it next morning is noise.
   const left = slot === "close" ? dropped : [];
-  if (fresh.length || left.length) {
-    lines.push("", `👀 <b>${slot === "close" ? "새로 볼 종목" : `${shortDate(signalDate)}에 새로 들어온 종목`}</b>`);
+  // Below the cut of the list there is room for the names only.
+  const others = [...fresh.slice(caps.fresh), ...candidates.slice(items.length).filter(isFresh)];
+  if (fresh.length || others.length || left.length) {
+    const title = slot === "close" ? "새로 볼 종목" : `${signalDate === today ? "오늘" : `${shortDate(signalDate)}에`} 새로 들어온 종목`;
+    lines.push("", `👀 <b>${top.some(isFresh) && (fresh.length || others.length) ? "그 밖에 " : ""}${title}</b>`);
     for (const item of fresh.slice(0, caps.fresh)) {
       lines.push(`• ${link(item)} ${priceText(item)}`);
       lines.push(`   ${join([rankText(item), freshText(item)])}`);
       shown.add(item.code);
     }
-    if (fresh.length > caps.fresh) {
-      lines.push(`• 그 외: ${nameList(fresh.slice(caps.fresh), caps.names)}`);
-      for (const item of fresh.slice(caps.fresh)) shown.add(item.code);
+    if (others.length) {
+      lines.push(`• 그 외: ${nameList(others, caps.names)}`);
+      for (const item of others) shown.add(item.code);
     }
     if (left.length) lines.push(`• 목록에서 빠짐: ${nameList(left, caps.names, droppedText)}`);
   }
 
-  const special = specialLines({ slot, items, shown, freshness, signalDate, today, caps });
+  const special = specialLines({ slot, items, shown, freshness, previousCandidates, signalDate, today, caps });
   if (special.length) lines.push("", "⚠️ <b>특기 사항</b>", ...special.map((line) => `• ${line}`));
 
-  lines.push("", ...restLine({ items, shown, caps }));
+  lines.push("", ...restLine({ items, total: candidates.length, shown, caps }));
   if (radar) lines.push(radar);
   lines.push("<i>주도 = 시장별 주도주 순위, 전략·계열 = 통과한 조건 수와 종류 수</i>");
   return lines.join("\n");
 }
 
-export function buildRadarDigest({ slot, screener, freshness = null, marketStatuses = null, now = new Date(), radarUrl = null }) {
+export function buildRadarDigest({
+  slot, screener, freshness = null, previousCandidates = null, marketStatuses = null, now = new Date(), radarUrl = null
+}) {
   if (!DIGEST_SLOTS.includes(slot)) throw new Error("INVALID_DIGEST_SLOT");
   const at = kstDateTime(now);
   if (!at) throw new Error("INVALID_DIGEST_NOW");
@@ -393,11 +435,16 @@ export function buildRadarDigest({ slot, screener, freshness = null, marketStatu
   const verdict = judge({ slot, screener, today });
   const usableFreshness = freshness?.signalDate === signalDate ? freshness : null;
 
-  const items = buildItems({ screener, freshness: usableFreshness, marketStatuses });
-  const dropped = droppedStocks({ items, freshness: usableFreshness, screener });
+  const usablePrevious = previousCandidates?.signalDate === signalDate ? previousCandidates : null;
+
+  const candidates = buildItems({ screener, freshness: usableFreshness, marketStatuses });
+  const items = candidates.slice(0, HOME_LIST_LIMIT);
+  const dropped = droppedStocks({ candidates, previousCandidates: usablePrevious, screener });
   let digest = "";
   for (const caps of [{ fresh: 8, names: 6, rest: 11 }, { fresh: 4, names: 4, rest: 5 }, { fresh: 0, names: 2, rest: 2 }]) {
-    digest = compose({ slot, today, signalDate, screener, freshness: usableFreshness, items, dropped, radarUrl, caps });
+    digest = compose({
+      slot, today, signalDate, screener, freshness: usableFreshness, previousCandidates: usablePrevious, candidates, items, dropped, radarUrl, caps
+    });
     if (digest.length <= DIGEST_MAX_CHARS) break;
   }
 

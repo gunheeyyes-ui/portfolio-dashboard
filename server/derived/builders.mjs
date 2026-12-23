@@ -166,6 +166,7 @@ function readAllOos({ source, candidateFile, emit, wanted }) {
       for (const selection of result.selections) candidates.addSelection(selection);
       const freshness = buildFreshnessIndex(result.selections);
       pack.add("freshness", freshness);
+      pack.add("candidate-names", candidateNames(result.selections, freshness.membership));
       pack.add("actionable", actionableSelections(result.selections));
       pack.add("status-candidates", candidates.result());
       for (const [date, day] of ranks) pack.add(`ranks:${date}`, day);
@@ -174,6 +175,15 @@ function readAllOos({ source, candidateFile, emit, wanted }) {
     });
   }
   return result;
+}
+
+// A stock that dropped out of the ranked universe is in no current file any more.
+function candidateNames(selections, membership) {
+  const names = {};
+  for (const { market, members } of selections) {
+    for (const { code, name } of members) if (Object.hasOwn(membership, `${market}|${code}`)) names[`${market}|${code}`] = name;
+  }
+  return names;
 }
 
 /** Fallback for a read-only cache directory: one detail answer, from source. */

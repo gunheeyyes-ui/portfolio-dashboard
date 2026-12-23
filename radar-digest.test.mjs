@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildHomeEntryCandidates } from "./public/home-candidates.js";
 import { buildRadarDigest, DIGEST_MAX_CHARS } from "./server/alerts/radar-digest.mjs";
-import { collectRadarDigest, freshnessBatches } from "./server/alerts/collect-digest.mjs";
+import { collectRadarDigest } from "./server/alerts/collect-digest.mjs";
 
 const SIGNAL = "2026-12-23";
 const CLOSE_NOW = new Date("2026-12-23T07:10:00Z");
@@ -70,6 +70,17 @@ function freshnessFor(payload, edit = {}) {
   };
 }
 
+// Candidates of the day before; `gone` are stocks that are no candidates any more.
+function previousFor(payload, gone = []) {
+  return {
+    signalDate: payload.marketDataAsOf, previousSignalDate: "2026-12-22",
+    rows: [
+      ...buildHomeEntryCandidates(payload).map((item) => ({ code: item.code, market: item.market, name: item.name, previousLeaderRank: item.leaderRank })),
+      ...gone
+    ]
+  };
+}
+
 function statusRow(index, market, flags = {}, extra = {}) {
   return {
     signalDate: SIGNAL, checkedAt: "2026-12-23T07:03:00Z", market, code: code(index),
@@ -87,7 +98,7 @@ function digest(options) {
   const payload = options.screener;
   return buildRadarDigest({
     slot: "close", now: options.slot === "morning" ? MORNING_NOW : CLOSE_NOW,
-    freshness: payload && freshnessFor(payload), marketStatuses: payload && statusesFor(payload), ...options
+    freshness: payload && freshnessFor(payload), previousCandidates: payload && previousFor(payload), marketStatuses: payload && statusesFor(payload), ...options
   });
 }
 
@@ -143,35 +154,50 @@ test("new and returning names outside the top five get their own section, once",
     screener: payload,
     freshness: freshnessFor(payload, {
       [last.code]: { status: "NEW", streakTradingDays: 1, previousLeaderRank: null },
-      [second.code]: { status: "REENTRY", streakTradingDays: 1, gapTradingDays: 4, previousLeaderRank: 9 },
+      [second.code]: { status: "REENTRY", streakTradingDays: 1, gapTradingDays: 4, lastSeenBefore: "2026-12-15", previousLeaderRank: 9 },
       [first.code]: { status: "NEW", streakTradingDays: 1, previousLeaderRank: 14 }
     })
   }).text;
   const section = text.split("새로 볼 종목")[1];
-  assert.match(section, new RegExp(`>${last.name}</a>.*\\n.*첫 등장`));
-  assert.match(section, new RegExp(`>${second.name}</a>.*\\n.*9→\\d위 · ↩️ 5거래일 만에 복귀`));
+  assert.match(section, new RegExp(`>${last.name}</a>.*\\n.*🆕 신규`));
+  assert.match(section, new RegExp(`>${second.name}</a>.*\\n.*9→\\d위 · ↩️ 12\\/15 이후 복귀`));
   assert.ok(section.indexOf(last.name) < section.indexOf(second.name), "NEW comes before REENTRY");
   assert.doesNotMatch(section, new RegExp(`>${first.name}<`), "already shown on top");
-  assert.match(text, /주도 14→1위 · \d+전략·\d계열 · 🆕 첫 등장/);
+  assert.match(text, /주도 14→1위 · \d+전략·\d계열 · 🆕 신규/);
+  assert.match(text, /👀 <b>그 밖에 새로 볼 종목<\/b>/, "the title does not claim to list the one on top");
   assert.equal(text.split(`>${last.name}<`).length, 2);
 });
 
 test("yesterday's candidates that are gone are named with the cause, in the evening only", () => {
-  const gone = (payload) => {
-    const freshness = freshnessFor(payload);
-    freshness.rows.push(
-      { code: code(51), market: "KOSPI", status: "MAINTAIN", lastSeenBefore: "2026-12-22", currentLeaderRank: 21, previousLeaderRank: 8 },
-      { code: code(151), market: "KOSDAQ", status: "MAINTAIN", lastSeenBefore: "2026-12-22", currentLeaderRank: 9, previousLeaderRank: 3 },
-      { code: code(52), market: "KOSPI", status: "REENTRY", lastSeenBefore: "2026-12-11", currentLeaderRank: 22, previousLeaderRank: 30 }
-    );
-    return freshness;
-  };
-  const payload = screener();
-  const result = digest({ screener: payload, freshness: gone(payload) });
-  assert.deepEqual(result.dropped.map((item) => item.name), ["종목151", "종목51"]);
-  assert.match(result.text, /목록에서 빠짐: 종목151\(조건 부족\), 종목51\(주도 21위로 밀림\)/);
+  const gone = (payload) => previousFor(payload, [
+    { code: code(52), market: "KOSPI", name: "종목52", previousLeaderRank: 22 },
+    { code: code(51), market: "KOSPI", name: "종목51", previousLeaderRank: 8 },
+    { code: code(151), market: "KOSDAQ", name: "종목151", previousLeaderRank: 3 },
+    { code: "300720", market: "KOSPI", name: "한일시멘트", previousLeaderRank: 5 }
+  ]);
+  const edit = (value) => Object.assign(value.rows.KOSDAQ.find((item) => item.code === code(151)), {
+    leader: { rank: 9, score: 40, grade: "C" }, confirmation: {}, strategy: { flags: {} }, scout: {}, combined: {}
+  });
+  const payload = screener({ edit });
+  const result = digest({ screener: payload, previousCandidates: gone(payload) });
+  assert.deepEqual(result.dropped.map((item) => item.name), ["종목151", "한일시멘트", "종목51", "종목52"]);
+  assert.match(result.text, /목록에서 빠짐: 종목151\(조건 부족\), 한일시멘트\(순위권 밖\), 종목51\(주도 20위로 밀림\), 종목52\(조건 부족\)/);
   const morning = morningScreener();
-  assert.doesNotMatch(digest({ slot: "morning", screener: morning, freshness: gone(morning) }).text, /목록에서 빠짐/);
+  assert.doesNotMatch(digest({ slot: "morning", screener: morning, previousCandidates: gone(morning) }).text, /목록에서 빠짐/);
+  assert.match(digest({ screener: payload, previousCandidates: null }).text, /빠진 종목은 이번에 계산하지 못했습니다/);
+});
+
+test("more candidates than the list holds: no false exit, an honest total, new names still named", () => {
+  const payload = screener({ kospi: 10, kosdaq: 10 });
+  const all = buildHomeEntryCandidates(payload);
+  assert.equal(all.length, 20);
+  const result = digest({ screener: payload, freshness: freshnessFor(payload, { [all[17].code]: { status: "NEW", lastSeenBefore: null, previousLeaderRank: null } }) });
+  assert.equal(result.items.length, 16);
+  assert.deepEqual(result.dropped, []);
+  assert.doesNotMatch(result.text, /목록에서 빠짐/);
+  assert.match(result.text, /전체 20종목 중 앞 16종목 \(/);
+  assert.match(result.text, new RegExp(`새로 볼 종목</b>\\n• 그 외: ${all[17].name}\\n`));
+  assert.match(digest({ screener: screener() }).text, /전체 12종목 \(/);
 });
 
 test("official flags use the latest check and the KIS warning grade", () => {
@@ -231,9 +257,8 @@ test("large moves, rank jumps and high risk are reported once, with their thresh
 
 test("comparison date, missing freshness and failed indicators are disclosed", () => {
   const payload = screener({ edit: (value) => { value.errors = [{ code: code(3), type: "scout" }]; } });
-  const freshness = freshnessFor(payload);
-  freshness.rows.push({ code: code(3), market: "KOSPI", status: "MAINTAIN", lastSeenBefore: "2026-12-22", currentLeaderRank: 3, previousLeaderRank: 3 });
-  assert.match(digest({ screener: payload, freshness }).text, /빠짐: 종목3\(지표 수신 실패\)/);
+  const previousCandidates = previousFor(payload, [{ code: code(3), market: "KOSPI", name: "종목3", previousLeaderRank: 3 }]);
+  assert.match(digest({ screener: payload, previousCandidates }).text, /빠짐: 종목3\(지표 수신 실패\)/);
   assert.match(digest({ screener: payload, freshness: null }).text, /신규·유지 여부는 이번에 계산하지 못했습니다/);
   assert.match(digest({ screener: payload, freshness: { ...freshnessFor(payload), signalDate: "2026-12-21" } }).text, /계산하지 못했습니다/);
   assert.match(digest({ screener: payload, freshness: { ...freshnessFor(payload), previousSignalDate: "2026-12-18" } }).text, /12\/18 기록과 비교/);
@@ -272,6 +297,7 @@ test("close waits until the EOD data of today is confirmed", () => {
   assert.deepEqual([intraday.deliver, intraday.action, intraday.reason, intraday.waitUntil], [false, "WAIT", "CLOSE_NOT_CONFIRMED", "16:50"]);
   assert.ok(intraday.text.length < 200);
   assert.match(intraday.text, /마감 자료가 확정되지 않아/);
+  assert.match(intraday.text, /남은 순위는 오늘 장중 잠정치입니다/, "today's close does not exist yet");
   assert.match(intraday.previewText, /먼저 볼 종목/);
   const yesterday = digest({ screener: screener(), now: new Date("2026-12-24T07:10:00Z") });
   assert.equal(yesterday.action, "WAIT");
@@ -294,7 +320,10 @@ test("morning: says that the ranking is yesterday's and shows today's move", () 
   assert.match(result.text, /12\/24\(목\) 아침/);
   assert.match(result.text, /가격은 09:21, 종목과 순위는 12\/23 마감 기준/);
   assert.match(result.text, /▼0\.7%/);
-  assert.doesNotMatch(result.text, /특기 사항/);
+  assert.match(result.text, /특기 사항<\/b>\n• 거래소 지정은 12\/23 16:03 확인 기준이며, 그 뒤 바뀐 지정은 반영되지 않았습니다\.\n\n/);
+  const today = statusesFor(morningScreener()).map((item) => ({ ...item, checkedAt: "2026-12-23T23:05:00Z" }));
+  assert.match(digest({ slot: "morning", screener: morningScreener(), marketStatuses: today }).text, /거래소 지정은 오늘 08:05 확인 기준입니다/);
+  assert.doesNotMatch(digest({ slot: "morning", screener: morningScreener(), marketStatuses: null }).text, /확인 기준/);
 });
 
 test("morning: an old ranking is sent with a warning, an unfinished one is marked provisional", () => {
@@ -303,14 +332,17 @@ test("morning: an old ranking is sent with a warning, an unfinished one is marke
   assert.equal(oldDigest.deliver, true);
   assert.match(oldDigest.text, /순위가 오래됐습니다.*12\/23.*12\/22/);
   const full = morningScreener({ cloud: { dataMode: "INTRADAY_FULL" }, after: (value) => { value.marketDataAsOf = "2026-12-24"; } });
-  assert.match(digest({ slot: "morning", screener: full }).text, /잠정치/);
+  const fullText = digest({ slot: "morning", screener: full, freshness: freshnessFor(full, { [code(6)]: { status: "NEW" } }) }).text;
+  assert.match(fullText, /종목과 순위는 오늘 장중 잠정치\n/);
+  assert.match(fullText, /오늘 새로 들어온 종목/);
+  assert.doesNotMatch(fullText, /12\/24 마감 기준/);
 });
 
 test("morning: a candidate whose quote failed shows no invented move", () => {
   const payload = morningScreener({ after: (value) => { value.intradayErrors = [{ code: code(1), message: "x" }]; } });
   const result = digest({ slot: "morning", screener: payload });
   assert.equal(result.items.find((item) => item.code === code(1)).changeRate, null);
-  assert.match(result.text, /종목1<\/a> 10,001원 <b>등락 미확인/);
+  assert.match(result.text, /종목1<\/a> 10,001원 <b>\(이전 시세, 이번 갱신 실패\)<\/b>/);
 });
 
 test("morning: no refresh since the opening means wait, then warn", () => {
@@ -343,6 +375,15 @@ test("the first session of the year opens at 10:00", () => {
   assert.doesNotMatch(open.text, /순위가 오래됐습니다/, "12/30 is the previous session");
 });
 
+test("the morning after a session that ended late does not call its ranking the close", () => {
+  const payload = morningScreener({ cloud: { generatedAt: "2027-11-19T00:21:00Z" }, after: (value) => { value.marketDataAsOf = "2027-11-18"; } });
+  const { action, text } = digest({ slot: "morning", screener: payload, now: new Date("2027-11-19T00:30:00Z") });
+  assert.equal(action, "SEND");
+  assert.match(text, /종목과 순위는 11\/18 기준\n/);
+  assert.match(text, /11\/18은 16:30에 끝난 날이라 순위가 마감 전 값일 수 있습니다/);
+  assert.doesNotMatch(text, /마감 기준|순위가 오래됐습니다/);
+});
+
 test("weekends and holidays are skipped, not warned about", () => {
   for (const now of ["2026-12-25T00:30:00Z", "2026-12-26T00:30:00Z", "2026-12-31T07:10:00Z", "2027-02-09T00:30:00Z"]) {
     for (const slot of ["morning", "close"]) {
@@ -357,32 +398,23 @@ test("invalid input is refused", () => {
   assert.throws(() => digest({ screener: screener(), now: "x" }), /INVALID_DIGEST_NOW/);
 });
 
-test("collector: batches of 32, candidates first, every stock once", async () => {
-  const payload = screener();
-  const batches = freshnessBatches(payload);
-  assert.ok(batches.every((batch) => batch.length <= 32));
-  const all = batches.flat();
-  assert.equal(all.length, 72);
-  assert.equal(new Set(all.map((item) => item.code)).size, 72);
+test("collector: asks for every candidate, not only the listed ones, and passes the day before on", async () => {
+  const payload = screener({ kospi: 10, kosdaq: 10 });
   const home = buildHomeEntryCandidates(payload).map((item) => item.code);
-  assert.deepEqual(all.slice(0, home.length).map((item) => item.code), home);
-
-  const calls = [];
-  const known = freshnessFor(payload).rows;
   const result = await collectRadarDigest({
     slot: "close", screener: payload, now: CLOSE_NOW,
     getFreshness: async ({ signalDate, candidates }) => {
-      calls.push([signalDate, candidates.length]);
-      return {
-        signalDate, previousSignalDate: "2026-12-22",
-        rows: candidates.map((item) => known.find((entry) => entry.code === item.code)
-          ?? { ...item, status: item.code === code(51) ? "MAINTAIN" : "NEW", lastSeenBefore: item.code === code(51) ? "2026-12-22" : null })
-      };
+      assert.equal(signalDate, SIGNAL);
+      assert.deepEqual(candidates.map((item) => item.code), home);
+      return freshnessFor(payload);
+    },
+    getPreviousCandidates: async ({ signalDate }) => {
+      assert.equal(signalDate, SIGNAL);
+      return previousFor(payload, [{ code: "300720", market: "KOSPI", name: "한일시멘트", previousLeaderRank: 5 }]);
     },
     getMarketStatuses: async ({ signalDate }) => statusesFor(payload).filter((item) => item.signalDate === signalDate)
   });
-  assert.deepEqual(calls, [[SIGNAL, 32], [SIGNAL, 32], [SIGNAL, 8]]);
-  assert.deepEqual(result.dropped.map((item) => item.code), [code(51)]);
+  assert.deepEqual(result.dropped.map((item) => item.name), ["한일시멘트"]);
   assert.doesNotMatch(result.text, /특기 사항/);
 });
 
@@ -391,11 +423,13 @@ test("collector: failing sources do not fail the digest", async () => {
   const result = await collectRadarDigest({
     slot: "close", screener: screener(), now: CLOSE_NOW, log: (line) => logs.push(line),
     getFreshness: async () => { throw new Error("worker down"); },
+    getPreviousCandidates: async () => { throw new Error("worker down"); },
     getMarketStatuses: async () => { throw new Error("no file"); }
   });
   assert.equal(result.deliver, true);
   assert.match(result.text, /계산하지 못했습니다/);
   assert.match(result.text, /아직 확인 전/);
-  assert.equal(logs.length, 2);
+  assert.match(result.text, /빠진 종목은 이번에/);
+  assert.equal(logs.length, 3);
   assert.equal((await collectRadarDigest({ slot: "close", screener: screener(), now: CLOSE_NOW })).deliver, true);
 });

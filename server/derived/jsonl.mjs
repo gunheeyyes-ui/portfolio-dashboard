@@ -1,7 +1,7 @@
 // Low-memory JSONL reading. readFileSync(file, "utf8").split("\n") on a 50 MB
 // file with Korean text needs ~200 MB of strings before the first JSON.parse;
 // this keeps one small buffer and one line alive at a time.
-import { closeSync, mkdirSync, openSync, readSync, renameSync, rmSync, writeSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
 import { open } from "node:fs/promises";
 import path from "node:path";
 
@@ -129,12 +129,25 @@ export function readJsonlRecordsSync(filePath) {
   return { records, invalidLines };
 }
 
+// A process killed while rewriting leaves its copy (up to the full file size)
+// behind. Every history file has one writer at a time, so any copy found is one.
+function removeAbandonedCopies(filePath) {
+  const directory = path.dirname(filePath);
+  const prefix = `${path.basename(filePath)}.`;
+  try {
+    for (const name of readdirSync(directory)) {
+      if (name.startsWith(prefix) && /^\d+\.\d+\.tmp$/.test(name.slice(prefix.length))) rmSync(path.join(directory, name), { force: true });
+    }
+  } catch { /* the rewrite itself matters more */ }
+}
+
 /**
  * Replaces a JSONL file in one step (temporary file, then rename). Written in
  * pieces: joining 50 MB of rows first needs a second and a third copy in memory.
  */
 export function writeJsonlRecordsSync(filePath, records, { chunkBytes = CHUNK_BYTES } = {}) {
   mkdirSync(path.dirname(filePath), { recursive: true });
+  removeAbandonedCopies(filePath);
   const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
   try {
     const fd = openSync(tempPath, "w");

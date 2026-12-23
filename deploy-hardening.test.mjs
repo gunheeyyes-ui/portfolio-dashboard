@@ -44,6 +44,11 @@ test("deployment source requires CI before backup/merge and confirms the running
   const backup = update.indexOf("Persistent-data backup:");
   const merge = update.indexOf('git merge --ff-only "origin/$BRANCH"');
   assert.ok(ci >= 0 && backup > ci && merge > backup);
+  // The running service forks its workers from the live directory: tests come before the merge.
+  const worktree = update.indexOf('git worktree add --quiet --detach "$CHECK_DIR" "$target"');
+  const checked = update.indexOf("if ! check_target; then");
+  assert.ok(worktree > backup && checked > worktree && merge > checked);
+  assert.ok(update.lastIndexOf("npm test") < merge);
   assert.match(update, /rollback\(\)/);
   assert.match(update, /npm test/);
   assert.match(update, /deployment deferred until CI is green/);
@@ -53,6 +58,12 @@ test("deployment source requires CI before backup/merge and confirms the running
   assert.match(update, /runuser -u "\$SERVICE_USER" -- env/);
   // The health answer itself (startupGitCommit, strategyOos) is checked in server-routes.test.mjs.
   assert.match(update, /startupGitCommit/);
+});
+
+test("a child killed for memory does not stop the web server", () => {
+  const unit = readFileSync(new URL("./deploy/cloud/portfolio-dashboard.service", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  assert.match(unit, /^OOMPolicy=continue$/m);
+  assert.match(unit, /^Restart=always$/m);
 });
 
 test("backup source has bounded age retention while preserving a newest-count floor", () => {

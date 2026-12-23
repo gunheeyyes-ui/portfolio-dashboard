@@ -19,6 +19,8 @@ const state = {
   names: new Map(),
   meta: null,
   inFlight: false,
+  // Arguments of the newest call that came in while a review was running.
+  queued: null,
   error: null
 };
 
@@ -94,7 +96,11 @@ export async function reviewCandidates(rows, payload, onUpdate) {
   const selected = rows.slice(0, status.maxCandidates ?? 5);
   // The server caches one review set per date + code order, so the same key costs nothing.
   const requestedKey = `${signalDate}|${selected.map((row) => row.code).join(",")}`;
-  if (!selected.length || state.inFlight || state.requestedKey === requestedKey) return onUpdate();
+  if (state.inFlight) {
+    state.queued = [rows, payload, onUpdate];
+    return onUpdate();
+  }
+  if (!selected.length || state.requestedKey === requestedKey) return onUpdate();
 
   state.requestedKey = requestedKey;
   state.inFlight = true;
@@ -122,6 +128,9 @@ export async function reviewCandidates(rows, payload, onUpdate) {
     state.inFlight = false;
     onUpdate();
   }
+  const { queued } = state;
+  state.queued = null;
+  if (queued) await reviewCandidates(...queued);
 }
 
 function ensureDialog() {

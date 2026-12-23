@@ -11,6 +11,7 @@ import {
   scheduledRefreshKind
 } from "../cloud-dashboard-runtime.js";
 import { CLOUD_MODE, DASHBOARD_DATA_DIR } from "./config.mjs";
+import { recordsSettled, strategyOosHealthSummary } from "./live-trackers.mjs";
 import { kisMetricsDelta, kisMetricsSnapshot } from "./kis-client.mjs";
 import { fetchQuoteWithKrxFallback } from "./market-data.mjs";
 import { buildSnapshot } from "./portfolio.mjs";
@@ -149,18 +150,21 @@ export const cloudManager = CLOUD_MODE ? createCloudSnapshotManager({
     ? performCloudIntradayRefresh(context)
     : performCloudFullRefresh(context)
 }) : null;
-const cloudSchedulerState = {
-  lastIntradayAttemptAt: null,
-  lastEodAttemptAt: null,
-  lastEodTradingDate: null,
-  marketClosedDate: null
-};
 
-export function startCloudScheduler() {
-  if (!cloudManager) return;
-  const loaded = cloudManager.load();
-  cloudSchedulerState.lastEodTradingDate = loaded?.dataMode === "EOD_FULL" ? loaded.marketDataAsOf : null;
-  const tick = () => {
+/**
+ * One scheduler step per call. A day counts as done only when its close has been
+ * recorded as well: the records are never back-filled, so while one is missing
+ * the EOD refresh is due again (every 20 minutes until 18:00, and after a restart).
+ */
+export function createSchedulerTick({ manager, recorded = recordsSettled, latestRecordedDate, onEod = recordDailySimulation }) {
+  const loaded = manager.load();
+  const cloudSchedulerState = {
+    lastIntradayAttemptAt: null,
+    lastEodAttemptAt: null,
+    lastEodTradingDate: loaded?.dataMode === "EOD_FULL" && loaded.marketDataAsOf === latestRecordedDate ? loaded.marketDataAsOf : null,
+    marketClosedDate: null
+  };
+  return () => {
     const now = new Date();
     const kind = scheduledRefreshKind({
       date: now,
@@ -169,18 +173,28 @@ export function startCloudScheduler() {
       eodHour: Number(process.env.CLOUD_EOD_HOUR || 15),
       eodMinute: Number(process.env.CLOUD_EOD_MINUTE || 50)
     });
-    if (!kind || cloudManager.getState().isRefreshing) return;
+    if (!kind || manager.getState().isRefreshing) return;
     if (kind === "intraday") cloudSchedulerState.lastIntradayAttemptAt = now.toISOString();
     else cloudSchedulerState.lastEodAttemptAt = now.toISOString();
-    const task = cloudManager.run(kind, "schedule");
-    task.promise.then((snapshot) => {
+    const task = manager.run(kind, "schedule");
+    return task.promise.then(async (snapshot) => {
       if (kind !== "full") return;
-      cloudSchedulerState.lastEodTradingDate = snapshot.marketDataAsOf;
-      recordDailySimulation("schedule-eod", cloudManager.getSnapshot());
+      onEod("schedule-eod", manager.getSnapshot());
+      try {
+        await recorded();
+        cloudSchedulerState.lastEodTradingDate = snapshot.marketDataAsOf;
+      } catch (error) {
+        structuredLog("EOD_RECORD_INCOMPLETE", { signalDate: snapshot.marketDataAsOf, message: error?.message ?? String(error) });
+      }
     }).catch((error) => {
       if (/MARKET_CLOSED_OR_NO_EOD_DATA/.test(error.message)) cloudSchedulerState.marketClosedDate = kstParts(now).date;
     });
   };
+}
+
+export function startCloudScheduler() {
+  if (!cloudManager) return;
+  const tick = createSchedulerTick({ manager: cloudManager, latestRecordedDate: strategyOosHealthSummary().latestRecordedDate });
   setInterval(tick, 30_000).unref();
   setTimeout(() => {
     if (!cloudManager.getSnapshot()) cloudManager.run("full", "bootstrap");

@@ -169,7 +169,7 @@ test("an unlisted holiday gives one notice for the whole day", async (t) => {
 
 test("a radar that is down, refuses or talks nonsense leads to one warning", async (t) => {
   for (const answer of [
-    { status: 503, body: { error: "x" } }, { status: 401, body: {} }, { body: { hello: 1 } },
+    { status: 503, body: { error: "x" } }, { body: { hello: 1 } },
     { body: digestBody("morning") }, { body: digestBody("close", { deliver: false }) }, "drop"
   ]) {
     const env = await setup(t, { radar: () => answer, now: "2026-12-24T07:48:00Z" });
@@ -177,6 +177,14 @@ test("a radar that is down, refuses or talks nonsense leads to one warning", asy
     assert.equal(env.sent.length, 1);
     assert.match(env.sent[0].text, /12\/24\(목\) 마감[^]*레이더 서버가 응답하지 않아/);
   }
+});
+
+test("a refused login is reported at once and by its own name", async (t) => {
+  const env = await setup(t, { radar: () => ({ status: 401, body: {} }) });
+  assert.equal((await env.go()).reason, "RADAR_LOGIN_FAILED");
+  assert.deepEqual([env.asked.length, env.state.sleeps.length, env.sent.length], [1, 0, 1]);
+  assert.match(env.sent[0].text, /레이더 로그인에 실패해/);
+  assert.equal(configFromEnv({ DASHBOARD_PASSWORD: "pw" }).username, "gunhee", "the server's default");
 });
 
 test("a radar that recovers during the wait is used", async (t) => {
@@ -348,12 +356,13 @@ test("deployment units: KST weekdays only, no catch-up, hardened, no secrets", (
   ]);
   assert.match(timer, /^Persistent=false\r?$/m);
   const service = read("radar-digest.service");
-  for (const line of ["User=gunhee-bot", "Type=oneshot", "StateDirectory=radar-digest", "NoNewPrivileges=true", "ProtectSystem=strict", "ProtectHome=true", "PrivateTmp=true", "MemoryMax=128M", "TimeoutStartSec=90min"]) {
+  for (const line of ["User=gunhee-bot", "Type=oneshot", "StateDirectory=radar-digest", "NoNewPrivileges=true", "ProtectSystem=strict", "ProtectHome=true", "PrivateTmp=true", "MemoryMax=128M", "TimeoutStartSec=90min", "Restart=on-failure", "RestartSec=5min", "StartLimitIntervalSec=4h", "StartLimitBurst=6"]) {
     assert.match(service, new RegExp(`^${line}\\r?$`, "m"));
   }
   assert.doesNotMatch(service, /portfolio-dashboard\.env/, "the KIS keys are not for the bot user");
   const installer = read("install-radar-digest.sh");
   assert.doesNotMatch(installer, /\r/);
   assert.match(installer, /--dry-run/);
+  assert.match(installer, /systemctl restart radar-digest\.timer[^]*if ! dry_run close[^]*WARNING[^]*echo "Installed/, "a broken login shows at installation");
   for (const text of [timer, service, installer]) assert.doesNotMatch(text, /\d{6,}:[A-Za-z0-9_-]{20,}/);
 });
