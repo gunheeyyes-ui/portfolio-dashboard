@@ -233,7 +233,8 @@ export function readOosSource({ historyFile, selectionFile, candidateFile, onRec
 // function, because a closure made during the pass would keep all its rows alive.
 function candidateLoader({ published, candidateFile, historyFile, wanted, simulation }) {
   return () => {
-    if (published) return readCandidateFile(candidateFile);
+    const cached = published ? readCandidateFile(candidateFile) : null;
+    if (cached) return cached;
     const candidates = [];
     scanJsonlSync(historyFile, (row) => {
       if (row && wanted.has(rowKey(row.signalDate, row.market, row.code))) candidates.push(row);
@@ -242,15 +243,20 @@ function candidateLoader({ published, candidateFile, historyFile, wanted, simula
   };
 }
 
-/** `{ simulation, candidates }` from the candidate file, or null. */
+/** `{ simulation, candidates }` from the candidate file, or null: a cache that cannot be read is a cache miss. */
 export function readCandidateFile(path) {
   const candidates = [];
   let simulation = null;
   let complete = false;
-  const { invalidLines } = scanJsonlSync(path, (row) => {
-    if (row.end === true) complete = true;
-    else if (row.simulation) simulation = row.simulation;
-    else candidates.push(row);
-  });
+  let invalidLines;
+  try {
+    ({ invalidLines } = scanJsonlSync(path, (row) => {
+      if (row.end === true) complete = true;
+      else if (row.simulation) simulation = row.simulation;
+      else candidates.push(row);
+    }));
+  } catch {
+    return null;
+  }
   return complete && simulation && !invalidLines ? { simulation, candidates } : null;
 }

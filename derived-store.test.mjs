@@ -15,7 +15,7 @@ import { buildRankingLiveSummary, previousRanksFrom } from "./ranking-live-track
 import { codeVersion, createInputStamps } from "./server/derived/catalog.mjs";
 import { createDerivedStore } from "./server/derived/index.mjs";
 import { lastSignalDates, readJsonlRecordsSync, scanJsonl, writeJsonlRecordsSync } from "./server/derived/jsonl.mjs";
-import { readOosSource } from "./server/derived/oos-source.mjs";
+import { readCandidateFile, readOosSource } from "./server/derived/oos-source.mjs";
 import { buildSimulationIntegrityModel } from "./simulation-integrity-service.js";
 import { buildSimulationV2ServerModel } from "./simulation-v2-service.js";
 import { enabledStrategies } from "./strategy-oos-registry.js";
@@ -366,6 +366,14 @@ test("the code version covers the model modules", () => {
   assert.match(codeVersion(), /^[0-9a-f]{12}$/);
   assert.equal(codeVersion(), codeVersion());
   assert.notEqual(codeVersion(), codeVersion(path.resolve("strategy-paper-lab.js")));
+});
+
+test("a candidate file that cannot be read is a cache miss, whatever the error code", (t) => {
+  const f = fixture(t);
+  writeFileSync(path.join(f.root, "blocked"), "a file, not a directory");
+  assert.equal(readCandidateFile(f.root), null);
+  assert.equal(readCandidateFile(path.join(f.root, "blocked", "candidates.jsonl")), null);
+  assert.equal(readCandidateFile(path.join(f.root, "missing.jsonl")), null);
 });
 
 test("an unusable cache directory still gives complete answers", async (t) => {
