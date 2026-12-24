@@ -1,13 +1,12 @@
 import {
   appendFileSync,
-  existsSync,
   mkdirSync,
-  readFileSync,
   renameSync,
   writeFileSync
 } from "node:fs";
 import path from "node:path";
 import { rankMarketRowsV2, reboundRankingTier } from "./public/rebound-ranking-v2.js";
+import { readJsonlRecordsSync, writeJsonlRecordsSync } from "./server/derived/jsonl.mjs";
 
 export const RANKING_LIVE_SCHEMA = "ranking-v2-live-1";
 export const RANKING_LIVE_COST_PCT = 0.23;
@@ -37,23 +36,7 @@ function atomicWrite(filePath, content) {
 }
 
 export function readRankingLiveJsonl(filePath) {
-  if (!existsSync(filePath)) return { records: [], invalidLines: 0 };
-  const lines = readFileSync(filePath, "utf8").split(/\r?\n/);
-  const records = [];
-  let invalidLines = 0;
-  for (const line of lines) {
-    if (!line.trim()) continue;
-    try {
-      records.push(JSON.parse(line));
-    } catch {
-      invalidLines += 1;
-    }
-  }
-  return { records, invalidLines };
-}
-
-function writeRankingLiveJsonl(filePath, records) {
-  atomicWrite(filePath, records.length ? `${records.map((row) => JSON.stringify(row)).join("\n")}\n` : "");
+  return readJsonlRecordsSync(filePath);
 }
 
 function latestTradingDate(history) {
@@ -355,15 +338,6 @@ export function previousRanksFrom(records, currentSignalDate) {
   return { signalDate: previousDate, ranks };
 }
 
-export function safeTrackerTask(task, onError = () => {}) {
-  try {
-    return { ok: true, value: task() };
-  } catch (error) {
-    onError(error);
-    return { ok: false, error };
-  }
-}
-
 export function createRankingLiveTracker({ historyFile, summaryFile, costPct = RANKING_LIVE_COST_PCT, now = () => new Date() }) {
   function read() {
     return readRankingLiveJsonl(historyFile);
@@ -376,7 +350,7 @@ export function createRankingLiveTracker({ historyFile, summaryFile, costPct = R
 
   function recordSnapshot(payload, historyByCode) {
     const loaded = read();
-    if (loaded.invalidLines) writeRankingLiveJsonl(historyFile, loaded.records);
+    if (loaded.invalidLines) writeJsonlRecordsSync(historyFile, loaded.records);
     const keys = new Set(loaded.records.map(observationKey));
     const fresh = buildRankingLiveObservations(payload, historyByCode, now()).filter((row) => !keys.has(observationKey(row)));
     if (fresh.length) {
@@ -409,7 +383,7 @@ export function createRankingLiveTracker({ historyFile, summaryFile, costPct = R
       return next;
     });
     attachMarketBenchmarks(records);
-    if (updated || loaded.invalidLines) writeRankingLiveJsonl(historyFile, records);
+    if (updated || loaded.invalidLines) writeJsonlRecordsSync(historyFile, records);
     writeSummary(records, 0);
     return { updated, total: records.length };
   }

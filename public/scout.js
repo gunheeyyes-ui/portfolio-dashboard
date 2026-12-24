@@ -1,3 +1,6 @@
+import { fetchJson } from "./lib/api.js";
+import { escapeHtml, fmtNum, leaderTone, pct, plainPct, price, stockLink } from "./lib/format.js";
+
 const state = {
   data: null,
   query: "",
@@ -7,29 +10,10 @@ const state = {
 };
 
 const MARKETS = ["KOSPI", "KOSDAQ"];
-const fmtNum = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 1 });
-const fmtInt = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
-
-function pct(value) {
-  if (!Number.isFinite(Number(value))) return "-";
-  return `${Number(value) >= 0 ? "+" : ""}${fmtNum.format(value)}%`;
-}
-
-function plainPct(value) {
-  return Number.isFinite(Number(value)) ? `${fmtNum.format(value)}%` : "-";
-}
-
-function price(value) {
-  return Number(value) > 0 ? `${fmtInt.format(Math.round(value))}원` : "-";
-}
 
 function dropFromHigh(value) {
   if (!Number.isFinite(Number(value))) return "-";
   return `${fmtNum.format(Math.abs(Math.min(Number(value), 0)))}% 하락`;
-}
-
-function naverStockUrl(code) {
-  return `https://stock.naver.com/domestic/stock/${code}/price`;
 }
 
 function status(row) {
@@ -42,26 +26,17 @@ function scoreClass(value, reverse = false) {
   return score >= 70 ? "buy" : score >= 45 ? "hold" : "muted";
 }
 
-function leaderClass(grade) {
-  if (grade === "A") return "buy";
-  if (grade === "B") return "hold";
-  if (grade === "D" || grade === "계산불가") return "danger";
-  return "muted";
-}
-
 function strategyBadges(row) {
   return (row.confirmation?.badges ?? []).map((label) => {
     const tone = label === "실험: 낙주" ? "hold" : label === "깊은낙폭 회복" ? "watch" : "buy";
-    return `<span class="strategy-badge ${tone}">${label}</span>`;
+    return `<span class="strategy-badge ${tone}">${escapeHtml(label)}</span>`;
   }).join("");
 }
 
 async function loadScout(force = false) {
   document.querySelector("#scoutStatus").textContent = "KOSPI·KOSDAQ 반등 조건을 한 번에 불러오는 중입니다.";
   const url = `/api/scout?market=ALL&limit=100${force ? `&t=${Date.now()}` : ""}`;
-  const response = await fetch(url, { signal: AbortSignal.timeout(300000) });
-  if (!response.ok) throw new Error((await response.json()).error ?? "rebound failed");
-  state.data = await response.json();
+  state.data = await fetchJson(url, { timeoutMs: 300000 });
   render();
 }
 
@@ -145,15 +120,15 @@ function renderRow(row) {
   return `
     <tr>
       <td><b class="rank-main">${row.reboundRank ?? "-"}</b><div class="cell-sub">${current.label}</div></td>
-      <td><a class="stock-link" href="${naverStockUrl(row.code)}" target="_blank" rel="noopener noreferrer">${row.name}</a><div class="cell-sub">${row.code} · ${price(row.price)} · 전일 ${pct(row.changeRate)}</div></td>
-      <td><span class="leader-badge ${leaderClass(row.leader?.grade)}">${Number.isFinite(row.leader?.score) ? `${row.leader.score} ${row.leader.grade}` : "계산불가"}</span></td>
+      <td>${stockLink(row)}<div class="cell-sub">${row.code} · ${price(row.price)} · 전일 ${pct(row.changeRate)}</div></td>
+      <td><span class="leader-badge ${leaderTone(row.leader?.grade)}">${Number.isFinite(row.leader?.score) ? `${row.leader.score} ${row.leader.grade}` : "계산불가"}</span></td>
       <td><b class="${scoreClass(row.liquidityScore)}">${row.liquidityScore ?? 0}</b><div class="cell-sub">현재 돈 유입/회전</div></td>
       <td><b class="${scoreClass(row.stabilizeScore)}">${row.stabilizeScore ?? "-"}</b></td>
       <td><b class="${scoreClass(row.riskScore, true)}">${row.riskScore ?? "-"}</b></td>
       <td><b>${plainPct(row.pricePositionPct)}</b><div class="cell-sub">데이터 ${row.dataDays ?? 0}일</div></td>
       <td><b class="high-drop">${dropFromHigh(row.drawdownFromHighPct)}</b><div class="cell-sub">고점 ${price(row.high2y)}</div></td>
       <td><b>${row.daysSinceLow ?? "-"}일</b><div class="cell-sub">${row.noNewLow5 ? "5일 저점 유지" : "저점 확인 필요"}</div></td>
-      <td><b>${trendText(row)}</b><div class="cell-sub">시장대비 20일 ${pct(row.relative20)}p</div></td>
+      <td><b>${trendText(row)}</b><div class="cell-sub">시장대비 20일 ${Number.isFinite(row.relative20) ? `${pct(row.relative20)}p` : "-"}</div></td>
       <td><span class="badge ${current.tone}">${current.label}</span><div class="strategy-badges">${strategyBadges(row)}</div><div class="cell-sub">${(row.riskReasons ?? []).join(" · ")}</div></td>
     </tr>
   `;
@@ -217,5 +192,5 @@ document.querySelector("#reboundSearch").addEventListener("input", (event) => {
 
 loadScout(false).catch((error) => {
   document.querySelector("#scoutStatus").textContent = error.message;
-  document.querySelector("#scoutRows").innerHTML = `<tr><td colspan="11" class="loading">${error.message}</td></tr>`;
+  document.querySelector("#scoutRows").innerHTML = `<tr><td colspan="11" class="loading">${escapeHtml(error.message)}</td></tr>`;
 });

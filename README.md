@@ -24,6 +24,31 @@ npm start
 `.env`와 `portfolio.js`는 개인 정보(API 키, 보유 수량·평단가)이므로 git에 올라가지 않습니다.
 저장소에는 `.env.example`과 `portfolio.example.js`만 들어 있습니다.
 
+## 서버 구조
+
+`server.mjs`는 앱을 만들고 포트를 연 뒤 백그라운드 작업을 시작하는 진입점입니다. 나머지는 `server/`에 역할별로 나뉘어 있고, 순환 import는 두지 않습니다(`server-structure.test.mjs`가 확인).
+
+| 모듈 | 맡은 일 |
+| --- | --- |
+| `routes.mjs` | 모든 URL이 적힌 경로표와 인증·메서드 처리 순서 |
+| `http.mjs` | Basic 인증, JSON 응답, gzip·ETag·304, 정적 파일 |
+| `config.mjs` | `.env`, 경로, 상수, 실행 중인 Git commit |
+| `kis-client.mjs` | KIS 토큰, 호출 간격, 호출 통계 |
+| `ttl-cache.mjs` | 시세·수급 조회용 메모리 캐시 |
+| `market-data.mjs`, `market-index.mjs` | 종목 시세·일봉·수급·후보 목록, 지수 일봉 |
+| `scout.mjs`, `screener.mjs` | 점수 계산(순수 함수)과 시장 스크리너 조립 |
+| `market-views.mjs` | 스크리너·주도주·반등후보·전략 응답. snapshot마다 한 번만 직렬화·압축 |
+| `holdings.mjs`, `portfolio.mjs`, `simulation-ledger.mjs` | `portfolio.js` 읽기(없으면 빈 목록), 보유종목 계산, 일일 시뮬레이션 장부 |
+| `cloud.mjs` | 저장된 snapshot, 장중·장마감 갱신 일정, 품질 기준 |
+| `live-trackers.mjs`, `tracker-worker.mjs` | Ranking V2·전략 OOS 기록과 평가. 큰 파일은 별도 프로세스에서만 읽음 |
+| `ai-review.mjs`, `market-statuses.mjs` | AI 검토 요청, 거래정지·경고 상태 읽기 |
+| `derived/` | 검증·모의투자 화면용 계산 결과를 미리 만들어 보관 |
+| `alerts/` | 텔레그램으로 보낼 레이더 요약문 |
+
+- 수십 MB짜리 이력 파일은 요청을 처리하는 프로세스에서 읽지 않습니다. 메모리가 큰 작업은 `worker-gate.mjs`가 한 번에 하나만 실행합니다.
+- API 응답은 `private, no-cache`와 ETag를 쓰므로 바뀐 것이 없으면 본문 없이 304로 끝납니다.
+- `GET /api/radar-digest?slot=morning|close`는 요약문을 JSON으로 돌려줄 뿐 아무것도 보내지 않습니다.
+
 ## 화면 역할
 
 - `종목 탐색`: KOSPI와 KOSDAQ을 한 번에 계산한 뒤, 한 화면에서 시장별 독립 순위를 표시합니다.

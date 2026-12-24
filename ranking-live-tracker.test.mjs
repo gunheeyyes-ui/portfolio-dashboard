@@ -6,8 +6,7 @@ import {
   previousRanksFrom,
   buildRankingLiveObservations,
   createRankingLiveTracker,
-  readRankingLiveJsonl,
-  safeTrackerTask
+  readRankingLiveJsonl
 } from "./ranking-live-tracker.js";
 
 function row(code, market, tier) {
@@ -113,10 +112,8 @@ try {
   const badPath = path.join(tempDir, "not-a-file");
   mkdirSync(badPath);
   const brokenTracker = createRankingLiveTracker({ historyFile: badPath });
-  let isolatedError = null;
-  const isolated = safeTrackerTask(() => brokenTracker.recordSnapshot(payload, historyByCode), (error) => { isolatedError = error; });
-  assert.equal(isolated.ok, false, "tracker write failure must be isolated");
-  assert(isolatedError instanceof Error);
+  // The server isolates this failure in the tracker process (live-trackers.test.mjs).
+  assert.throws(() => brokenTracker.recordSnapshot(payload, historyByCode), Error, "a write failure must be reported");
 
   console.log("Ranking V2 live tracker self-test: PASS");
 } finally {

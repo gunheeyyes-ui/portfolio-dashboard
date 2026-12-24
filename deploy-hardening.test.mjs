@@ -40,11 +40,15 @@ test("a newer rerun for the same SHA can recover a previous CI failure", () => {
 
 test("deployment source requires CI before backup/merge and confirms the running OCI commit", () => {
   const update = readFileSync(new URL("./deploy/cloud/update.sh", import.meta.url), "utf8").replace(/\r\n/g, "\n");
-  const server = readFileSync(new URL("./server-core.mjs", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const ci = update.indexOf("GitHub CI passed for $target");
   const backup = update.indexOf("Persistent-data backup:");
   const merge = update.indexOf('git merge --ff-only "origin/$BRANCH"');
   assert.ok(ci >= 0 && backup > ci && merge > backup);
+  // The running service forks its workers from the live directory: tests come before the merge.
+  const worktree = update.indexOf('git worktree add --quiet --detach "$CHECK_DIR" "$target"');
+  const checked = update.indexOf("if ! check_target; then");
+  assert.ok(worktree > backup && checked > worktree && merge > checked);
+  assert.ok(update.lastIndexOf("npm test") < merge);
   assert.match(update, /rollback\(\)/);
   assert.match(update, /npm test/);
   assert.match(update, /deployment deferred until CI is green/);
@@ -52,8 +56,14 @@ test("deployment source requires CI before backup/merge and confirms the running
   assert.match(update, /running process confirmed \$target/);
   assert.match(update, /chown -R "\$SERVICE_USER:\$SERVICE_GROUP" "\$DATA_DIR"/);
   assert.match(update, /runuser -u "\$SERVICE_USER" -- env/);
-  assert.match(server, /startupGitCommit: STARTUP_GIT_COMMIT/);
-  assert.match(server, /strategyOos: strategyOosHealthSummary\(\)/);
+  // The health answer itself (startupGitCommit, strategyOos) is checked in server-routes.test.mjs.
+  assert.match(update, /startupGitCommit/);
+});
+
+test("a child killed for memory does not stop the web server", () => {
+  const unit = readFileSync(new URL("./deploy/cloud/portfolio-dashboard.service", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  assert.match(unit, /^OOMPolicy=continue$/m);
+  assert.match(unit, /^Restart=always$/m);
 });
 
 test("backup source has bounded age retention while preserving a newest-count floor", () => {
@@ -62,4 +72,12 @@ test("backup source has bounded age retention while preserving a newest-count fl
   assert.match(backup, /DASHBOARD_BACKUP_MIN_KEEP:-30/);
   assert.match(backup, /i=MIN_KEEP/);
   assert.match(backup, /-mtime "\+\$RETENTION_DAYS"/);
+});
+
+test("CI syntax-checks every tracked script and keeps the workflow name the deploy gate looks for", () => {
+  const workflow = readFileSync(new URL("./.github/workflows/test.yml", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  assert.match(workflow, /^name: test$/m);
+  assert.match(workflow, /git ls-files -z '\*\.js' '\*\.mjs' \| xargs -0 -n 1 node --check/);
+  assert.match(workflow, /git ls-files -z '\*\.sh' \| xargs -0 -n 1 bash -n/);
+  assert.match(workflow, /run: npm test/);
 });

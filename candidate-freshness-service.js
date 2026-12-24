@@ -1,16 +1,3 @@
-import { existsSync, readFileSync } from "node:fs";
-
-function readJsonl(filePath) {
-  if (!existsSync(filePath)) return [];
-  return readFileSync(filePath, "utf8")
-    .split(/\r?\n/)
-    .filter((line) => line.trim())
-    .map((line) => {
-      try { return JSON.parse(line); } catch { return null; }
-    })
-    .filter(Boolean);
-}
-
 function recordKey(signalDate, market, code) {
   return `${signalDate}|${market}|${code}`;
 }
@@ -58,11 +45,10 @@ function freshnessBucket(streak) {
   return "DAY_11_PLUS";
 }
 
-export function buildCandidateFreshness({ records = [], selections = [], signalDate, candidates = [] } = {}) {
-  const date = String(signalDate ?? "").trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("INVALID_CANDIDATE_FRESHNESS_SIGNAL_DATE");
-  const currentCandidates = candidates.slice(0, 32).map(cleanCandidate);
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Everything a freshness answer needs, small enough to keep precomputed. */
+export function buildFreshnessIndex(selections = []) {
   const coreKeys = intersect(
     memberKeys(selections, "LEADER_TOP10"),
     memberKeys(selections, "CONSENSUS_5S_3A")
@@ -71,26 +57,39 @@ export function buildCandidateFreshness({ records = [], selections = [], signalD
     memberKeys(selections, "LEADER_A_AND_RS80"),
     memberKeys(selections, "CONSENSUS_AXIS_3_PLUS")
   );
-  const candidateKeys = new Set([...coreKeys, ...strongKeys]);
+  const membership = {};
+  for (const key of new Set([...coreKeys, ...strongKeys])) {
+    const [memberDate, market, code] = key.split("|");
+    (membership[`${market}|${code}`] ??= []).push(memberDate);
+  }
+  const dates = [...new Set((selections ?? []).map((row) => String(row?.signalDate ?? "")).filter((value) => DATE.test(value)))].sort();
+  return { dates, membership };
+}
 
-  const allSignalDates = [...new Set((selections ?? []).map((row) => String(row?.signalDate ?? "")).filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value)))]
-    .sort();
-  const previousSignalDate = allSignalDates.filter((value) => value < date).at(-1) ?? null;
+/** Throws the request errors (bad date, code or market) before any lookup. */
+export function parseFreshnessRequest({ signalDate, candidates = [] } = {}) {
+  const date = String(signalDate ?? "").trim();
+  if (!DATE.test(date)) throw new Error("INVALID_CANDIDATE_FRESHNESS_SIGNAL_DATE");
+  return { signalDate: date, candidates: candidates.slice(0, 32).map(cleanCandidate) };
+}
+
+export function previousDateOf(dates, date) {
+  return dates.filter((value) => value < date).at(-1) ?? null;
+}
+
+/**
+ * `request` comes from parseFreshnessRequest; `previousLeaderRank(market, code)`
+ * returns the rank recorded on the previous signal date, or null.
+ */
+export function freshnessFromIndex({ dates, membership: datesByStock }, { signalDate: date, candidates }, previousLeaderRankOf) {
+  const allSignalDates = dates;
+  const previousSignalDate = previousDateOf(dates, date);
   const earliestSignalDate = allSignalDates[0] ?? null;
   const latestRecordedSignalDate = allSignalDates.at(-1) ?? null;
 
-  const recordsByKey = new Map((records ?? []).map((row) => [recordKey(row.signalDate, row.market, row.code), row]));
-  const membershipByStock = new Map();
-  for (const key of candidateKeys) {
-    const [memberDate, market, code] = key.split("|");
-    const stockKey = `${market}|${code}`;
-    if (!membershipByStock.has(stockKey)) membershipByStock.set(stockKey, new Set());
-    membershipByStock.get(stockKey).add(memberDate);
-  }
-
-  const result = currentCandidates.map((candidate) => {
+  const result = candidates.map((candidate) => {
     const stockKey = `${candidate.market}|${candidate.code}`;
-    const membership = membershipByStock.get(stockKey) ?? new Set();
+    const membership = new Set(Object.hasOwn(datesByStock, stockKey) ? datesByStock[stockKey] : []);
     const historicalDates = [...membership].filter((value) => value < date).sort();
     const appearedBefore = historicalDates.length > 0;
     const wasPrevious = Boolean(previousSignalDate && membership.has(previousSignalDate));
@@ -114,10 +113,9 @@ export function buildCandidateFreshness({ records = [], selections = [], signalD
       ? allSignalDates.filter((value) => value > lastSeenBefore && value < date).length
       : 0;
 
-    const priorRecord = previousSignalDate
-      ? recordsByKey.get(recordKey(previousSignalDate, candidate.market, candidate.code))
+    const previousLeaderRank = previousSignalDate
+      ? previousLeaderRankOf(candidate.market, candidate.code)
       : null;
-    const previousLeaderRank = numberOrNull(priorRecord?.factors?.leaderRank);
     const leaderRankDelta = candidate.leaderRank !== null && previousLeaderRank !== null
       ? candidate.leaderRank - previousLeaderRank
       : null;
@@ -155,11 +153,12 @@ export function buildCandidateFreshness({ records = [], selections = [], signalD
   };
 }
 
-export function buildCandidateFreshnessFromFiles({ historyFile, selectionFile, signalDate, candidates }) {
-  return buildCandidateFreshness({
-    records: readJsonl(historyFile),
-    selections: readJsonl(selectionFile),
-    signalDate,
-    candidates
-  });
+export function buildCandidateFreshness({ records = [], selections = [], signalDate, candidates = [] } = {}) {
+  const request = parseFreshnessRequest({ signalDate, candidates });
+  const index = buildFreshnessIndex(selections);
+  const previousDate = previousDateOf(index.dates, request.signalDate);
+  const ranks = new Map((records ?? [])
+    .filter((row) => row.signalDate === previousDate)
+    .map((row) => [`${row.market}|${row.code}`, numberOrNull(row.factors?.leaderRank)]));
+  return freshnessFromIndex(index, request, (market, code) => ranks.get(`${market}|${code}`) ?? null);
 }

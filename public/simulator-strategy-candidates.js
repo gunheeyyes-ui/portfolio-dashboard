@@ -2,6 +2,8 @@ import {
   buildStrategyCandidates,
   strategyCatalogInfo
 } from "./strategy-candidate-engine.js";
+import { escapeHtml, finite, fmtInt, fmtNum, pct, price, stockLink } from "./lib/format.js";
+import { loadMarketScreener } from "./lib/market-data.js";
 
 const state = {
   market: "ALL",
@@ -11,33 +13,6 @@ const state = {
   rows: [],
   catalog: strategyCatalogInfo()
 };
-
-const number = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 1 });
-const integer = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
-
-function finite(value) {
-  return value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value));
-}
-
-function pct(value) {
-  if (!finite(value)) return "-";
-  const n = Number(value);
-  return `${n > 0 ? "+" : ""}${number.format(n)}%`;
-}
-
-function price(value) {
-  return finite(value) ? `${integer.format(Math.round(Number(value)))}원` : "-";
-}
-
-function escapeHtml(value) {
-  return String(value ?? "").replace(/[&<>"']/g, (char) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-  }[char]));
-}
-
-function naverStockUrl(code) {
-  return `https://stock.naver.com/domestic/stock/${code}/price`;
-}
 
 function viewFor(item) {
   const strategies = state.mode === "all" ? item.matches : item.featuredMatches;
@@ -85,7 +60,7 @@ function renderCard(item) {
     .map((key) => `<span class="strategy-badge">${key}</span>`).join("");
   const caution = feature.flags?.I ? '<span class="strategy-badge danger">I 매수보류</span>' : "";
   const category = feature.simCategoryLabel ?? "관망";
-  const leader = finite(feature.leaderScore) ? `${feature.leaderGrade ?? "-"} ${number.format(feature.leaderScore)}` : "-";
+  const leader = finite(feature.leaderScore) ? `${feature.leaderGrade ?? "-"} ${fmtNum.format(feature.leaderScore)}` : "-";
   const axisText = view.axes.length ? view.axes.map((axis) => axis.label).join(" · ") : "대표 계열 없음";
   const countText = view.strategies.length
     ? `${view.strategies.length}전략 · ${view.axes.length}계열`
@@ -97,13 +72,13 @@ function renderCard(item) {
         <span class="badge ${feature.actionable ? "buy" : "hold"}">${countText}</span>
         <small>${feature.market} · ${escapeHtml(category)}</small>
       </div>
-      <a class="stock-link sim-name" href="${naverStockUrl(feature.code)}" target="_blank" rel="noopener noreferrer">${escapeHtml(feature.name)}</a>
+      ${stockLink(feature, "stock-link sim-name")}
       <div class="cell-sub">${escapeHtml(feature.code)} · ${price(feature.signalPrice)} · 당일 ${pct(row.changeRate ?? row.quote?.changeRate)}</div>
       <div class="sim-mini">
         <span>Leader <b>${escapeHtml(leader)}</b></span>
-        <span>RS20 <b>${finite(feature.rs20) ? integer.format(feature.rs20) : "-"}</b></span>
-        <span>타이밍 <b>${finite(feature.combinedScore) ? integer.format(feature.combinedScore) : "-"}</b></span>
-        <span>Risk/Stab <b>${finite(feature.riskScore) ? integer.format(feature.riskScore) : "-"}/${finite(feature.stabilizeScore) ? integer.format(feature.stabilizeScore) : "-"}</b></span>
+        <span>RS20 <b>${finite(feature.rs20) ? fmtInt.format(feature.rs20) : "-"}</b></span>
+        <span>타이밍 <b>${finite(feature.combinedScore) ? fmtInt.format(feature.combinedScore) : "-"}</b></span>
+        <span>Risk/Stab <b>${finite(feature.riskScore) ? fmtInt.format(feature.riskScore) : "-"}/${finite(feature.stabilizeScore) ? fmtInt.format(feature.stabilizeScore) : "-"}</b></span>
       </div>
       <div class="cell-sub"><b>독립 합의</b> ${escapeHtml(axisText)}</div>
       <div class="strategy-badges">${renderStrategyBadges(view.strategies)}${signalBadges}${caution}</div>
@@ -152,15 +127,13 @@ function render() {
     : '<article class="trade-empty"><strong>조건에 맞는 후보 없음</strong><span>시장·전략 보기·필터를 바꿔 확인해 보세요.</span></article>';
 }
 
-async function load() {
+async function load({ refresh = false } = {}) {
   const status = document.querySelector("#strategyCandidateStatus");
   const target = document.querySelector("#strategyCandidateList");
   if (!status || !target) return;
   status.textContent = "중앙 전략 Registry 기준으로 오늘 후보를 계산 중입니다.";
   target.innerHTML = '<article class="trade-empty"><strong>계산 중</strong><span>기존 시장 스크리너 데이터를 재사용하며 추가 KIS 호출은 하지 않습니다.</span></article>';
-  const response = await fetch("/api/market-screener?limit=100&market=ALL", { signal: AbortSignal.timeout(30000) });
-  if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error ?? "전략 후보군을 불러오지 못했습니다.");
-  state.payload = await response.json();
+  state.payload = await loadMarketScreener({ refresh });
   state.rows = buildStrategyCandidates(state.payload);
   publishEntryReviewCandidates();
   updateControlLabels();
@@ -195,7 +168,7 @@ document.querySelector("#strategyCandidateFilters")?.addEventListener("click", (
   render();
 });
 
-document.querySelector("#strategyCandidateRefresh")?.addEventListener("click", () => load().catch((error) => {
+document.querySelector("#strategyCandidateRefresh")?.addEventListener("click", () => load({ refresh: true }).catch((error) => {
   document.querySelector("#strategyCandidateStatus").textContent = error.message;
 }));
 

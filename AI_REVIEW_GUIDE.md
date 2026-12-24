@@ -57,10 +57,9 @@ need to change that value.
 The production service already loads `/etc/portfolio-dashboard.env`, so the key
 belongs there and must not be committed to GitHub.
 
-## Bootstrap wrappers
+## Where the code lives
 
-To keep the existing large files byte-identical, the original blobs are retained
-as `server-core.mjs` and `public/index-entry-review-core.js`. The original paths
-are thin wrappers that preload the AI extension and then import the preserved
-core implementation. This makes rollback trivial and prevents accidental edits
-to Ranking/OOS logic as part of the AI integration.
+`server/ai-review.mjs` handles the requests and `ai-review-service.js` /
+`ai-review-store.js` hold the model call and the records. None of them import
+the ranking formula. The home page selects its candidates in
+`public/home-candidates.js`; AI review and freshness only add badges to them.

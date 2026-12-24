@@ -1,21 +1,7 @@
+import { fetchJson } from "./lib/api.js";
+import { confirmationBadges, escapeHtml, leaderTone, pct, price, stockLink } from "./lib/format.js";
+
 const state = { data: null, filter: "all", market: "ALL", query: "" };
-const fmtNum = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 1 });
-const fmtInt = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
-
-const pct = (value) => Number.isFinite(Number(value)) ? `${Number(value) >= 0 ? "+" : ""}${fmtNum.format(value)}%` : "-";
-const price = (value) => Number(value) > 0 ? `${fmtInt.format(Math.round(value))}원` : "-";
-const naverStockUrl = (code) => `https://stock.naver.com/domestic/stock/${code}/price`;
-
-function gradeClass(grade) {
-  if (grade === "A") return "buy";
-  if (grade === "B") return "hold";
-  if (grade === "D" || grade === "계산불가") return "danger";
-  return "muted";
-}
-
-function strategyBadges(row) {
-  return (row.confirmation?.badges ?? []).map((label) => `<span class="strategy-badge ${label === "실험: 낙주" ? "hold" : "buy"}">${label}</span>`).join("");
-}
 
 function strategyCount(row) {
   return row.confirmation?.badges?.length ?? 0;
@@ -62,24 +48,24 @@ function render() {
   renderMetrics();
   document.querySelector("#strategyCards").innerHTML = visible.map((row, index) => `
     <article class="strategy-card">
-      <div><b class="strategy-review-rank">#${index + 1} · ${strategyCount(row)}전략</b><span class="market-chip ${row.market.toLowerCase()}">${row.market}</span><a class="stock-link" href="${naverStockUrl(row.code)}" target="_blank" rel="noopener noreferrer">${row.name}</a></div>
+      <div><b class="strategy-review-rank">#${index + 1} · ${strategyCount(row)}전략</b><span class="market-chip ${row.market.toLowerCase()}">${row.market}</span>${stockLink(row)}</div>
       <div class="strategy-card-values"><span>${price(row.price)} <b>${pct(row.changeRate)}</b></span><span>종합 <b>${row.combined?.score ?? "-"}</b></span><span>Leader <b>${row.leader?.grade ?? "-"}</b></span><span>정지 <b>${row.scout?.stabilizeScore ?? "-"}</b></span><span>Risk <b>${row.scout?.riskScore ?? "-"}</b></span><span>거래 <b>${row.supply?.liquidityScore ?? 0}</b></span></div>
-      <div class="strategy-badges">${strategyBadges(row)}</div>
+      <div class="strategy-badges">${confirmationBadges(row)}</div>
     </article>
   `).join("") || `<div class="loading">선택한 조건을 통과한 종목이 없습니다.</div>`;
   document.querySelector("#strategyRows").innerHTML = visible.map((row, index) => {
     const rebound = row.confirmation?.reboundState ?? {};
     return `<tr>
-      <td><b class="strategy-review-rank">#${index + 1} · ${strategyCount(row)}전략</b><a class="stock-link" href="${naverStockUrl(row.code)}" target="_blank" rel="noopener noreferrer">${row.name}</a><div class="cell-sub">${row.code}</div></td>
+      <td><b class="strategy-review-rank">#${index + 1} · ${strategyCount(row)}전략</b>${stockLink(row)}<div class="cell-sub">${row.code}</div></td>
       <td><span class="market-chip ${row.market.toLowerCase()}">${row.market}</span></td>
       <td><b>${price(row.price)}</b><div class="cell-sub">전일 ${pct(row.changeRate)} · 3일 ${pct(row.changeRate3d)}</div></td>
       <td><b>${row.combined?.score ?? "-"}</b><div class="cell-sub">${row.combined?.label ?? "관망"}</div></td>
-      <td><span class="leader-badge ${gradeClass(row.leader?.grade)}">${row.leader?.grade ?? "-"}</span></td>
+      <td><span class="leader-badge ${leaderTone(row.leader?.grade)}">${row.leader?.grade ?? "-"}</span></td>
       <td><b>${pct(row.scout?.drawdownFromHighPct)}</b></td>
       <td><b>${row.scout?.stabilizeScore ?? "-"}</b></td>
       <td><b>${row.scout?.riskScore ?? "-"}</b></td>
       <td><b>${row.supply?.liquidityScore ?? 0}</b></td>
-      <td><div class="strategy-badges">${strategyBadges(row)}</div></td>
+      <td><div class="strategy-badges">${confirmationBadges(row)}</div></td>
       <td><span class="badge ${rebound.tone ?? "hold"}">${rebound.label ?? "관찰"}</span></td>
     </tr>`;
   }).join("") || `<tr><td colspan="11" class="loading">선택한 조건을 통과한 종목이 없습니다.</td></tr>`;
@@ -87,9 +73,7 @@ function render() {
 
 async function load(force = false) {
   document.querySelector("#strategyStatus").textContent = "KOSPI·KOSDAQ 전략 조건 계산 중입니다.";
-  const response = await fetch(`/api/strategies?market=ALL&limit=100${force ? `&t=${Date.now()}` : ""}`, { signal: AbortSignal.timeout(300000) });
-  if (!response.ok) throw new Error((await response.json()).error ?? "strategies failed");
-  state.data = await response.json();
+  state.data = await fetchJson(`/api/strategies?market=ALL&limit=100${force ? `&t=${Date.now()}` : ""}`, { timeoutMs: 300000 });
   render();
 }
 
@@ -112,5 +96,5 @@ document.querySelector("#refreshBtn").addEventListener("click", () => load(true)
 
 load().catch((error) => {
   document.querySelector("#strategyStatus").textContent = error.message;
-  document.querySelector("#strategyRows").innerHTML = `<tr><td colspan="11" class="loading">${error.message}</td></tr>`;
+  document.querySelector("#strategyRows").innerHTML = `<tr><td colspan="11" class="loading">${escapeHtml(error.message)}</td></tr>`;
 });

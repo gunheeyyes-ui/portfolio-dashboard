@@ -1,3 +1,5 @@
+import { escapeHtml } from "./lib/format.js";
+
 const state = {
   data: null,
   market: "ALL",
@@ -41,12 +43,6 @@ function ymd(value) {
 function tone(value) {
   if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "";
   return Number(value) >= 0 ? "good-score" : "bad-score";
-}
-
-function escapeHtml(value) {
-  return String(value ?? "").replace(/[&<>"']/g, (char) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-  }[char]));
 }
 
 function block(strategy, horizon) {

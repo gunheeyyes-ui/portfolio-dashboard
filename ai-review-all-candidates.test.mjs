@@ -95,13 +95,12 @@ test("16 candidates are reviewed as 5+5+5+1 Luna calls and recombined in origina
   assert.deepEqual(result.usage, { inputTokens: 400, outputTokens: 200, totalTokens: 600 });
 });
 
-test("server advertises 16 total candidates while preserving five-candidate Luna chunks", () => {
-  const hook = readFileSync(new URL("./ai-review-http-hook.mjs", import.meta.url), "utf8");
+// That the server itself advertises 16 and batches of 5 is in server-routes.test.mjs.
+test("the home page reviews exactly as many candidates as the server advertises", () => {
   const frontend = readFileSync(new URL("./public/home-ai-review.js", import.meta.url), "utf8");
+  const server = readFileSync(new URL("./server/ai-review.mjs", import.meta.url), "utf8");
 
-  assert.match(hook, /AI_REVIEW_MAX_TOTAL_CANDIDATES", 16, 1, 16/);
-  assert.match(hook, /AI_REVIEW_MAX_CANDIDATES", 5, 1, 5/);
-  assert.match(hook, /batchSize: cfg\.batchSize/);
   assert.match(frontend, /rows\.slice\(0, status\.maxCandidates \?\? 5\)/);
   assert.match(frontend, /state\.status\?\.maxCandidates \?\? 5/);
+  assert.match(server, /batchSize: cfg\.batchSize/);
 });

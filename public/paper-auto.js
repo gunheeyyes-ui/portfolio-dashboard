@@ -1,4 +1,5 @@
 import "./market-integrity-ui.js";
+import { sharedJson } from "./lib/api.js";
 
 const currency = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
 const pct = new Intl.NumberFormat("ko-KR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -179,9 +180,7 @@ function renderStatus(model) {
 async function loadPaperAuto() {
   const status = document.querySelector("#paperAutoStatus");
   try {
-    const response = await fetch("/api/paper-auto", { signal: AbortSignal.timeout(15000) });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const model = await response.json();
+    const model = await sharedJson("/api/paper-auto");
     renderExperimentCopy(model);
     renderMetrics(model);
     renderAccounts(model);

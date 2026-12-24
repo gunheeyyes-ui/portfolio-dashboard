@@ -1,3 +1,9 @@
+// Independent AI review of the home shortlist. Display only: it never changes
+// the candidate order or any score.
+import { fetchJson, postJson } from "./lib/api.js";
+import { escapeHtml, numberOrNull as num } from "./lib/format.js";
+import { allRows, signalDateOf } from "./lib/market-data.js";
+
 const VERDICT_LABELS = {
   STRONG_POSITIVE: ["강한긍정", "strong-positive"],
   POSITIVE: ["긍정", "positive"],
@@ -10,97 +16,36 @@ const state = {
   status: null,
   requestedKey: null,
   reviews: new Map(),
+  names: new Map(),
   meta: null,
   inFlight: false,
-  scheduled: false
+  // Arguments of the newest call that came in while a review was running.
+  queued: null,
+  error: null
 };
 
-if (!document.querySelector('link[href="/home-ai-review.css"]')) {
-  const style = document.createElement("link");
-  style.rel = "stylesheet";
-  style.href = "/home-ai-review.css";
-  document.head.appendChild(style);
+export function aiReviewDisabled() {
+  return state.status !== null && !state.status.enabled;
 }
 
-function finite(value) {
-  return value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value));
-}
-
-function num(value) {
-  return finite(value) ? Number(value) : null;
-}
-
-function candidateRows() {
-  return [...document.querySelectorAll("#homeEntryCandidates tr")]
-    .filter((row) => row.querySelector('a.stock-link[href*="/domestic/stock/"]'));
-}
-
-function rowCode(row) {
-  return row.querySelector('a.stock-link[href*="/domestic/stock/"]')?.href.match(/\/stock\/(\d{6})\//)?.[1] ?? null;
-}
-
-function ensureColumn() {
-  const headerRow = document.querySelector(".home-entry-table thead tr");
-  if (headerRow && !headerRow.querySelector(".ai-review-head")) {
-    const th = document.createElement("th");
-    th.className = "ai-review-head";
-    th.title = "기존 산식을 바꾸지 않는 GPT-5.6 Luna 독립 검토. 상위 후보 최대 5개만 분석합니다.";
-    th.textContent = "AI 검토";
-    headerRow.appendChild(th);
-  }
-  const loadingRow = document.querySelector("#homeEntryCandidates tr:not(:has(a.stock-link)) td[colspan]");
-  if (loadingRow) loadingRow.colSpan = 10;
-  for (const row of candidateRows()) {
-    if (row.querySelector(".ai-review-cell")) continue;
-    const td = document.createElement("td");
-    td.className = "ai-review-cell";
-    td.innerHTML = '<span class="ai-review-muted">대기</span>';
-    row.appendChild(td);
-  }
-}
-
-function setCell(row, html) {
-  const cell = row.querySelector(".ai-review-cell");
-  if (cell) cell.innerHTML = html;
-}
-
-function escapeHtml(value) {
-  return String(value ?? "").replace(/[&<>"']/g, (char) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-  }[char]));
-}
-
-function renderCells() {
-  ensureColumn();
-  const max = state.status?.maxCandidates ?? 5;
-  candidateRows().forEach((row, index) => {
-    const code = rowCode(row);
-    if (!code) return;
-    if (index >= max) return setCell(row, '<span class="ai-review-muted">—</span>');
-    if (state.status && !state.status.enabled) return setCell(row, '<span class="ai-review-muted" title="서버 OPENAI_API_KEY 필요">키 필요</span>');
-    const review = state.reviews.get(code);
-    if (!review) return setCell(row, `<span class="ai-review-muted">${state.inFlight ? "분석중" : "대기"}</span>`);
+export function reviewBadgeHtml(code, index) {
+  if (aiReviewDisabled() || index >= (state.status?.maxCandidates ?? 5)) return "";
+  const review = state.reviews.get(code);
+  if (review) {
     const [label, cls] = VERDICT_LABELS[review.verdict] ?? [review.verdict, "neutral"];
-    setCell(row, `<button class="ai-review-btn ${cls}" type="button" data-ai-review-code="${code}" title="${escapeHtml(review.summary)}">${label} ${review.confidence}</button>`);
-  });
+    return `<button class="ai-review-btn ${cls}" type="button" data-ai-review-code="${escapeHtml(code)}" title="${escapeHtml(review.summary)}">AI ${escapeHtml(label)} ${escapeHtml(review.confidence)}</button>`;
+  }
+  const text = state.inFlight ? "AI 분석중" : state.error ? "AI 확인필요" : "AI 대기";
+  return `<span class="ai-review-muted" title="${escapeHtml(state.error ?? "GPT-5.6 Luna 독립 검토 상태")}">${text}</span>`;
 }
 
-function readDisplayContext(row) {
-  const cells = [...row.children];
-  return {
-    candidateDisplay: cells[0]?.textContent?.trim() ?? "",
-    strategyConsensus: cells[6]?.textContent?.trim() ?? "",
-    rebound: cells[7]?.textContent?.trim() ?? ""
-  };
-}
-
-function candidateFromSource(source, display) {
+function candidateFromSource(source, row) {
   return {
     code: String(source.code ?? ""),
     name: source.name ?? "",
     market: source.market ?? null,
-    candidateLabel: display.candidateDisplay.includes("핵심") ? "core" : (display.candidateDisplay.includes("강한") ? "strong" : "unknown"),
-    candidateDisplay: display.candidateDisplay,
+    candidateLabel: row.coreCandidate ? "core" : "strong",
+    candidateDisplay: row.coreCandidate ? "🔥핵심" : "⭐강한",
     price: num(source.price ?? source.quote?.price),
     changeRate: num(source.changeRate ?? source.quote?.changeRate ?? source.strategy?.dayChangePct),
     changeRate3d: num(source.changeRate3d ?? source.strategy?.change3dPct),
@@ -115,8 +60,8 @@ function candidateFromSource(source, display) {
       label: source.combined?.label ?? null
     },
     rs20: num(source.scout?.rs20),
-    strategyConsensus: display.strategyConsensus,
-    rebound: display.rebound,
+    strategyConsensus: `${row.strategyCount}전략·${row.axisCount}계열`,
+    rebound: `T${row.rankingV2Tier ?? "-"}우${row.rankingV2Rank ?? "-"}후${row.scoutRank ?? "-"}`,
     risk: num(source.scout?.riskScore),
     stabilize: num(source.scout?.stabilizeScore),
     supply: {
@@ -136,70 +81,56 @@ function candidateFromSource(source, display) {
   };
 }
 
-async function loadStatus() {
-  if (state.status) return state.status;
-  const response = await fetch("/api/ai-review/status", { signal: AbortSignal.timeout(8000) });
-  if (!response.ok) throw new Error("AI 검토 상태를 불러오지 못했습니다.");
-  state.status = await response.json();
-  return state.status;
-}
-
-async function reviewVisibleCandidates() {
-  ensureColumn();
-  const rows = candidateRows();
-  if (!rows.length || state.inFlight) return;
-
+// onUpdate runs whenever the badges need repainting.
+export async function reviewCandidates(rows, payload, onUpdate) {
+  state.names = new Map(rows.map((row) => [row.code, row.name]));
   let status;
   try {
-    status = await loadStatus();
+    status = state.status ??= await fetchJson("/api/ai-review/status", { timeoutMs: 8000 });
   } catch {
-    renderCells();
-    return;
+    return onUpdate();
   }
-  if (!status.enabled) return renderCells();
+  if (!status.enabled) return onUpdate();
 
-  const selectedRows = rows.slice(0, status.maxCandidates ?? 5);
-  const selected = selectedRows.map((row) => ({ code: rowCode(row), display: readDisplayContext(row) })).filter((item) => item.code);
-  const requestedKey = selected.map((item) => item.code).join(",");
-  if (!requestedKey || state.requestedKey === requestedKey) return renderCells();
+  const signalDate = signalDateOf(payload);
+  const selected = rows.slice(0, status.maxCandidates ?? 5);
+  // The server caches one review set per date + code order, so the same key costs nothing.
+  const requestedKey = `${signalDate}|${selected.map((row) => row.code).join(",")}`;
+  if (state.inFlight) {
+    state.queued = [rows, payload, onUpdate];
+    return onUpdate();
+  }
+  if (!selected.length || state.requestedKey === requestedKey) return onUpdate();
 
   state.requestedKey = requestedKey;
   state.inFlight = true;
-  renderCells();
+  state.error = null;
+  state.reviews = new Map();
+  onUpdate();
   try {
-    const screener = await fetch("/api/market-screener?limit=100&market=ALL", { signal: AbortSignal.timeout(30000) });
-    if (!screener.ok) throw new Error("시장 데이터를 다시 확인하지 못했습니다.");
-    const payload = await screener.json();
-    const sourceRows = [...(payload.rows?.KOSPI ?? []), ...(payload.rows?.KOSDAQ ?? [])];
-    const byCode = new Map(sourceRows.map((row) => [String(row.code ?? ""), row]));
+    const byCode = new Map(allRows(payload).map((row) => [String(row.code ?? ""), row]));
     const candidates = selected
-      .map((item) => byCode.has(item.code) ? candidateFromSource(byCode.get(item.code), item.display) : null)
-      .filter(Boolean);
+      .filter((row) => byCode.has(row.code))
+      .map((row) => candidateFromSource(byCode.get(row.code), row));
     if (!candidates.length) throw new Error("AI 검토 대상 데이터를 찾지 못했습니다.");
-
-    const signalDate = payload.marketDataAsOf || new Date(payload.asOf || Date.now()).toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" });
-    const response = await fetch("/api/ai-review", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      signal: AbortSignal.timeout(70000),
-      body: JSON.stringify({
-        signalDate,
-        marketDataAsOf: payload.marketDataAsOf || signalDate,
-        dataMode: payload.dataMode || payload.cloud?.dataMode || null,
-        candidates
-      })
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.message || result.error || "AI 검토 실패");
+    const result = await postJson("/api/ai-review", {
+      signalDate,
+      marketDataAsOf: payload.marketDataAsOf || signalDate,
+      dataMode: payload.dataMode || payload.cloud?.dataMode || null,
+      candidates
+    }, { timeoutMs: 70000, errorText: "AI 검토 실패" });
     state.reviews = new Map((result.reviews ?? []).map((review) => [review.code, review]));
     state.meta = result;
   } catch (error) {
     console.warn("[home-ai-review]", error);
-    for (const row of selectedRows) setCell(row, `<span class="ai-review-muted" title="${escapeHtml(error.message)}">확인필요</span>`);
+    state.error = error.message;
   } finally {
     state.inFlight = false;
-    renderCells();
+    onUpdate();
   }
+  const { queued } = state;
+  state.queued = null;
+  if (queued) await reviewCandidates(...queued);
 }
 
 function ensureDialog() {
@@ -216,16 +147,14 @@ function ensureDialog() {
   return dialog;
 }
 
-function openReview(code) {
+export function openReview(code) {
   const review = state.reviews.get(code);
   if (!review) return;
-  const row = candidateRows().find((item) => rowCode(item) === code);
-  const name = row?.querySelector("a.stock-link")?.textContent?.trim() || code;
-  const [label] = VERDICT_LABELS[review.verdict] ?? [review.verdict, "neutral"];
+  const [label] = VERDICT_LABELS[review.verdict] ?? [review.verdict];
   const dialog = ensureDialog();
   dialog.querySelector(".ai-review-dialog-card").innerHTML = `
     <div class="ai-review-dialog-header">
-      <div><h3>${escapeHtml(name)} · ${escapeHtml(label)} ${review.confidence}</h3><p class="ai-review-kicker">${escapeHtml(state.meta?.model ?? "GPT-5.6 Luna")} · 기존 순위/산식 비개입 독립검토</p></div>
+      <div><h3>${escapeHtml(state.names.get(code) ?? code)} · ${escapeHtml(label)} ${escapeHtml(review.confidence)}</h3><p class="ai-review-kicker">${escapeHtml(state.meta?.model ?? "GPT-5.6 Luna")} · 기존 순위/산식 비개입 독립검토</p></div>
       <button class="ai-review-dialog-close" type="button" data-ai-review-close aria-label="닫기">×</button>
     </div>
     <div class="ai-review-block"><b>BULL</b><p>${escapeHtml(review.bull_case)}</p></div>
@@ -235,22 +164,3 @@ function openReview(code) {
     <div class="ai-review-block"><b>요약</b><p>${escapeHtml(review.summary)}</p></div>`;
   dialog.showModal();
 }
-
-document.addEventListener("click", (event) => {
-  const button = event.target.closest("[data-ai-review-code]");
-  if (button) openReview(button.dataset.aiReviewCode);
-});
-
-function scheduleReview() {
-  if (state.scheduled) return;
-  state.scheduled = true;
-  setTimeout(() => {
-    state.scheduled = false;
-    ensureColumn();
-    reviewVisibleCandidates();
-  }, 120);
-}
-
-const target = document.querySelector("#homeEntryCandidates");
-if (target) new MutationObserver(scheduleReview).observe(target, { childList: true, subtree: true });
-scheduleReview();

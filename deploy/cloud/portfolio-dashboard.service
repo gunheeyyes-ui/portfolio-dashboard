@@ -13,6 +13,9 @@ EnvironmentFile=/etc/portfolio-dashboard.env
 ExecStart=/usr/bin/node /opt/portfolio-dashboard/server.mjs
 Restart=always
 RestartSec=5
+# The tracker and derived-data children share this cgroup. When the kernel kills one of
+# them for memory, the web server keeps running (the default stops the whole service).
+OOMPolicy=continue
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true

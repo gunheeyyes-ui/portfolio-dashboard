@@ -1,10 +1,4 @@
-function finite(value) {
-  return value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value));
-}
-
-function numberOrNull(value) {
-  return finite(value) ? Number(value) : null;
-}
+import { finite, numberOrNull } from "./lib/num.js";
 
 function reviewCandidate(item) {
   const feature = item?.feature ?? {};

@@ -1,101 +1,86 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { buildHomeEntryCandidates } from "./public/home-candidates.js";
+import { renderShortlistRow, shortlistStatus } from "./public/index-entry-review-core.js";
 
-const html = readFileSync(new URL("./public/index.html", import.meta.url), "utf8");
-const js = readFileSync(new URL("./public/index-entry-review-core.js", import.meta.url), "utf8");
-const css = readFileSync(new URL("./public/home-entry-compact.css", import.meta.url), "utf8");
-const review = readFileSync(new URL("./public/entry-review-candidates.js", import.meta.url), "utf8");
+const read = (path) => readFileSync(new URL(`./public/${path}`, import.meta.url), "utf8");
+const html = read("index.html");
+const css = read("home-entry-compact.css");
 
-test("home dashboard keeps the broadened entry shortlist before the market explorer", () => {
+const candidate = {
+  code: "000001", name: "테스트<전자>", market: "KOSPI", coreCandidate: true, strongCandidate: false,
+  price: 10000, changeRate: 1.2, changeRate3d: -3, drawdownFromHighPct: -7.5,
+  leaderScore: 91, leaderGrade: "A", leaderRank: 3, timingScore: 40, rs20: 88,
+  strategyCount: 7, axisCount: 3, rankingV2Tier: 3, rankingV2Rank: 4, scoutRank: 12,
+  scoutRiskScore: 15, scoutStabilizeScore: 100,
+  minerviniPass: true, cafePass: true, seMomentum: true, sePeak: true, seValue: true
+};
+
+test("the shortlist stands before the market explorer and keeps its table and mode buttons", () => {
   assert.match(html, /<h2>오늘 진입후보<\/h2>/);
-  assert.match(html, /home-entry-compact\.css/);
   assert.match(html, /<table class="holdings-table home-entry-table">/);
   assert.match(html, /<tbody id="homeEntryCandidates">/);
   assert.ok(html.indexOf("homeEntryCandidates") < html.indexOf("screenerMarkets"));
-  assert.match(js, /종목 · 가격\/등락/);
-  assert.match(js, />낙폭\(2년\)<\/th>/);
-  assert.match(js, />Leader<\/th>/);
-  assert.match(js, />타이밍<\/th>/);
-  assert.match(js, />반등<\/th>/);
-  assert.match(js, /home-entry-risk-head/);
-  assert.doesNotMatch(js, />기존진입<\/th>/);
+  for (const label of ["종목 · 가격/등락", "낙폭(2년)", "Leader", "타이밍", "RS", "반등"]) {
+    assert.ok(html.includes(`>${label}</th>`), label);
+  }
+  assert.doesNotMatch(html, />기존진입<\/th>/);
   assert.match(html, /직전 확정 거래일과 비교해 ‘신규·유지·재진입’/);
-  assert.match(html, /data-explorer-mode="entry-new"/);
-  assert.match(html, /data-explorer-mode="entry-reentry"/);
-  assert.match(html, /data-explorer-mode="entry-maintain"/);
-  assert.match(html, /data-explorer-mode="entry-all"/);
+  for (const mode of ["entry-new", "entry-reentry", "entry-maintain", "entry-all"]) {
+    assert.ok(html.includes(`data-explorer-mode="${mode}"`), mode);
+  }
 });
 
-test("home shortlist keeps price changes beside the stock and drawdown in its own column", () => {
-  assert.match(js, /home-entry-compact\.css/);
-  assert.match(js, /class="home-entry-stock"/);
-  assert.match(js, /class="home-stock-meta"/);
-  assert.match(js, />전 \$\{pct\(row\.changeRate\)\}<\/span>/);
-  assert.match(js, />3일 \$\{pct\(row\.changeRate3d\)\}<\/span>/);
-  assert.match(js, /class="home-entry-drawdown"/);
-  assert.match(js, /최근 2년 고점 대비 현재가 하락률/);
-  assert.doesNotMatch(js, /class="code"/);
-  assert.match(css, /min-width: 0 !important/);
+test("every asset index.html names exists", () => {
+  for (const [, path] of html.matchAll(/(?:href|src)="\/([\w./-]+\.(?:js|css))"/g)) {
+    assert.ok(existsSync(new URL(`./public/${path}`, import.meta.url)), path);
+  }
+});
+
+test("a row shows price moves beside the stock and drawdown in its own column", () => {
+  const row = renderShortlistRow(candidate);
+  assert.equal(row.match(/<td/g).length, 9);
+  assert.match(row, /전 \+1\.2%/);
+  assert.match(row, /3일 -3%/);
+  assert.match(row, /home-entry-drawdown[^>]*최근 2년 고점 대비 현재가 하락률"><b>-7\.5%/);
+  assert.match(row, /테스트&lt;전자&gt;/);
+});
+
+test("a row shows the Leader grade and score, with the market rank only in the tooltip", () => {
+  const row = renderShortlistRow(candidate);
+  assert.match(row, /<b>A91<\/b>/);
+  assert.match(row, /KOSPI Leader 3위 · 화면에는 등급\/점수만 표시/);
+});
+
+test("a row shows the confirmation badges, tier and both rebound ranks", () => {
+  const row = renderShortlistRow(candidate);
+  for (const label of ["MTT", "CAFE", "SE-MOM", "SE-PEAK", "SE-VALUE", "T3", "우4", "후12", "7전략·3계열"]) {
+    assert.ok(row.includes(`>${label}<`), label);
+  }
+});
+
+test("the status counts core and strong candidates", () => {
+  const rows = [candidate, candidate, { ...candidate, coreCandidate: false, strongCandidate: true }];
+  assert.equal(shortlistStatus(rows), "우선순위순 3종목 · 🔥 핵심 2 · ⭐ 강한 1");
+});
+
+test("candidate selection is pure and tolerates an empty payload", () => {
+  assert.equal(typeof globalThis.document, "undefined");
+  assert.deepEqual(buildHomeEntryCandidates({ rows: { KOSPI: [], KOSDAQ: [] } }), []);
+  assert.doesNotMatch(read("home-candidates.js"), /\b(document|window|localStorage)\.|\bfetch\(/);
+});
+
+test("selection still goes through the engines the simulator uses", () => {
+  const source = read("home-candidates.js");
+  for (const name of ["buildStrategyCandidates", "buildEntryReviewCandidates", "mergeEntryCandidates"]) {
+    assert.ok(source.includes(name), name);
+  }
+});
+
+test("the table stays a nine-column layout without horizontal scrolling", () => {
+  assert.match(css, /9-column shortlist/);
   assert.match(css, /overflow-x: hidden !important/);
   assert.match(css, /th:nth-child\(9\)/);
   assert.doesNotMatch(css, /th:nth-child\(10\)/);
-  assert.match(css, /9-column shortlist/);
-  assert.match(css, /white-space: nowrap/);
-});
-
-test("home shortlist drops actual-only rows because entry-transition views remain below", () => {
-  assert.match(js, /filter\(\(row\) => row\.coreCandidate \|\| row\.strongCandidate\)/);
-  assert.doesNotMatch(js, /✅기존/);
-  assert.match(js, /colspan="9"/);
-  assert.doesNotMatch(js, /home-entry-actual/);
-});
-
-test("home shortlist uses larger desktop typography and separates rebound from risk", () => {
-  assert.match(css, /font-size: 12px/);
-  assert.match(css, /font-size: 11px/);
-  assert.match(css, /home-entry-table th:nth-child\(8\)/);
-  assert.match(css, /home-entry-table th:nth-child\(9\)/);
-  assert.match(css, /border-left: 1px solid rgba\(148, 163, 184, 0\.22\)/);
-  assert.match(css, /padding-left: 10px/);
-});
-
-test("home shortlist keeps market Leader rank for validated logic but hides duplicate ranks from display", () => {
-  assert.match(review, /leaderRank/);
-  assert.match(js, /leaderRank: numberOrNull\(feature\.leaderRank\)/);
-  assert.match(js, /화면에는 등급\/점수만 표시/);
-  assert.match(js, /\$\{row\.leaderGrade \?\? "-"\}\$\{fmtInt\.format\(row\.leaderScore\)\}/);
-  assert.doesNotMatch(js, /\$\{fmtInt\.format\(row\.leaderRank\)\}위·/);
-  assert.match(js, /row\.timingScore/);
-});
-
-test("home stock cell exposes confirmation and StockEasy badges", () => {
-  assert.match(js, /MTT\(미네르비니\) 통과/);
-  assert.match(js, /CAFE 전략 통과/);
-  assert.match(js, /SE-MOM/);
-  assert.match(js, /SE-PEAK/);
-  assert.match(js, /SE-VALUE/);
-  assert.match(js, /stockEasy\.seMomentum/);
-  assert.match(js, /stockEasy\.sePeak/);
-  assert.match(js, /stockEasy\.seValue/);
-});
-
-test("home rebound cell exposes Ranking V2 tier plus rebound-priority and scout ranks", () => {
-  assert.match(js, /rankingV2Tier/);
-  assert.match(js, /rankingV2Rank/);
-  assert.match(js, /scoutRank/);
-  assert.match(js, /반등우선\(Ranking V2\) 시장 내/);
-  assert.match(js, /반등후보\(Scout\) 시장 내/);
-  assert.match(js, /home-rebound-tier/);
-  assert.match(js, /home-rebound-rank/);
-});
-
-test("home shortlist reuses the same strategy and entry-review engines as simulator", () => {
-  assert.match(js, /buildStrategyCandidates/);
-  assert.match(js, /buildEntryReviewCandidates/);
-  assert.match(js, /mergeEntryCandidates/);
-  assert.match(js, /feature\.actionable !== true/);
-  assert.match(js, /🔥핵심/);
-  assert.match(js, /⭐강한/);
-  assert.match(js, /rows\.map\(renderRow\)/);
 });

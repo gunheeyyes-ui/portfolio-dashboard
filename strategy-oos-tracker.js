@@ -31,6 +31,7 @@ import {
 import path from "node:path";
 import { freezeBaseConsensus } from "./public/strategy-consensus.js";
 import { rankMarketRowsV2, reboundRankingTier } from "./public/rebound-ranking-v2.js";
+import { readJsonlRecordsSync, writeJsonlRecordsSync } from "./server/derived/jsonl.mjs";
 import { simulationCategory } from "./simulation-category.js";
 import {
   FEATURED_STRATEGY_IDS,
@@ -85,23 +86,7 @@ function atomicWrite(filePath, content) {
 }
 
 export function readJsonl(filePath) {
-  if (!existsSync(filePath)) return { records: [], invalidLines: 0 };
-  const lines = readFileSync(filePath, "utf8").split(/\r?\n/);
-  const records = [];
-  let invalidLines = 0;
-  for (const line of lines) {
-    if (!line.trim()) continue;
-    try {
-      records.push(JSON.parse(line));
-    } catch {
-      invalidLines += 1;
-    }
-  }
-  return { records, invalidLines };
-}
-
-function writeJsonl(filePath, records) {
-  atomicWrite(filePath, records.length ? `${records.map((row) => JSON.stringify(row)).join("\n")}\n` : "");
+  return readJsonlRecordsSync(filePath);
 }
 
 function appendJsonl(filePath, records) {
@@ -952,6 +937,11 @@ export function createStrategyOosTracker({
     const selectionKeys = new Set(loaded.selections.map((row) => `${row.signalDate}|${row.market}|${row.strategyId}`));
     const freshRecords = universeRecords.filter((row) => !recordKeys.has(`${row.signalDate}|${row.market}|${row.code}`));
     const freshSelections = selections.filter((row) => !selectionKeys.has(`${row.signalDate}|${row.market}|${row.strategyId}`));
+    // A half-written last line would swallow the first row appended after it.
+    if (loaded.invalidLines) {
+      writeJsonlRecordsSync(historyFile, loaded.records);
+      writeJsonlRecordsSync(selectionFile, loaded.selections);
+    }
     appendJsonl(historyFile, freshRecords);
     appendJsonl(selectionFile, freshSelections);
 
@@ -1030,7 +1020,7 @@ export function createStrategyOosTracker({
       return next;
     });
     attachBenchmarks(records, horizons);
-    if (updated || loaded.invalidLines || entryDayBenchmarkUpgradeCount) writeJsonl(historyFile, records);
+    if (updated || loaded.invalidLines || entryDayBenchmarkUpgradeCount) writeJsonlRecordsSync(historyFile, records);
     const state = { ...readState(), lastEvaluatedAt: evaluatedAt };
     writeState(state);
     writeSummary(records, loaded.selections, 0, state);
@@ -1065,13 +1055,4 @@ export function createStrategyOosTracker({
   }
 
   return { readAll, readState, recordSnapshot, evaluatePending, summary, detail };
-}
-
-export function safeStrategyTask(task, onError = () => {}) {
-  try {
-    return { ok: true, value: task() };
-  } catch (error) {
-    onError(error);
-    return { ok: false, error };
-  }
 }

@@ -1,0 +1,12 @@
+[Unit]
+Description=Stock radar digest at 09:30 and 16:10 KST on weekdays
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 09:30:00 Asia/Seoul
+OnCalendar=Mon..Fri *-*-* 16:10:00 Asia/Seoul
+AccuracySec=1s
+Persistent=false
+Unit=radar-digest.service
+
+[Install]
+WantedBy=timers.target

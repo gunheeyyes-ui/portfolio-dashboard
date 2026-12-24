@@ -1,4 +1,4 @@
-import { themes } from "./portfolio.js";
+import { themes } from "./server/holdings.mjs";
 
 const avg = (arr) => arr.length ? arr.reduce((sum, value) => sum + value, 0) / arr.length : null;
 const eok = 100_000_000;

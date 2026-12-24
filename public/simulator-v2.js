@@ -1,3 +1,6 @@
+import { fetchJson } from "./lib/api.js";
+import { finite, pct, price, stockLink, toneClass } from "./lib/format.js";
+
 const COHORTS = [
   { id: "actual", label: "✅ 진입판정" },
   { id: "core", label: "🔥 핵심후보" },
@@ -12,36 +15,6 @@ const state = {
   rows: [],
   loading: false
 };
-
-const fmtNum = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 1 });
-const fmtInt = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
-const fmtWon = new Intl.NumberFormat("ko-KR", { style: "currency", currency: "KRW", maximumFractionDigits: 0 });
-
-function finite(value) {
-  return value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value));
-}
-
-function pct(value) {
-  if (!finite(value)) return "-";
-  const n = Number(value);
-  return `${n >= 0 ? "+" : ""}${fmtNum.format(n)}%`;
-}
-
-function price(value) {
-  return finite(value) ? `${fmtInt.format(Number(value))}원` : "-";
-}
-
-function won(value) {
-  return finite(value) ? fmtWon.format(Number(value)) : "-";
-}
-
-function tone(value) {
-  return finite(value) && Number(value) < 0 ? "negative" : "positive";
-}
-
-function naverStockUrl(code) {
-  return `https://stock.naver.com/domestic/stock/${code}/price`;
-}
 
 function cohortBadges(row) {
   return COHORTS.filter((cohort) => row[cohort.id])
@@ -86,11 +59,9 @@ function ensureEnhancedPanels() {
   document.querySelector("#simV2More")?.addEventListener("click", () => loadV2({ append: true }).catch(renderFailure));
 }
 
-async function fetchV2(offset = 0) {
+function fetchV2(offset = 0) {
   const params = new URLSearchParams({ offset: String(offset), limit: String(PAGE_SIZE) });
-  const response = await fetch(`/api/simulation-v2?${params}`, { signal: AbortSignal.timeout(30000) });
-  if (!response.ok) throw new Error((await response.json()).error ?? "Simulation V2 load failed");
-  return response.json();
+  return fetchJson(`/api/simulation-v2?${params}`);
 }
 
 async function loadV2({ append = false } = {}) {
@@ -113,8 +84,8 @@ function renderMetrics(model) {
   const health = model.health ?? {};
   const metrics = [
     ["V2 전체 누적 신호", `${model.meta?.totalCandidateRows ?? 0}건`, `전체 OOS 통계 · 화면 ${state.rows.length}건`, "watch-text"],
-    ["🔥 핵심", `${model.cohorts?.core?.trades ?? 0}건`, `독립 신호일 ${model.cohorts?.core?.signalDays ?? 0} · 5D ${pct(model.cohorts?.core?.horizons?.["5"]?.trades?.avgReturnPct)}`, tone(model.cohorts?.core?.horizons?.["5"]?.trades?.avgReturnPct)],
-    ["⭐ 강한", `${model.cohorts?.strong?.trades ?? 0}건`, `독립 신호일 ${model.cohorts?.strong?.signalDays ?? 0} · 5D ${pct(model.cohorts?.strong?.horizons?.["5"]?.trades?.avgReturnPct)}`, tone(model.cohorts?.strong?.horizons?.["5"]?.trades?.avgReturnPct)],
+    ["🔥 핵심", `${model.cohorts?.core?.trades ?? 0}건`, `독립 신호일 ${model.cohorts?.core?.signalDays ?? 0} · 5D ${pct(model.cohorts?.core?.horizons?.["5"]?.trades?.avgReturnPct)}`, toneClass(model.cohorts?.core?.horizons?.["5"]?.trades?.avgReturnPct)],
+    ["⭐ 강한", `${model.cohorts?.strong?.trades ?? 0}건`, `독립 신호일 ${model.cohorts?.strong?.signalDays ?? 0} · 5D ${pct(model.cohorts?.strong?.horizons?.["5"]?.trades?.avgReturnPct)}`, toneClass(model.cohorts?.strong?.horizons?.["5"]?.trades?.avgReturnPct)],
     ["데이터 건강", health.status === "good" ? "정상" : health.status === "warn" ? "확인필요" : "대기", `확정누락 ${health.missingSnapshotDates?.length ?? 0}일 · 미검증 ${health.unverifiedNoRecordDates?.length ?? 0}일 · 동결 ${pct(health.frozenConsensusCoveragePct)}`, health.status === "good" ? "positive" : "watch-text"]
   ];
   document.querySelector("#simV2Metrics").innerHTML = metrics.map(([label, value, sub, cls = ""]) => `
@@ -144,7 +115,7 @@ function renderCohortSummary(model) {
       const block = stat.horizons?.[String(horizon)] ?? {};
       const trades = block.trades ?? {};
       const days = block.signalDays ?? {};
-      return `<td><b class="${tone(trades.avgReturnPct)}">${pct(trades.avgReturnPct)}</b><div class="cell-sub">종목 승 ${pct(trades.winRatePct)} · n=${trades.n ?? 0}</div><div class="cell-sub">일별 ${pct(days.avgReturnPct)} · d=${days.n ?? 0}</div></td>`;
+      return `<td><b class="${toneClass(trades.avgReturnPct)}">${pct(trades.avgReturnPct)}</b><div class="cell-sub">종목 승 ${pct(trades.winRatePct)} · n=${trades.n ?? 0}</div><div class="cell-sub">일별 ${pct(days.avgReturnPct)} · d=${days.n ?? 0}</div></td>`;
     }).join("");
     return `<tr><td><b>${cohort.label}</b><div class="cell-sub">누적 ${stat.trades ?? 0} · 신호일 ${stat.signalDays ?? 0} · 진행 ${stat.pending ?? 0}</div></td>${cells}</tr>`;
   }).join("");
@@ -156,7 +127,7 @@ function renderPortfolio(model) {
   body.innerHTML = COHORTS.map((cohort) => {
     const cells = PORTFOLIO_HORIZONS.map((horizon) => {
       const p = model.portfolio?.[cohort.id]?.[String(horizon)] ?? {};
-      return `<td><b class="${tone(p.totalReturnPct)}">${pct(p.totalReturnPct)}</b><div class="cell-sub">MDD ${pct(p.realizedMaxDrawdownPct)} · ${p.completedTrades ?? 0}건</div><div class="cell-sub">중복skip ${p.skippedDuplicate ?? 0} · 용량skip ${p.skippedCapacity ?? 0} · 현금skip ${p.skippedCash ?? 0}</div><div class="cell-sub">최대 동시 ${p.peakPositions ?? 0}종목</div></td>`;
+      return `<td><b class="${toneClass(p.totalReturnPct)}">${pct(p.totalReturnPct)}</b><div class="cell-sub">MDD ${pct(p.realizedMaxDrawdownPct)} · ${p.completedTrades ?? 0}건</div><div class="cell-sub">중복skip ${p.skippedDuplicate ?? 0} · 용량skip ${p.skippedCapacity ?? 0} · 현금skip ${p.skippedCash ?? 0}</div><div class="cell-sub">최대 동시 ${p.peakPositions ?? 0}종목</div></td>`;
     }).join("");
     return `<tr><td><b>${cohort.label}</b><div class="cell-sub">초기 1억원 · 최대 10종목</div></td>${cells}</tr>`;
   }).join("");
@@ -173,11 +144,11 @@ function renderRobustness(model) {
     return `<tr>
       <td><b>${cohort.label}</b><div class="cell-sub">갭 표본 ${stat.gap?.n ?? 0}</div></td>
       <td><b>${pct(stat.gap?.avgPct)}</b><div class="cell-sub">+5%↑ ${pct(stat.gap?.gapUp5Pct)} · -5%↓ ${pct(stat.gap?.gapDown5Pct)}</div></td>
-      <td><b class="${tone(trade.avgReturnPct)}">${pct(trade.avgReturnPct)}</b><div class="cell-sub">승 ${pct(trade.winRatePct)}</div></td>
-      <td><b class="${tone(trade.stress?.["0.2"]?.avgReturnPct)}">${pct(trade.stress?.["0.2"]?.avgReturnPct)}</b><div class="cell-sub">승 ${pct(trade.stress?.["0.2"]?.winRatePct)}</div></td>
-      <td><b class="${tone(trade.stress?.["0.5"]?.avgReturnPct)}">${pct(trade.stress?.["0.5"]?.avgReturnPct)}</b><div class="cell-sub">승 ${pct(trade.stress?.["0.5"]?.winRatePct)}</div></td>
-      <td><b class="${tone(trade.avgIndexExcessReturnPct)}">${pct(trade.avgIndexExcessReturnPct)}</b><div class="cell-sub">KOSPI/KOSDAQ 실제지수</div></td>
-      <td><b class="${tone(days.avgReturnPct)}">${pct(days.avgReturnPct)}</b><div class="cell-sub">신호일 d=${days.n ?? 0} · ${days.confidenceLabel ?? "-"}</div><div class="cell-sub">95% CI ${pct(days.ci95LowPct)} ~ ${pct(days.ci95HighPct)}</div></td>
+      <td><b class="${toneClass(trade.avgReturnPct)}">${pct(trade.avgReturnPct)}</b><div class="cell-sub">승 ${pct(trade.winRatePct)}</div></td>
+      <td><b class="${toneClass(trade.stress?.["0.2"]?.avgReturnPct)}">${pct(trade.stress?.["0.2"]?.avgReturnPct)}</b><div class="cell-sub">승 ${pct(trade.stress?.["0.2"]?.winRatePct)}</div></td>
+      <td><b class="${toneClass(trade.stress?.["0.5"]?.avgReturnPct)}">${pct(trade.stress?.["0.5"]?.avgReturnPct)}</b><div class="cell-sub">승 ${pct(trade.stress?.["0.5"]?.winRatePct)}</div></td>
+      <td><b class="${toneClass(trade.avgIndexExcessReturnPct)}">${pct(trade.avgIndexExcessReturnPct)}</b><div class="cell-sub">KOSPI/KOSDAQ 실제지수</div></td>
+      <td><b class="${toneClass(days.avgReturnPct)}">${pct(days.avgReturnPct)}</b><div class="cell-sub">신호일 d=${days.n ?? 0} · ${days.confidenceLabel ?? "-"}</div><div class="cell-sub">95% CI ${pct(days.ci95LowPct)} ~ ${pct(days.ci95HighPct)}</div></td>
     </tr>`;
   }).join("");
 }
@@ -193,7 +164,7 @@ function renderRegimes(model) {
         <td>${regime.signalDays ?? 0}일<div class="cell-sub">${regime.trades ?? 0}건</div></td>
         ${[5, 10, 20].map((horizon) => {
           const block = regime.horizons?.[String(horizon)] ?? {};
-          return `<td><b class="${tone(block.avgReturnPct)}">${pct(block.avgReturnPct)}</b><div class="cell-sub">승 ${pct(block.winRatePct)} · n=${block.n ?? 0}</div></td>`;
+          return `<td><b class="${toneClass(block.avgReturnPct)}">${pct(block.avgReturnPct)}</b><div class="cell-sub">승 ${pct(block.winRatePct)} · n=${block.n ?? 0}</div></td>`;
         }).join("")}
       </tr>`);
     }
@@ -204,7 +175,7 @@ function renderRegimes(model) {
 function horizonCell(row, horizon) {
   const outcome = row.outcomesV2?.[String(horizon)];
   if (!outcome) return "-";
-  return `<b class="${tone(outcome.netReturnPct)}">${pct(outcome.netReturnPct)}</b>`;
+  return `<b class="${toneClass(outcome.netReturnPct)}">${pct(outcome.netReturnPct)}</b>`;
 }
 
 function latestExcursion(row) {
@@ -229,14 +200,14 @@ function renderRecentRows(model) {
     const fiveIndex = row.outcomesV2?.["5"]?.indexExcessReturnPct;
     return `<tr>
       <td>${row.signalDate}<div class="cell-sub">${row.market}</div></td>
-      <td><a class="stock-link" href="${naverStockUrl(row.code)}" target="_blank" rel="noopener noreferrer">${row.name}</a><div class="cell-sub">${row.code}</div><div class="strategy-badges">${cohortBadges(row)}</div></td>
+      <td>${stockLink(row)}<div class="cell-sub">${row.code}</div><div class="strategy-badges">${cohortBadges(row)}</div></td>
       <td>${price(row.signalPrice)}<div class="cell-sub">→ ${price(row.entryOpen)} · 갭 ${pct(row.entryGapPct)}</div></td>
       <td><b>${strategyText}</b><div class="cell-sub">${axes}</div><div class="cell-sub" title="${matched}">${matched}</div><div class="cell-sub">정의 ${row.frozenConsensus?.source === "frozen" ? "당시 동결" : "legacy 재구성"}</div></td>
       <td><b>${row.regime?.label ?? "-"}</b><div class="cell-sub">20D ${pct(row.regime?.ret20)} · 변동 ${pct(row.regime?.vol20)}</div></td>
       ${HORIZONS.map((horizon) => `<td>${horizonCell(row, horizon)}</td>`).join("")}
-      <td><b class="${tone(row.live?.currentReturnPct)}">${live}</b><div class="cell-sub">${row.entryDate ?? "진입 대기"}</div></td>
+      <td><b class="${toneClass(row.live?.currentReturnPct)}">${live}</b><div class="cell-sub">${row.entryDate ?? "진입 대기"}</div></td>
       <td><b>${excursion.horizon === null ? "-" : horizonLabel(excursion.horizon)}</b><div class="cell-sub">MFE ${pct(excursion.mfePct)} · MAE ${pct(excursion.maePct)}</div></td>
-      <td><b class="${tone(fiveIndex)}">${pct(fiveIndex)}</b><div class="cell-sub">유니버스대비 ${pct(row.outcomesV2?.["5"]?.excessReturnPct)}</div></td>
+      <td><b class="${toneClass(fiveIndex)}">${pct(fiveIndex)}</b><div class="cell-sub">유니버스대비 ${pct(row.outcomesV2?.["5"]?.excessReturnPct)}</div></td>
     </tr>`;
   }).join("") : `<tr><td colspan="14" class="loading">아직 OOS 기반 Simulation V2 기록이 없습니다.</td></tr>`;
 

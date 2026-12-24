@@ -123,3 +123,37 @@ test("ensureFresh does not block the caller (fire-and-forget) and does not throw
   const cache = createStockEasyCache({ fetchImpl, ttlMs: 1 });
   assert.doesNotThrow(() => cache.ensureFresh());
 });
+
+test("a dead source logs once, is retried with growing gaps, and logs its recovery", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 0 });
+  const calls = { 1: 0, 2: 0, 3: 0 };
+  const logs = [];
+  let peakAlive = false;
+  const cache = createStockEasyCache({
+    ttlMs: 1000,
+    log: (message) => logs.push(message),
+    fetchImpl: async (url) => {
+      const id = Number(url.match(/portfolio\/(\d+)\/holdings/)[1]);
+      calls[id] += 1;
+      if (id === 2 && !peakAlive) throw new Error("Unexpected token <");
+      return { ok: true, json: async () => ({ success: true, holdings: {} }) };
+    }
+  });
+  const poll = async (until) => {
+    while (Date.now() < until) {
+      t.mock.timers.tick(100);
+      cache.ensureFresh();
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+
+  await poll(10_000);
+  assert.equal(calls[1], 10, "a healthy source keeps its TTL");
+  assert.equal(calls[2], 4, "the failing one waits 1, 2, then 4 TTLs");
+  assert.deepEqual(logs, ["StockEasy peak refresh failed: Unexpected token <"]);
+
+  peakAlive = true;
+  await poll(20_000);
+  assert.equal(logs.length, 2);
+  assert.match(logs[1], /StockEasy peak recovered after 4 failed attempts/);
+});

@@ -1,8 +1,7 @@
+import { escapeHtml } from "./lib/format.js";
+
 const id = (key) => document.getElementById(key);
 const pct = (n) => Number.isFinite(Number(n)) && n !== null ? `${Number(n) > 0 ? "+" : ""}${Number(n).toFixed(2)}%` : "—";
-const escapeHtml = (v) => String(v ?? "").replace(/[&<>"']/g, (s) => ({
-  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-}[s]));
 const num = (n) => Number(n ?? 0).toLocaleString("ko-KR");
 
 function accountCell(account, hold) {

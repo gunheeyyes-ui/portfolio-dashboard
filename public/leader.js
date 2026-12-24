@@ -1,3 +1,6 @@
+import { fetchJson } from "./lib/api.js";
+import { confirmationBadges, escapeHtml, leaderTone, pct, price, stockLink } from "./lib/format.js";
+
 const state = {
   data: null,
   query: "",
@@ -6,32 +9,6 @@ const state = {
 };
 
 const MARKETS = ["KOSPI", "KOSDAQ"];
-const fmtNum = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 1 });
-const fmtInt = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
-
-function pct(value) {
-  if (!Number.isFinite(Number(value))) return "-";
-  return `${Number(value) >= 0 ? "+" : ""}${fmtNum.format(value)}%`;
-}
-
-function price(value) {
-  return Number.isFinite(Number(value)) ? `${fmtInt.format(Math.round(value))}원` : "-";
-}
-
-function naverStockUrl(code) {
-  return `https://stock.naver.com/domestic/stock/${code}/price`;
-}
-
-function gradeClass(grade) {
-  if (grade === "A") return "buy";
-  if (grade === "B") return "hold";
-  if (grade === "D" || grade === "계산불가") return "danger";
-  return "muted";
-}
-
-function strategyBadges(row) {
-  return (row.confirmation?.badges ?? []).map((label) => `<span class="strategy-badge ${label === "실험: 낙주" ? "hold" : "buy"}">${label}</span>`).join("");
-}
 
 function reboundLabel(row) {
   return row.confirmation?.reboundState?.label ?? row.scout?.status ?? "계산불가";
@@ -111,8 +88,8 @@ function renderRow(row) {
   return `
     <tr>
       <td><b class="rank-main">${leader.rank ?? "–"}</b><div class="cell-sub">${leader.total ? `${leader.total}개 중` : "순위 없음"}</div></td>
-      <td><a class="stock-link stock-name" href="${naverStockUrl(row.code)}" target="_blank" rel="noopener noreferrer">${row.name}</a><div class="cell-sub">${row.code} · ${price(row.price)}</div></td>
-      <td><span class="leader-badge ${gradeClass(leader.grade)}">${leaderText}</span></td>
+      <td>${stockLink(row, "stock-link stock-name")}<div class="cell-sub">${row.code} · ${price(row.price)}</div></td>
+      <td><span class="leader-badge ${leaderTone(leader.grade)}">${leaderText}</span></td>
       <td><b>${leader.trendScore ?? "-"}/30</b><div class="cell-sub">MA20·60·120</div></td>
       <td><b>${leader.relativeStrengthScore ?? "-"}/30</b><div class="cell-sub">20·60·120일 백분위</div></td>
       <td><b>${leader.highRetentionScore ?? "-"}/20</b><div class="cell-sub">고점 ${price(leader.high52w)}</div></td>
@@ -121,7 +98,7 @@ function renderRow(row) {
       <td><b>${pct(leader.ret60)}</b><div class="cell-sub">120일 ${pct(leader.ret120)}</div></td>
       <td><span class="badge ${combined.tone === "buy" ? "buy" : combined.tone === "danger" ? "danger" : "hold"}">${combined.label ?? "관망"}</span><div class="cell-sub">${combined.rank ? `종합 ${combined.rank}위 · ${combined.score}점` : "종합 순위권 밖"}</div></td>
       <td><span class="badge ${row.confirmation?.reboundState?.tone ?? "hold"}">${reboundLabel(row)}</span><div class="cell-sub">멈춤 ${scout.stabilizeScore ?? "-"} · 위험 ${scout.riskScore ?? "-"}</div></td>
-      <td><div class="judgement-line">거래강도 ${row.supply?.liquidityScore ?? 0}</div><div class="strategy-badges">${strategyBadges(row)}</div><div class="cell-sub">${leader.decision ?? "가격 이력 확인 필요"}</div></td>
+      <td><div class="judgement-line">거래강도 ${row.supply?.liquidityScore ?? 0}</div><div class="strategy-badges">${confirmationBadges(row)}</div><div class="cell-sub">${leader.decision ?? "가격 이력 확인 필요"}</div></td>
     </tr>
   `;
 }
@@ -153,9 +130,7 @@ function render() {
 
 async function loadLeader(force = false) {
   document.querySelector("#leaderStatus").textContent = "KOSPI·KOSDAQ 주도주를 한 번에 불러오는 중입니다.";
-  const response = await fetch(`/api/leader?market=ALL&limit=100${force ? `&t=${Date.now()}` : ""}`, { signal: AbortSignal.timeout(300000) });
-  if (!response.ok) throw new Error((await response.json()).error ?? "leader failed");
-  state.data = await response.json();
+  state.data = await fetchJson(`/api/leader?market=ALL&limit=100${force ? `&t=${Date.now()}` : ""}`, { timeoutMs: 300000 });
   render();
 }
 
@@ -180,5 +155,5 @@ document.querySelector("#refreshLeader").addEventListener("click", () => loadLea
 
 loadLeader(false).catch((error) => {
   document.querySelector("#leaderStatus").textContent = error.message;
-  document.querySelector("#leaderRows").innerHTML = `<tr><td colspan="12" class="loading">${error.message}</td></tr>`;
+  document.querySelector("#leaderRows").innerHTML = `<tr><td colspan="12" class="loading">${escapeHtml(error.message)}</td></tr>`;
 });

@@ -15,6 +15,7 @@ const PORTFOLIOS = [
 ];
 const FETCH_TIMEOUT_MS = 8000;
 const DEFAULT_TTL_MS = 30 * 60 * 1000; // 30 minutes; source updates roughly daily.
+const MAX_BACKOFF_FACTOR = 12; // A source that keeps failing is retried every 6 hours at most.
 
 /**
  * Pure parsing: turn the raw StockEasy holdings JSON into a Set of exact
@@ -69,18 +70,27 @@ function emptyState() {
  * StockEasy outage never removes badges that were correct moments ago.
  * `refresh()` is intended to run on a background interval, never awaited by
  * a request handler.
+ *
+ * `ensureFresh()` retries a failing source at 1x, 2x, 4x ... the TTL, and the
+ * log gets one line when a source goes down and one when it comes back.
  */
 export function createStockEasyCache({ ttlMs = DEFAULT_TTL_MS, fetchImpl = fetch, log = () => {} } = {}) {
   let state = emptyState();
   let refreshing = null;
+  const attempts = Object.fromEntries(PORTFOLIOS.map(({ key }) => [key, { at: null, failures: 0 }]));
 
   async function refreshOne(portfolio) {
+    const attempt = attempts[portfolio.key];
+    attempt.at = Date.now();
     try {
       const codes = await fetchPortfolioCodes(portfolio.id, fetchImpl);
+      if (attempt.failures) log(`StockEasy ${portfolio.key} recovered after ${attempt.failures} failed attempts`);
+      attempt.failures = 0;
       return { key: portfolio.key, codes, ok: true, count: codes.size, error: null };
     } catch (error) {
       const previous = state[portfolio.key];
-      log(`StockEasy ${portfolio.key} refresh failed: ${error.message}`);
+      attempt.failures += 1;
+      if (attempt.failures === 1) log(`StockEasy ${portfolio.key} refresh failed: ${error.message}`);
       return {
         key: portfolio.key,
         codes: previous?.codes ?? new Set(),
@@ -91,10 +101,10 @@ export function createStockEasyCache({ ttlMs = DEFAULT_TTL_MS, fetchImpl = fetch
     }
   }
 
-  async function refresh() {
+  async function refresh(portfolios = PORTFOLIOS) {
     if (refreshing) return refreshing;
     refreshing = (async () => {
-      const results = await Promise.all(PORTFOLIOS.map(refreshOne));
+      const results = await Promise.all(portfolios.map(refreshOne));
       const next = { ...state, fetchedAt: new Date().toISOString(), stale: false };
       for (const result of results) {
         next[result.key] = { codes: result.codes, ok: result.ok, count: result.count, error: result.error };
@@ -113,9 +123,16 @@ export function createStockEasyCache({ ttlMs = DEFAULT_TTL_MS, fetchImpl = fetch
     return Date.now() - new Date(state.fetchedAt).getTime() > ttlMs;
   }
 
+  function isDue({ key }) {
+    const { at, failures } = attempts[key];
+    if (at === null) return true;
+    return Date.now() - at > ttlMs * Math.min(MAX_BACKOFF_FACTOR, 2 ** Math.max(0, failures - 1));
+  }
+
   /** Best-effort kick-off; never awaited by callers on the request path. */
   function ensureFresh() {
-    if (isExpired() && !refreshing) refresh().catch(() => {});
+    const due = PORTFOLIOS.filter(isDue);
+    if (due.length && !refreshing) refresh(due).catch(() => {});
   }
 
   function badgesFor(code) {
@@ -143,5 +160,5 @@ export function createStockEasyCache({ ttlMs = DEFAULT_TTL_MS, fetchImpl = fetch
     };
   }
 
-  return { refresh, ensureFresh, badgesFor, codeSets, diagnostics, ttlMs };
+  return { refresh: () => refresh(), ensureFresh, badgesFor, codeSets, diagnostics, ttlMs };
 }
