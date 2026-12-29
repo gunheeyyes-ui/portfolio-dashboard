@@ -46,9 +46,7 @@ export function stockLink(row, className = "stock-link") {
 }
 
 const YMD = /^\d{4}-?(\d{2})-?(\d{2})$/;
-const fmtMoment = new Intl.DateTimeFormat("ko-KR", {
-  timeZone: "Asia/Seoul", month: "long", day: "numeric", hour: "numeric", minute: "2-digit"
-});
+const KST_OFFSET = 9 * 60 * 60 * 1000;
 
 // "2026-12-29" or "20261229" -> "12월 29일"
 export function dayText(date) {
@@ -56,8 +54,12 @@ export function dayText(date) {
   return month ? `${Number(month)}월 ${Number(day)}일` : "";
 }
 
-// Any timestamp -> "12월 29일 오후 4:03"
+// Any timestamp -> "12월 29일 오후 4:03" in Korean time. Written out by hand because some
+// runtimes print AM and PM for the Korean locale.
 export function momentText(value) {
-  const time = value ? new Date(value) : null;
-  return time && Number.isFinite(time.getTime()) ? fmtMoment.format(time) : "-";
+  const time = new Date(value ? new Date(value).getTime() + KST_OFFSET : NaN);
+  if (Number.isNaN(time.getTime())) return "-";
+  const hour = time.getUTCHours();
+  const minute = String(time.getUTCMinutes()).padStart(2, "0");
+  return `${time.getUTCMonth() + 1}월 ${time.getUTCDate()}일 ${hour < 12 ? "오전" : "오후"} ${hour % 12 || 12}:${minute}`;
 }
