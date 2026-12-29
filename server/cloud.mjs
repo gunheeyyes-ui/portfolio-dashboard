@@ -151,6 +151,12 @@ export const cloudManager = CLOUD_MODE ? createCloudSnapshotManager({
     : performCloudFullRefresh(context)
 }) : null;
 
+// KIS issues one token a minute per key. The refusal comes before any quote
+// request, so the close need not wait the 20 minutes meant for a full refresh.
+const TOKEN_REFUSED = /접근토큰 발급 잠시 후/;
+const EOD_RETRY_MS = 20 * 60_000;
+const TOKEN_RETRY_MS = 70_000;
+
 /**
  * One scheduler step per call. A day counts as done only when its close has been
  * recorded as well: the records are never back-filled, so while one is missing
@@ -190,6 +196,9 @@ export function createSchedulerTick({ manager, recorded = recordsSettled, latest
       }
     }).catch((error) => {
       if (/MARKET_CLOSED_OR_NO_EOD_DATA/.test(error.message)) cloudSchedulerState.marketClosedDate = kstParts(now).date;
+      else if (kind === "full" && TOKEN_REFUSED.test(error.message)) {
+        cloudSchedulerState.lastEodAttemptAt = new Date(now.getTime() - EOD_RETRY_MS + TOKEN_RETRY_MS).toISOString();
+      }
     });
   };
 }
