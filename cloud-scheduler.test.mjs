@@ -19,7 +19,7 @@ after(() => rmSync(dataDir, { recursive: true, force: true }));
 const TODAY = "2026-12-24";
 const kst = (time) => Date.parse(`${TODAY}T${time}:00+09:00`);
 
-function setup(t, { loaded = null, state = {}, latestRecordedDate = "2026-12-23", recorded }) {
+function setup(t, { loaded = null, state = {}, latestRecordedDate = "2026-12-23", recorded, failures = [] }) {
   t.mock.method(console, "log", () => {});
   t.mock.timers.enable({ apis: ["Date"], now: kst("15:51") });
   const runs = [];
@@ -29,7 +29,11 @@ function setup(t, { loaded = null, state = {}, latestRecordedDate = "2026-12-23"
       load: () => loaded,
       getState: () => ({ isRefreshing: false, ...state }),
       getSnapshot: () => snapshot,
-      run: (kind) => { runs.push(kind); return { promise: Promise.resolve(snapshot) }; }
+      run: (kind) => {
+        runs.push(kind);
+        const failure = failures.shift();
+        return { promise: failure ? Promise.reject(new Error(failure)) : Promise.resolve(snapshot) };
+      }
     },
     recorded, latestRecordedDate, onEod: () => {}
   });
@@ -46,6 +50,23 @@ test("a close that was refreshed but not recorded is refreshed again after 20 mi
   assert.deepEqual(runs, ["full", "full"]);
   await at("16:40");
   assert.equal(runs.length, 2);
+});
+
+test("a refused token is retried after a minute, any other failure after 20", async (t) => {
+  const refused = "접근토큰 발급 잠시 후 다시 시도하세요(1분당 1회)";
+  const { runs, at } = setup(t, { recorded: async () => {}, failures: [refused, "Incomplete quote coverage: 186/212"] });
+  await at("15:51");
+  await at("15:52");
+  assert.equal(runs.length, 1, "the minute is not over");
+  await at("15:53");
+  assert.equal(runs.length, 2);
+  await at("15:55");
+  await at("16:12");
+  assert.equal(runs.length, 2, "the second failure was not about the token");
+  await at("16:13");
+  assert.deepEqual(runs, ["full", "full", "full"]);
+  await at("16:40");
+  assert.equal(runs.length, 3);
 });
 
 test("after a restart the snapshot alone does not count as recorded", async (t) => {
