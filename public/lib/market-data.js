@@ -3,6 +3,9 @@
 // change returns the same payload object without parsing it again.
 const SCREENER_URL = "/api/market-screener?limit=100&market=ALL";
 const TIMEOUT_MS = 180000;
+// Shown as they are; what the server or the browser says goes to `cause`.
+const FAILED = "시장 자료를 불러오지 못했습니다. 위쪽 새로고침을 눌러 주세요.";
+const NOT_READY = "아직 첫 자료를 준비하고 있습니다. 잠시 뒤 위쪽 새로고침을 눌러 주세요.";
 
 const listeners = new Set();
 let latest = null;
@@ -17,14 +20,20 @@ function takeEarlyRequest() {
 }
 
 async function request(force) {
+  try {
+    return await download(force);
+  } catch (error) {
+    throw new Error(error.message === "SNAPSHOT_NOT_READY" ? NOT_READY : FAILED, { cause: error });
+  }
+}
+
+async function download(force) {
   const early = force ? null : takeEarlyRequest();
   const response = await (early
     ?? fetch(`${SCREENER_URL}${force ? `&t=${Date.now()}` : ""}`, { signal: AbortSignal.timeout(TIMEOUT_MS) }));
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
-    throw new Error(payload.error === "SNAPSHOT_NOT_READY"
-      ? "저장된 첫 정상 데이터를 준비 중입니다. 잠시 후 다시 확인해 주세요."
-      : payload.error || "시장 스크리너를 불러오지 못했습니다.");
+    throw new Error(payload.error || `HTTP ${response.status}`);
   }
   const etag = response.headers.get("etag");
   if (etag && latest?.etag === etag) {
@@ -46,6 +55,11 @@ export function loadMarketScreener({ refresh = false, force = false } = {}) {
     current = request(force).finally(() => { pending = false; });
   }
   return current;
+}
+
+// For a page that has to say what went wrong: never the words of the browser or the server.
+export function marketFailureText(error) {
+  return error?.message === NOT_READY ? NOT_READY : FAILED;
 }
 
 // Called with every new payload (not when a refresh found nothing new).

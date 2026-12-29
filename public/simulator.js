@@ -3,215 +3,241 @@ import {
   mergeEntryCandidates
 } from "./entry-review-candidates.js";
 import { fetchJson } from "./lib/api.js";
-import { finite, fmtInt, fmtNum, pct, price, stockLink, toneClass, won } from "./lib/format.js";
+import { dayText, escapeHtml, finite, fmtInt, fmtNum, pct, pctTone, plainPct, price, stockLink } from "./lib/format.js";
+import { clearFailure, day, emptyRow, factList, showFailure, updateMore, whenNear, whenOpened } from "./simulator-view.js";
+import { agreementText, marketName, plainWords, reboundStep } from "./lib/words.js";
+
+const FIRST_ROWS = 10;
 
 const state = {
   data: null,
-  loading: false,
+  requested: false,
+  failed: false,
   reviewCandidates: [],
-  reviewLoaded: false
+  reviewLoaded: false,
+  reviewFailed: false,
+  shown: FIRST_ROWS
 };
 
-function badgeClass(category) {
-  if (category === "분할 후보" || category === "우선 검토") return "buy";
-  if (category === "단기 특수") return "hold";
-  if (category === "매수보류" || category === "추격주의") return "danger";
-  return "hold";
+function money(value) {
+  return finite(value) ? `${fmtInt.format(Number(value))}원` : "-";
 }
 
 async function loadSimulation({ record = false, force = false } = {}) {
-  state.loading = true;
-  renderLoading();
+  state.requested = true;
   const params = new URLSearchParams();
   if (record) params.set("record", "1");
   if (force) params.set("force", "1");
   if (force) params.set("t", Date.now());
   state.data = await fetchJson(`/api/simulation${params.toString() ? `?${params}` : ""}`, { timeoutMs: 240000 });
-  state.loading = false;
+  state.failed = false;
   render();
-}
-
-function renderLoading() {
-  document.querySelector("#simStatus").textContent = "현재 ACTIONABLE 진입판정과 백테스트 합의 후보를 계산 중입니다.";
-  document.querySelector("#todayCandidates").innerHTML = `<article class="trade-empty"><strong>계산 중</strong><span>시장 후보를 확인해 오늘 진입판정·핵심·강한 검토후보를 합칩니다. 기존 보유 포지션과는 별도입니다.</span></article>`;
 }
 
 function combinedCandidates() {
   return mergeEntryCandidates(state.data?.actionableToday ?? [], state.reviewCandidates);
 }
 
+// The server also judges the owner's own holdings, so the count says how many they are.
+function entryCount() {
+  const rows = state.data?.actionableToday ?? [];
+  const held = rows.filter((row) => row.source === "holding").length;
+  return `진입판정 ${rows.length}종목${held ? `(보유 ${held} 포함)` : ""}`;
+}
+
 function renderMetrics() {
   const summary = state.data?.summary ?? {};
-  const rows = combinedCandidates();
-  const actualCount = (state.data?.actionableToday ?? []).length;
-  const coreCount = rows.filter((row) => row.coreCandidate).length;
-  const strongCount = rows.filter((row) => row.strongCandidate).length;
-  const metrics = [
-    ["현재 보유", `${summary.openCount ?? 0}개`, `과거 진입 후 보유 중 · 평가손익 ${won(summary.openPnlAmount ?? 0)} · ${pct(summary.openPnlPct ?? 0)}`, toneClass(summary.openPnlAmount)],
-    ["과거 청산", `${summary.closedCount ?? 0}건`, `이미 종료된 거래 · 실현 ${won(summary.realizedPnlAmount ?? 0)} · ${pct(summary.realizedPnlPct ?? 0)}`, toneClass(summary.realizedPnlAmount)],
-    ["승률", pct(summary.winRate ?? 0), "종료된 시뮬 기준", (summary.winRate ?? 0) >= 50 ? "positive" : ""],
-    ["오늘 검토후보", `${rows.length || actualCount}개`, `현재 신호 · 🔥 핵심 ${coreCount} · ⭐ 강한 ${strongCount} · ✅ 진입판정 ${actualCount}`, "watch-text"]
-  ];
-  document.querySelector("#simMetrics").innerHTML = metrics.map(([label, value, sub, cls = ""]) => `
-    <article class="metric">
-      <div class="label">${label}</div>
-      <div class="value ${cls}">${value}</div>
-      <div class="sub">${sub}</div>
-    </article>
-  `).join("");
+  document.querySelector("#simMetrics").innerHTML = factList([
+    ["들고 있는 종목", `${summary.openCount ?? 0}개`, `평가손익 ${money(summary.openPnlAmount ?? 0)}, <span class="${pctTone(summary.openPnlPct ?? 0)}">${pct(summary.openPnlPct ?? 0)}</span>`],
+    ["끝난 거래", `${summary.closedCount ?? 0}건`, `실현손익 ${money(summary.realizedPnlAmount ?? 0)}, <span class="${pctTone(summary.realizedPnlPct ?? 0)}">${pct(summary.realizedPnlPct ?? 0)}</span>`],
+    ["승률", plainPct(summary.winRate ?? 0), "끝난 거래 기준"],
+    ["오늘 기록", state.data?.alreadyRanToday ? "마침" : "아직 안 함", `오늘 ${entryCount()}`]
+  ]);
 }
 
-function entryLabel(row) {
-  if (row.coreCandidate) return "🔥 핵심후보";
-  if (row.strongCandidate) return "⭐ 강한후보";
-  return row.category?.label ?? "✅ 오늘 진입판정";
-}
-
-function entryBadges(row) {
+function signalChips(row) {
   return [
-    row.coreCandidate ? '<span class="strategy-badge buy">🔥 핵심후보</span>' : "",
-    row.strongCandidate ? '<span class="strategy-badge buy">⭐ 강한후보</span>' : "",
-    row.actualEntry ? '<span class="strategy-badge buy">✅ 오늘 진입판정</span>' : "",
-    row.leaderReboundPass ? '<span class="strategy-badge buy">Leader반등</span>' : "",
-    row.cafePass ? '<span class="strategy-badge buy">CAFE</span>' : "",
-    row.minerviniPass ? '<span class="strategy-badge buy">MTT</span>' : ""
-  ].join("");
+    row.coreCandidate && "핵심 후보",
+    row.strongCandidate && "강한 후보",
+    row.actualEntry && "진입판정",
+    row.leaderReboundPass && "주도주 반등",
+    row.cafePass && "눌림목(CAFE)",
+    row.minerviniPass && "장기추세(MTT)"
+  ].filter(Boolean).map((label) => `<span class="chip">${label}</span>`).join(" ");
+}
+
+function whyListed(row) {
+  if (row.coreCandidate) return "주도 순위 10위 안, 전략 5개 이상, 계열 3개 이상";
+  if (row.strongCandidate) return "주도력 A, 상대강도 80 이상, 계열 3개 이상";
+  return plainWords(row.judgement || row.reasons?.slice(0, 3).join(", ") || "진입판정을 통과함");
+}
+
+function number(value) {
+  return finite(value) ? fmtInt.format(value) : "-";
+}
+
+function todayStatus(rows) {
+  if (!state.data && !state.failed) return "오늘 신호를 확인하고 있습니다. 모의 계좌가 이미 들고 있는 종목과는 별개입니다.";
+  if (!state.reviewLoaded && !state.reviewFailed) {
+    return state.data
+      ? `오늘 ${entryCount()}을 찾았고 핵심 후보와 강한 후보를 확인하고 있습니다.`
+      : "핵심 후보와 강한 후보를 확인하고 있습니다.";
+  }
+  if (!rows.length) return "";
+  const count = (key) => rows.filter((row) => row[key]).length;
+  const parts = [
+    state.reviewLoaded && `핵심 후보 ${count("coreCandidate")}종목`,
+    state.reviewLoaded && `강한 후보 ${count("strongCandidate")}종목`,
+    state.data && entryCount()
+  ].filter(Boolean).join(", ");
+  // asOf is when the server answered; the prices belong to marketDataAsOf.
+  const priceDay = dayText(state.data?.marketDataAsOf);
+  return `모두 ${rows.length}종목입니다. ${parts}이며 한 종목이 여럿에 들 수 있습니다. 모의 계좌가 이미 들고 있는 종목과는 별개입니다.${priceDay ? ` ${priceDay} ${state.data.eodConfirmed ? "마감 기준." : "장중 기준."}` : ""}`;
+}
+
+function renderTodayFailure() {
+  if (!state.failed && !state.reviewFailed) {
+    clearFailure("#todayFailure");
+    return;
+  }
+  const what = !state.reviewFailed ? "진입판정을" : state.failed ? "오늘 검토할 후보를" : "핵심 후보와 강한 후보를";
+  showFailure("#todayFailure", what, Boolean((state.failed && state.data) || (state.reviewFailed && state.reviewLoaded)));
 }
 
 function renderTodayCandidates() {
-  const actionable = state.data?.actionableToday ?? [];
-  const rows = combinedCandidates().slice(0, 16);
-  const coreCount = rows.filter((row) => row.coreCandidate).length;
-  const strongCount = rows.filter((row) => row.strongCandidate).length;
-  const stamp = new Date(state.data.asOf).toLocaleString("ko-KR");
-  const context = state.data?.alreadyRanToday
-    ? "오늘 장마감 진입판정 기록 완료"
-    : state.data?.skippedReason
-      ? state.data.skippedReason
-      : "오늘 장마감 진입판정 기록 전";
-  const reviewSuffix = state.reviewLoaded
-    ? `오늘 검토 ${rows.length}개 · 핵심 ${coreCount} · 강한 ${strongCount} · 진입판정 ${actionable.length}개`
-    : `오늘 진입판정 ${actionable.length}개 · 합의 후보 계산 중`;
-  document.querySelector("#simStatus").textContent = `${context} · ${reviewSuffix} · ${stamp}`;
+  const waiting = (!state.data && !state.failed) || (!state.reviewLoaded && !state.reviewFailed);
+  const all = combinedCandidates();
+  // Stocks that passed today's verdict sort last, so they are never left behind the button.
+  const rows = all.filter((row, index) => index < state.shown || row.actualEntry);
+  renderTodayFailure();
+  document.querySelector("#simStatus").textContent = todayStatus(all);
+  document.querySelector("#todayWrap").classList.toggle("loading", waiting);
+  updateMore(document.querySelector("#todayMore"), rows.length, all.length);
 
-  document.querySelector("#todayCandidates").innerHTML = rows.length ? rows.map((row) => {
-    const leaderText = finite(row.leaderScore)
-      ? `${finite(row.leaderRank) ? `#${row.leaderRank} · ` : ""}${row.leaderGrade ?? "-"} ${fmtNum.format(Number(row.leaderScore))}`
-      : "계산불가";
-    const consensusText = finite(row.strategyCount) && finite(row.axisCount)
-      ? `${row.strategyCount}전략 · ${row.axisCount}계열`
-      : "-";
-    const riskStab = `${finite(row.scoutRiskScore) ? fmtInt.format(row.scoutRiskScore) : "-"}/${finite(row.scoutStabilizeScore) ? fmtInt.format(row.scoutStabilizeScore) : "-"}`;
-    const explanation = row.coreCandidate
-      ? "백테스트 핵심: Leader TOP10 + 5전략+ + 3계열+"
-      : row.strongCandidate
-        ? "백테스트 강한후보: Leader A + RS80+ + 3계열+"
-        : row.judgement || row.reasons?.slice(0, 3).join(" · ") || "현재 ACTIONABLE 진입판정 통과";
-    return `
-    <article class="sim-card buy">
-      <div class="sim-card-head">
-        <span class="badge buy">${entryLabel(row)}</span>
-        <small>${row.market || row.sourceLabel || "시장"}${row.actualEntry ? " · 오늘 진입판정" : " · 검토후보"}</small>
-      </div>
-      ${stockLink(row, "stock-link sim-name")}
-      <div class="cell-sub">${row.code} · ${price(row.price)} · 전일 ${pct(row.changeRate)}</div>
-      <div class="sim-mini">
-        <span>Leader <b>${leaderText}</b></span>
-        <span>RS20 <b>${finite(row.rs20) ? fmtInt.format(row.rs20) : "-"}</b></span>
-        <span>합의 <b>${consensusText}</b></span>
-        <span>Risk/Stab <b>${riskStab}</b></span>
-        <span>낙폭 <b>${pct(row.drawdownFromHighPct)}</b></span>
-        <span>3일등락 <b>${pct(row.changeRate3d)}</b></span>
-      </div>
-      <div class="strategy-badges">${entryBadges(row)}</div>
-      <p>${explanation}</p>
-    </article>`;
-  }).join("") : `
-    <article class="trade-empty">
-      <strong>${state.reviewLoaded ? "오늘 진입 검토후보 없음" : "합의 후보 계산 중"}</strong>
-      <span>${state.reviewLoaded ? "핵심·강한후보와 오늘 ACTIONABLE 진입판정을 모두 확인했지만 조건 충족 종목이 없습니다. 기존 보유·과거 청산 거래는 이 영역에 표시하지 않습니다." : "오늘 ACTIONABLE 진입판정 외에 Leader·RS·독립계열 합의 후보를 추가로 계산하고 있습니다."}</span>
-    </article>
-  `;
+  document.querySelector("#todayCandidates").innerHTML = rows.map((row) => `
+    <tr>
+      <td class="l">${stockLink(row, "name")}<span class="sub">${marketName(row.market || row.sourceLabel)} ${escapeHtml(row.code)}, ${price(row.price)} <span class="${pctTone(row.changeRate)}">${pct(row.changeRate)}</span></span></td>
+      <td class="l wide">${signalChips(row)}</td>
+      <td data-label="주도력">${finite(row.leaderScore) ? `${escapeHtml(row.leaderGrade ?? "-")} ${fmtNum.format(Number(row.leaderScore))}${finite(row.leaderRank) ? `<span class="sub">${row.leaderRank}위</span>` : ""}` : "-"}</td>
+      <td data-label="상대강도">${number(row.rs20)}</td>
+      <td data-label="겹친 조건">${finite(row.strategyCount) && finite(row.axisCount) ? agreementText(row) : "전략별 목록 참고"}</td>
+      <td data-label="위험">${number(row.scoutRiskScore)}</td>
+      <td data-label="하락 멈춤">${number(row.scoutStabilizeScore)}</td>
+      <td data-label="2년 고점 대비">${pct(row.drawdownFromHighPct)}</td>
+      <td data-label="3일 등락" class="${pctTone(row.changeRate3d)}">${pct(row.changeRate3d)}</td>
+      <td class="l why" data-label="이유">${escapeHtml(whyListed(row))}</td>
+    </tr>`).join("") || emptyRow(10, waiting
+    ? "후보를 확인하고 있습니다."
+    : state.failed || state.reviewFailed
+      ? "후보를 불러오지 못했습니다."
+      : "오늘은 핵심 후보, 강한 후보, 진입판정에 드는 종목이 없습니다.");
+}
+
+function entryReason(row) {
+  const passed = [
+    row.cafePass && "눌림목(CAFE)",
+    row.minerviniPass && "장기추세(MTT)",
+    row.leaderReboundPass && "주도주 반등"
+  ].filter(Boolean).map((label) => `<span class="chip">${label}</span>`).join(" ");
+  const reason = plainWords(row.judgement || row.reasons?.slice(0, 3).join(", ") || "-");
+  return `${escapeHtml(reason)}
+    <span class="sub">거래강도 ${row.liquidityScore}, 연속 순매수 외국인 ${row.foreignStreak}일, 기관 ${row.instStreak}일</span>
+    <span class="sub">주도력 ${Number.isFinite(row.leaderScore) ? `${escapeHtml(row.leaderGrade)} ${row.leaderScore}` : "기록 없음"}, 반등 ${row.scoutStatus ? reboundStep(row.scoutStatus) : "기록 없음"}, 하락 멈춤 ${row.scoutStabilizeScore ?? "-"}, 위험 ${row.scoutRiskScore ?? "-"}</span>${passed}`;
+}
+
+function nameCell(row) {
+  return `<td class="l">${stockLink(row, "name")}<span class="sub">${marketName(row.sourceLabel)} ${escapeHtml(row.code)}</span></td>`;
+}
+
+function returnCell(row) {
+  return `<td class="return" data-label="수익률"><b class="${pctTone(row.pnlPct)}">${pct(row.pnlPct)}</b><span class="sub">${money(row.pnlAmount)}</span></td>`;
 }
 
 function renderOpenPositions() {
-  const rows = state.data?.open ?? [];
-  document.querySelector("#openPositions").innerHTML = rows.length ? rows.map((row) => `
+  document.querySelector("#openPositions").innerHTML = (state.data?.open ?? []).map((row) => `
     <tr>
-      <td>
-        ${stockLink(row)}
-        <div class="cell-sub">${row.code} · ${row.sourceLabel}</div>
-      </td>
-      <td><span class="badge ${badgeClass(row.category)}">보유 중</span><div class="cell-sub">진입 ${row.entryDate ?? "-"} · 당시 ${row.category}</div></td>
-      <td><b>${row.entryDate ?? "-"}</b><div class="cell-sub">${price(row.entryPrice)}</div></td>
-      <td>${price(row.lastPrice)}</td>
-      <td>
-        <b class="${toneClass(row.pnlPct)}">${pct(row.pnlPct)}</b>
-        <div class="cell-sub">${won(row.pnlAmount)}</div>
-      </td>
-      <td>${row.heldDays}/${row.targetDays}일</td>
-      <td>
-        <div>거래강도 ${row.liquidityScore} · 외/기 ${row.foreignStreak}/${row.instStreak}일</div>
-        <div class="cell-sub">주도주 ${Number.isFinite(row.leaderScore) ? `${row.leaderScore} ${row.leaderGrade}` : "기록 없음"}</div>
-        <div class="cell-sub">반등 ${row.scoutStatus ?? "기록 없음"} · 정지 ${row.scoutStabilizeScore ?? "-"} · Risk ${row.scoutRiskScore ?? "-"}</div>
-        <div class="strategy-badges">${row.cafePass ? '<span class="strategy-badge buy">CAFE</span>' : ""}${row.minerviniPass ? '<span class="strategy-badge buy">MTT</span>' : ""}${row.leaderReboundPass ? '<span class="strategy-badge buy">Leader반등</span>' : ""}</div>
-        <div class="cell-sub">${row.judgement || row.reasons?.slice(0, 3).join(" · ") || "-"}</div>
-      </td>
-    </tr>
-  `).join("") : `<tr><td colspan="7" class="loading">현재 보유 중인 V1 가상 포지션이 없습니다. 오늘 진입판정 후보와는 별도 영역입니다.</td></tr>`;
+      ${nameCell(row)}
+      ${returnCell(row)}
+      <td data-label="산 날과 산 값">${day(row.entryDate)}<span class="sub">${price(row.entryPrice)}</span></td>
+      <td data-label="현재가">${price(row.lastPrice)}</td>
+      <td data-label="지난 날">${row.targetDays}일 중 ${row.heldDays}일</td>
+      <td class="l wide" data-label="산 이유"><b>${escapeHtml(row.category)}</b> ${entryReason(row)}</td>
+    </tr>`).join("") || emptyRow(6, "옛 방식으로 들고 있는 종목이 없습니다.");
 }
 
 function renderClosedPositions() {
-  const rows = state.data?.closed ?? [];
-  document.querySelector("#closedPositions").innerHTML = rows.length ? rows.slice(0, 50).map((row) => `
+  document.querySelector("#closedPositions").innerHTML = (state.data?.closed ?? []).slice(0, 50).map((row) => `
     <tr>
-      <td>
-        ${stockLink(row)}
-        <div class="cell-sub">${row.code} · ${row.sourceLabel}</div>
-      </td>
-      <td><span class="badge ${badgeClass(row.category)}">${row.category}</span></td>
-      <td>${row.entryDate} → ${row.exitDate}</td>
-      <td>${price(row.entryPrice)}</td>
-      <td>${price(row.exitPrice)}</td>
-      <td>
-        <b class="${toneClass(row.pnlPct)}">${pct(row.pnlPct)}</b>
-        <div class="cell-sub">${won(row.pnlAmount)}</div>
-      </td>
-      <td>${row.exitReason ?? "관찰 종료"}</td>
-    </tr>
-  `).join("") : `<tr><td colspan="7" class="loading">아직 종료된 시뮬 결과가 없습니다.</td></tr>`;
+      ${nameCell(row)}
+      ${returnCell(row)}
+      <td class="l" data-label="구분">${escapeHtml(row.category)}</td>
+      <td class="wide" data-label="산 날과 판 날">${day(row.entryDate)} → ${day(row.exitDate)}</td>
+      <td data-label="산 값">${price(row.entryPrice)}</td>
+      <td data-label="판 값">${price(row.exitPrice)}</td>
+      <td class="l" data-label="결과">${escapeHtml(row.exitReason ?? "관찰 종료")}</td>
+    </tr>`).join("") || emptyRow(7, "아직 끝난 거래가 없습니다.");
 }
 
 function render() {
+  clearFailure("#oldFailure");
   renderMetrics();
   renderTodayCandidates();
   renderOpenPositions();
   renderClosedPositions();
 }
 
-window.addEventListener("strategy-review-candidates", (event) => {
-  state.reviewCandidates = buildEntryReviewCandidates(event.detail ?? []);
-  state.reviewLoaded = true;
-  if (state.data) {
-    renderMetrics();
-    renderTodayCandidates();
+function renderFailure(error) {
+  console.error(error);
+  state.failed = true;
+  renderTodayCandidates();
+  showFailure("#oldFailure", "옛 방식 기록을", Boolean(state.data));
+  if (state.data) return;
+  document.querySelector("#openPositions").innerHTML = emptyRow(6, "들고 있는 종목을 불러오지 못했습니다.");
+  document.querySelector("#closedPositions").innerHTML = emptyRow(7, "끝난 거래를 불러오지 못했습니다.");
+}
+
+function recordResult(data) {
+  if (data.recordedToday) return `오늘 신호를 기록했습니다. 새로 산 종목은 ${data.opened?.length ?? 0}개입니다.`;
+  return data.skippedReason ? "오늘 장 마감 자료가 아직 없어 기록하지 않았습니다. 자료가 들어오면 자동으로 기록됩니다." : "오늘 신호는 이미 기록되어 있어 더 하지 않았습니다.";
+}
+
+async function recordToday() {
+  const button = document.querySelector("#recordBtn");
+  const status = document.querySelector("#recordStatus");
+  button.disabled = true;
+  status.textContent = "오늘 신호를 기록하고 있습니다.";
+  try {
+    await loadSimulation({ record: true, force: true });
+    status.textContent = recordResult(state.data);
+  } catch (error) {
+    console.error(error);
+    status.textContent = "기록하지 못했습니다. 잠시 뒤 다시 눌러 주세요.";
+  } finally {
+    button.disabled = false;
   }
+}
+
+window.addEventListener("strategy-review-candidates", (event) => {
+  const { rows, loaded, failed } = event.detail;
+  state.reviewCandidates = buildEntryReviewCandidates(rows);
+  state.reviewLoaded = loaded;
+  state.reviewFailed = failed;
+  renderTodayCandidates();
+});
+
+document.querySelector("#todayMore").addEventListener("click", () => {
+  state.shown = Infinity;
+  renderTodayCandidates();
 });
 
 document.querySelector("#refreshBtn").addEventListener("click", () => {
-  loadSimulation({ force: true }).catch((error) => {
-    document.querySelector("#simStatus").textContent = error.message;
-  });
+  if (state.requested) loadSimulation({ force: true }).catch(renderFailure);
 });
+document.querySelector("#recordBtn").addEventListener("click", recordToday);
 
-document.querySelector("#recordBtn").addEventListener("click", () => {
-  loadSimulation({ record: true, force: true }).catch((error) => {
-    document.querySelector("#simStatus").textContent = error.message;
-  });
-});
+function loadOnce() {
+  if (!state.requested) loadSimulation().catch(renderFailure);
+}
 
-loadSimulation().catch((error) => {
-  state.loading = false;
-  document.querySelector("#simStatus").textContent = error.message;
-  document.querySelector("#todayCandidates").innerHTML = `<article class="trade-empty"><strong>불러오기 실패</strong><span>${error.message}</span></article>`;
-});
+whenNear(document.querySelector("#today"), loadOnce);
+whenOpened(document.querySelector("#old"), loadOnce);

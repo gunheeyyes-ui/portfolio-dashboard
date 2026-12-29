@@ -16,7 +16,8 @@ const CONTENT_TYPES = {
   ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".json": JSON_TYPE,
-  ".svg": "image/svg+xml"
+  ".svg": "image/svg+xml",
+  ".woff2": "font/woff2"
 };
 
 export function isAuthorized(req) {
@@ -125,7 +126,8 @@ export function createStaticHandler(rootDir) {
     if (known?.mtimeMs === mtimeMs && known.size === size) return known.entity;
     const body = await readFile(filePath);
     const entity = await createEntity(body);
-    if (!CONTENT_TYPES[path.extname(filePath)]) entity.gzip = null;
+    const extension = path.extname(filePath);
+    if (!CONTENT_TYPES[extension] || extension === ".woff2") entity.gzip = null;
     files.set(filePath, { mtimeMs, size, entity });
     return entity;
   }

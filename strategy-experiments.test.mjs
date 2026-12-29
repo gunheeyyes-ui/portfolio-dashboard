@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const data=JSON.parse(readFileSync(new URL("./public/strategy-experiments.json",import.meta.url),"utf8"));
 const html=readFileSync(new URL("./public/strategy-experiments.html",import.meta.url),"utf8");
+const script=readFileSync(new URL("./public/strategy-experiments.js",import.meta.url),"utf8");
 const service=readFileSync(new URL("./strategy-robustness-grid.mjs",import.meta.url),"utf8");
 
 test("107 independent strategy definitions have all 42 exit/cap/priority variations and 3 periods",()=>{
@@ -29,9 +30,11 @@ test("single chosen policy per strategy was preselected from validation not hold
   assert.equal(data.accounts.filter(a=>a.choice).length,data.preliminaryQualified);
 });
 test("old forward OOS is unchanged and research UI labels data limitations explicitly",()=>{
-  assert.match(html,/과거 후행 재구성/);
-  assert.match(html,/생존자 편향/);
-  assert.match(html,/실전 자동매매를 승인하지 않습니다/);
+  assert.match(html,/지난 자료로 다시 계산한 값이며 진짜 실전 기록이 아닙니다/);
+  assert.match(html,/살아남은 종목만 계산했습니다/);
+  assert.match(html,/어느 전략도 실제 자동매매를 승인하지 않습니다/);
+  assert.match(html,/실제 자동주문은 꺼져 있습니다/);
+  assert.match(script,/실제 자동주문에 쓸 수 있는 전략은 하나도 없습니다/);
   assert.match(service,/canEnableRealOrders:false/);
   const leader=data.accounts.find(a=>a.id==="LEADER_TOP5");
   assert.ok(data.policies.some(rule=>rule.id===leader.choice.rule));
@@ -47,4 +50,16 @@ test("random baseline and high friction KOSPI-KOSDAQ robustness evidence is reta
   assert.ok(Number.isFinite(leader.choice.stress.kospi.net));
   assert.ok(Number.isFinite(leader.choice.stress.kosdaq.net));
   assert.ok(Object.keys(data.randomControl).length>=21);
+});
+test("the periods are named by the dates in the data",()=>{
+  const month=(date)=>`${date.slice(0,4)}.${Number(date.slice(4,6))}`;
+  for(const {id,from,to} of data.periods){
+    const end=from.slice(0,4)===to.slice(0,4)?Number(to.slice(4,6)):month(to);
+    const label=`${month(from)}~${end}`;
+    assert.ok(script.includes(`${id}: "${label}"`),label);
+    assert.ok(html.includes(`<th>${label}</th>`),label);
+  }
+});
+test("a failed load never leaves the audit text waiting",()=>{
+  assert.match(html,/id="qualityGateSummary" data-none="자료 점검 결과를 불러오지 못했습니다/);
 });

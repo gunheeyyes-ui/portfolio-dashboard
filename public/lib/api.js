@@ -1,7 +1,13 @@
 const shared = new Map();
 
 export async function fetchJson(url, { timeoutMs = 30000, errorText = "데이터를 불러오지 못했습니다.", ...init } = {}) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), ...init });
+  let response;
+  try {
+    response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), ...init });
+  } catch (error) {
+    // The browser says "Failed to fetch" or "signal timed out".
+    throw new Error(error?.name === "TimeoutError" ? "서버 응답이 너무 늦습니다." : "서버에 연결하지 못했습니다.", { cause: error });
+  }
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
     throw new Error(payload.message || payload.error || `${errorText} (HTTP ${response.status})`);

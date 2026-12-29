@@ -1,0 +1,116 @@
+/* index.html only. Shared parts are in /ui.css. */
+
+/* ---------- 먼저 볼 종목: list beside its detail view ---------- */
+.picks-summary { display: flex; flex-wrap: wrap; gap: 0 var(--s-4); margin-top: var(--s-1); color: var(--ink-2); }
+.picks-summary b { color: var(--ink); }
+.picks-summary b.up { color: var(--up); }
+.picks-summary b.down { color: var(--down); }
+
+#picksStale { margin-top: var(--s-3); }
+.picks-layout { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: var(--s-4); align-items: start; margin-top: var(--s-4); }
+.picks-layout:has(> .picks-side[hidden]) { grid-template-columns: minmax(0, 1fr); }
+
+/* --shortlist-rows comes from the last visit, so the list opens at its final height. */
+.picks-list { --pick-h: 49px; container-type: inline-size; min-height: calc(var(--shortlist-rows, 16) * var(--pick-h)); overflow: hidden; }
+.picks-list.failed { min-height: 0; }
+.picks-list > li + li { border-top: 1px solid var(--line); }
+.picks-group { padding: var(--s-2) var(--s-4); background: var(--sunken); color: var(--ink-2); font-size: var(--t-sm); }
+
+.pick {
+  display: grid;
+  grid-template-columns: 20px 132px 68px minmax(0, 1fr) 74px 76px 60px 76px;
+  grid-template-areas: "no name verdict why ai price change days";
+  gap: 0 var(--s-3);
+  align-items: center;
+  width: 100%;
+  min-height: calc(var(--pick-h) - 1px);
+  padding: 6px var(--s-4);
+  background: none;
+  border: 0;
+  text-align: left;
+}
+.pick:hover, .pick[aria-expanded="true"] { background: var(--sunken); }
+.pick[aria-expanded="true"] { box-shadow: inset 3px 0 var(--ink); }
+.pick:focus-visible { outline-offset: -2px; }
+.no-ai .pick { grid-template-columns: 20px 132px 68px minmax(0, 1fr) 0 76px 60px 76px; }
+.pick-no { grid-area: no; color: var(--ink-2); font-size: var(--t-sm); }
+/* One line: its two parts are cells of their own. */
+.pick-head { display: contents; }
+.pick-name { grid-area: name; }
+.pick-verdict { grid-area: verdict; font-size: var(--t-sm); }
+.pick small { color: var(--ink-2); font-size: var(--t-xs); }
+.pick-ai { grid-area: ai; color: var(--ink-2); font-size: var(--t-xs); text-align: right; }
+.pick-why { grid-area: why; color: var(--ink-2); font-size: var(--t-sm); }
+.pick-price { grid-area: price; text-align: right; }
+.pick-change { grid-area: change; text-align: right; font-size: var(--t-lg); font-weight: 600; }
+.pick-3d { grid-area: days; text-align: right; font-size: var(--t-sm); white-space: nowrap; }
+
+/* ---------- detail view ---------- */
+.picks-side { --side-h: calc(100dvh - var(--bar-h) - var(--s-6)); position: sticky; top: calc(var(--bar-h) + var(--s-4)); min-height: min(800px, var(--side-h)); max-height: var(--side-h); overflow-y: auto; scrollbar-width: thin; }
+.pick-detail { display: grid; gap: var(--s-4); padding: var(--s-4) var(--s-5) var(--s-5); }
+.pick-detail h3 { margin-bottom: var(--s-1); font-size: var(--t-md); }
+.pick-detail h3 :is(.muted, small) { font-weight: 400; }
+.pick-detail .chip { font-weight: 400; vertical-align: 1px; }
+.detail-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); }
+.detail-quote { flex-basis: 100%; }
+.detail-quote > b { margin-right: var(--s-2); font-size: var(--t-xl); }
+.detail-why { display: grid; gap: 2px; }
+.detail-why li { padding-left: 14px; text-indent: -14px; }
+.detail-why li::before { content: "•"; display: inline-block; width: 14px; text-indent: 0; color: var(--ink-3); }
+.detail-meters > div { display: grid; grid-template-columns: 140px minmax(0, 1fr); align-items: center; padding: 2px 0; }
+.detail-meters dd { display: flex; align-items: center; justify-content: flex-end; gap: var(--s-3); }
+.detail-meters b { flex: 0 0 4ch; text-align: right; }
+.detail-meters dt, .detail-facts dt { color: var(--ink-2); }
+.detail-meters small { font-size: var(--t-xs); }
+.detail-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-2) var(--s-3); margin-top: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--line); }
+.detail-facts dt { font-size: var(--t-sm); }
+.detail-ai { display: grid; gap: 2px; margin: var(--s-2) 0; }
+.detail-ai dt { color: var(--ink-2); font-size: var(--t-sm); }
+.detail-ai dd + dt { margin-top: var(--s-1); }
+
+.picks-help { margin-top: var(--s-2); }
+
+/* Too narrow for one line per stock: name over reason, figures on the right. */
+@container (max-width: 919px) {
+  .pick, .no-ai .pick {
+    grid-template-columns: 20px minmax(0, 1fr) max-content;
+    grid-template-areas: "no head change" ". why price" ". why ai";
+    align-items: baseline;
+    align-content: center;
+  }
+  .pick-head { grid-area: head; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); }
+  /* The detail view has the 3-day move; without AI there is room for it here. */
+  .pick-3d { display: none; }
+  .no-ai .pick-3d { display: block; grid-area: ai; }
+}
+
+@container (min-width: 560px) and (max-width: 919px) {
+  .pick, .no-ai .pick {
+    grid-template-columns: 20px minmax(0, 1fr) max-content 84px;
+    grid-template-areas: "no head price change" ". why days ai";
+  }
+  .pick-3d, .no-ai .pick-3d { display: block; grid-area: days; }
+}
+/* The same two-line rows, as height to reserve before the list is there. */
+@media (min-width: 1081px) and (max-width: 1420px), (min-width: 761px) and (max-width: 975px) {
+  .picks-list { --pick-h: 63px; }
+}
+
+@media (max-width: 1080px) {
+  .picks-layout { grid-template-columns: minmax(0, 1fr); }
+  .picks-side { display: none; }
+  /* Here the detail view sits under its row, which already names the stock. */
+  .pick-detail { padding: var(--s-3) var(--s-4) var(--s-5) 48px; background: var(--sunken); }
+  .pick-detail .detail-head { display: none; }
+}
+@media (max-width: 760px) {
+  .picks-list { --pick-h: 88px; }
+  .picks-layout { margin-top: var(--s-3); }
+  .picks-summary > :first-child { flex-basis: 100%; }
+  .picks-summary { gap: 0 var(--s-2); min-height: 3lh; font-size: var(--t-sm); }
+  /* A finger needs 40px; the text keeps its line. */
+  .picks-summary a { display: inline-block; padding-block: 10px; margin-block: -10px; }
+  .picks-summary:empty { min-height: 0; }
+  .pick-detail { padding-left: var(--s-4); }
+  .picks-help { padding: 0 var(--gutter); }
+}

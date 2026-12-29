@@ -1,78 +1,78 @@
-import { escapeHtml } from "./lib/format.js";
+import { fetchJson } from "./lib/api.js";
+import { dayText, toneClass } from "./lib/format.js";
+import { byId, cell, count, emptyRow, fillFacts, gapCell, missingTradingDays, nameCell, pct2, returnCell, runPage } from "./research-view.js";
 
-const id = (key) => document.getElementById(key);
-const pct = (n) => Number.isFinite(Number(n)) && n !== null ? `${Number(n) > 0 ? "+" : ""}${Number(n).toFixed(2)}%` : "—";
-const num = (n) => Number(n ?? 0).toLocaleString("ko-KR");
+const HOLDS = [3, 5, 10, 20];
 
 function accountCell(account, hold) {
+  const label = `${hold}일 계좌`;
   const s = account.holds?.[String(hold)];
-  if (!s) return "<td>—</td>";
-  const n = Number(s.closedTrades || 0);
-  const opens = Number(s.openPositions || 0);
-  const queued = Number(s.queuedOrders || 0);
-  if (n === 0) return `<td><span class="cell-sub">${opens ? `보유 ${opens}` : queued ? `시가 대기 ${queued}` : "거래 전"}</span></td>`;
-  const net = s.comparableReturnPct;
-  const cls = Number(net) >= 0 ? "positive" : "negative";
-  return `<td class="${cls}"><b>${pct(net)}</b><div class="cell-sub">완료 ${n} · MDD ${pct(s.maxDrawdownPct)}${s.quarantinedClosedTrades ? ` · 격리 ${s.quarantinedClosedTrades}` : ""}</div></td>`;
+  if (!s) return cell(label, "-", { className: "account" });
+  const closed = Number(s.closedTrades || 0);
+  if (closed === 0) {
+    const state = s.openPositions ? `${count(s.openPositions)}종목 보유 중`
+      : s.queuedOrders ? `매수 대기 ${count(s.queuedOrders)}건` : "거래 전";
+    return cell(label, state, { tone: "muted", className: "account" });
+  }
+  return returnCell(label, s.comparableReturnPct, {
+    className: "account",
+    note: [
+      `최대 하락폭 ${pct2(s.maxDrawdownPct)}`,
+      `${count(closed)}건 완료`,
+      s.quarantinedClosedTrades && `따로 뺀 거래 ${count(s.quarantinedClosedTrades)}건`
+    ]
+  });
 }
 
-function buildRow(a, isShortlist = false) {
-  const oos = a.oos ?? {};
-  const badge = isShortlist ? "" : a.shortlisted ? "우선 검증" : a.qualified ? "잠정 통과" : "관찰";
-  const extra = isShortlist ? "" : `<td>${escapeHtml(badge)}</td>`;
-  const retClass = oos.netPct > 0 ? "positive" : oos.netPct < 0 ? "negative" : "";
-  const exClass = oos.excessPct > 0 ? "positive" : oos.excessPct < 0 ? "negative" : "";
+function stage(account) {
+  if (account.shortlisted) return "먼저 비교";
+  return account.qualified ? "기준 통과" : "관찰";
+}
+
+function buildRow(account, options) {
+  const record = account.oos ?? {};
   return `<tr>
-    <td><b>${escapeHtml(a.name)}</b><div class="cell-sub">${escapeHtml(a.id)}</div></td>
-    <td>${num(oos.n)}${oos.quarantinedTrades ? `<small> 제외 ${num(oos.quarantinedTrades)}건</small>` : ""}</td>
-    <td class="${retClass}">${pct(oos.netPct)}</td>
-    <td class="${exClass}">${pct(oos.excessPct)}</td>
-    ${extra}
-    ${[3, 5, 10, 20].map((h) => accountCell(a, h)).join("")}
+    ${nameCell(account, options)}
+    ${cell("실전 기록", `${count(record.n)}건`, { note: record.quarantinedTrades ? `${count(record.quarantinedTrades)}건 제외` : "" })}
+    ${returnCell("10일 평균 수익", record.netPct)}
+    ${gapCell("시장 대비", record.excessPct)}
+    ${HOLDS.map((hold) => accountCell(account, hold)).join("")}
   </tr>`;
+}
+
+function verdict(shortlist) {
+  if (!shortlist.length) return "지금 기준을 통과한 전략이 없습니다. 107개 전략의 모의 계좌는 계속 기록합니다.";
+  const traded = shortlist.map((a) => a.holds?.["10"]).filter((s) => Number(s?.closedTrades) > 0);
+  if (!traded.length) return `실전 기록이 좋은 전략 ${shortlist.length}개를 골랐지만, 10거래일 계좌에서 끝난 거래가 아직 없습니다.`;
+  const winning = traded.filter((s) => toneClass(s.comparableReturnPct) === "up").length;
+  const scope = traded.length === shortlist.length ? "" : `거래가 끝난 ${traded.length}개 중 `;
+  const result = winning === 0 ? "이익인 곳이 없습니다" : winning === traded.length ? "모두 이익입니다" : `${winning}개만 이익입니다`;
+  return `실전 기록이 좋아서 고른 전략 ${shortlist.length}개의 10거래일 모의 계좌는 ${scope}${result}.`;
 }
 
 function render(model) {
   const d = model.diagnostics ?? {};
-  const total = model.leaderboard?.length ?? 0;
-  const missed = d.oosMissingSnapshotDates?.length ?? 0;
-  id("labMetrics").innerHTML = [
-    ["OOS 전략", `${num(total)}개`],
-    ["독립 가상계좌", `${num(d.independentAccountCount)}개`],
-    ["잠정 선별 통과", `${num(d.provisionalQualified)}개`],
-    ["우선 비교 후보", `${num(d.shortlistCount)}개`],
-    ["검증 시작 신호일", escapeHtml(model.startSignalDate)],
-    ["OOS 누락 평일", `${num(missed)}일 (휴장 포함)`]
-  ].map(([label, value]) => `<article class="metric-card"><span>${label}</span><strong>${value}</strong></article>`).join("");
-  const recorded = d.oosLastSignalDate || "없음";
-  id("labStatus").textContent = `OOS 최종 신호일: ${recorded} · 앞으로 발생하는 신호부터 자금·청산조건을 똑같이 비교합니다. 과거 수익 소급 없음.`;
-  id("labShortlist").innerHTML = model.shortlist?.length
-    ? model.shortlist.map((a) => buildRow(a, true)).join("")
-    : '<tr><td colspan="8">현재 기준을 만족하는 잠정 후보가 없습니다. 107개 가상계좌 추적은 유지합니다.</td></tr>';
-  id("labAll").innerHTML = model.leaderboard?.length
-    ? model.leaderboard.map((a) => buildRow(a, false)).join("")
-    : '<tr><td colspan="9">전략 정보가 없습니다.</td></tr>';
+  const shortlist = model.shortlist ?? [];
+  const all = model.leaderboard ?? [];
+  const weekdays = d.oosMissingSnapshotDates ?? [];
+  const missing = missingTradingDays(weekdays);
+  byId("labVerdict").textContent = verdict(shortlist);
+  fillFacts("labMetrics", [
+    `${count(d.shortlistCount)}개`,
+    `${count(d.provisionalQualified)}개`,
+    dayText(model.startSignalDate) || "-",
+    dayText(d.oosLastSignalDate) || "없음",
+    missing === null ? "확인 못 함" : `${count(missing)}일`
+  ]);
+  byId("labScale").textContent = `전략 ${count(all.length)}개, 따로 굴리는 모의 계좌 ${count(d.independentAccountCount)}개입니다.`;
+  byId("labMissing").textContent = `기록하지 못한 날은 휴장일까지 세면 평일 ${count(weekdays.length)}일이고, 되살리지 않습니다.`;
+  byId("labShortlist").innerHTML = shortlist.map((a) => buildRow(a)).join("")
+    || emptyRow(8, "기준을 만족하는 전략이 아직 없습니다. 모의 계좌 기록은 계속됩니다.");
+  byId("labAll").innerHTML = all.map((a) => buildRow(a, { note: stage(a), detail: true })).join("") || emptyRow(8, "전략 정보가 없습니다.");
 }
 
-let expanded = false;
-id("labToggle").addEventListener("click", () => {
-  expanded = !expanded;
-  id("labFullWrap").hidden = !expanded;
-  id("labToggle").textContent = expanded ? "전체 목록 접기" : "전체 107개 보기";
+runPage({
+  what: "모의 계좌 자료를",
+  load: () => fetchJson("/api/strategy-paper-lab", { cache: "no-store" }),
+  render
 });
-
-async function refresh() {
-  id("labRefresh").disabled = true;
-  try {
-    const response = await fetch("/api/strategy-paper-lab", { cache: "no-store" });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    render(await response.json());
-  } catch (error) {
-    id("labStatus").textContent = `검증 데이터 조회 실패: ${error.message}`;
-    id("labShortlist").innerHTML = '<tr><td colspan="8">서버 데이터 또는 접근 권한을 확인하세요.</td></tr>';
-  } finally {
-    id("labRefresh").disabled = false;
-  }
-}
-id("labRefresh").addEventListener("click", refresh);
-refresh();

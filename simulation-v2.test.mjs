@@ -129,10 +129,10 @@ test("latest excursion prefers the longest confirmed horizon and falls back to l
 });
 
 test("simulator page makes V2 primary while preserving legacy V1", () => {
-  assert.match(html, /Simulation V2 — 손댈 필요 없이 자동으로 쌓이는 실전형 가상매매/);
+  assert.match(html, /신호 뒤에 얼마나 올랐나/);
   assert.match(html, /다음 거래일 시가/);
   assert.match(html, /id="simV2Cohorts"/);
   assert.match(html, /id="simV2Rows"/);
-  assert.match(html, /아래는 기존 Simulation V1/);
+  assert.match(html, /<h2>옛 방식 기록<\/h2>/);
   assert.match(html, /src="\/simulator-v2\.js"/);
 });

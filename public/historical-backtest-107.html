@@ -3,87 +3,125 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>107개 전략 과거 백테스트 · 주식 레이더</title>
-  <link rel="stylesheet" href="/styles.css">
-  <link rel="stylesheet" href="/mobile-top-nav.css">
+  <title>과거 백테스트 | 주식 레이더</title>
+    <script>try{const t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch{}</script>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="preload" href="/fonts/radar-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/ui.css">
+    <link rel="stylesheet" href="/css/research.css">
 </head>
 <body>
-  <main class="shell validation-shell">
-    <header class="topbar">
-      <div><p class="eyebrow">Historical Research · NOT OOS</p><h1>107개 전략 과거 백테스트</h1></div>
-      <nav class="top-actions" aria-label="대시보드 메뉴">
-        <a class="ghost-btn nav-btn" href="/">종합순위</a>
-        <a class="ghost-btn nav-btn" href="/strategy-paper-lab.html">미래 가상매매</a>
-        <a class="ghost-btn nav-btn active-nav" href="/historical-backtest-107.html">과거 백테스트</a>
-        <a class="ghost-btn nav-btn" href="/strategy-experiments.html#candidateGuidePanel">유망 전략·다중 실험</a>
-        <a class="ghost-btn nav-btn" href="/strategy-data-quality.html">데이터 감사</a>
-        <a class="ghost-btn nav-btn" href="/strategy-validation.html">미래 OOS</a>
+    <header class="bar">
+      <a class="brand" href="/">주식 레이더</a>
+      <nav class="tabs" aria-label="메뉴">
+        <a href="/"><svg aria-hidden="true"><use href="/icons.svg#picks"/></svg>후보</a>
+        <a href="/leader.html"><svg aria-hidden="true"><use href="/icons.svg#leader"/></svg>주도주</a>
+        <a href="/scout.html"><svg aria-hidden="true"><use href="/icons.svg#rebound"/></svg>반등</a>
+        <a href="/strategies.html"><svg aria-hidden="true"><use href="/icons.svg#strategy"/></svg>전략</a>
+        <a href="/simulator.html"><svg aria-hidden="true"><use href="/icons.svg#paper"/></svg>모의투자</a>
+        <a href="/ranking-validation.html" aria-current="true"><svg aria-hidden="true"><use href="/icons.svg#check"/></svg>검증</a>
       </nav>
+      <div class="bar-tools">
+        <button id="refreshBtn" class="icon-btn" type="button" title="새로고침" aria-label="새로고침"><svg aria-hidden="true"><use href="/icons.svg#refresh"/></svg></button>
+        <button id="themeBtn" class="icon-btn" type="button" title="밝은 화면과 어두운 화면 바꾸기" aria-label="밝은 화면과 어두운 화면 바꾸기"><svg aria-hidden="true"><use href="/icons.svg#theme"/></svg></button>
+      </div>
     </header>
-
-    <section class="notice">
-      <strong>연구용 과거 재구성 — 실전 성과 또는 엄밀한 OOS가 아닙니다.</strong>
-      <span>고정 캐시 약 200종목만 대상이라 <b>사후 종목선정 편향</b>이 매우 큽니다.
-      과거 종목별 특징은 V3 캐시를 현행 107개 전략 조건에 매핑한 근사치이며, 당시 화면에서 선택되었을 종목과 완전히 동일하다고 보증하지 않습니다.
-      현재 전략들은 이 과거 구간 후에 정의되었으므로 과거 TRAIN/TEST로 나눴더라도 진정한 독립 표본은 아닙니다.
-      <b>특히 높은 누적수익률은 실거래 가능 수익으로 해석하면 안 됩니다.</b></span>
-    </section>
-
-    <section class="score-guide">
-      <strong>비교 규칙</strong>
-      <span><b>신호</b> 전일 장마감 특징 → 다음 거래일 실제 시가</span>
-      <span><b>자금</b> 전략/보유기간마다 1억원씩 독립 · 종목당 1천만원 · 최대 10종목</span>
-      <span><b>청산</b> 3·5·10·20거래일 고정청산 · 0.23% 왕복비용 + 추가 슬리피지</span>
-      <span><b>TEST</b> 날짜로 훈련·평가 분할, 각 구간 독립 초기자금. 단, 전략 정의 자체는 후행 정의라 진정한 OOS 아님</span>
-      <small>시장거래정지·관리종목 등 과거 KIS 상태 전체는 복원할 수 없습니다. 시가의 큰 가격 불연속을 제한하고 극단값 거래 손익은 진단상 별도 격리합니다. 과거 거래일 전체 시장편입, 상장폐지 종목, 실제 체결·호가 대기열이 반영되지 않으므로 손익은 참고자료입니다. MDD는 재현 장부의 평가시점에 의존하며 장중 최대낙폭과 다릅니다.</small>
-    </section>
-
-    <section class="metrics" id="histMetrics"></section>
-
-    <section class="validation-panel">
-      <div class="section-title">
-        <div>
-          <h2>전략별 과거 계좌 비교</h2>
-          <p id="histStatus">저장된 과거 백테스트 결과 로딩 중…</p>
+    <main class="shell">
+      <nav class="subtabs" aria-label="하위 메뉴">
+        <a href="/ranking-validation.html">순위</a>
+        <a href="/strategy-validation.html">전략</a>
+        <a href="/historical-backtest-107.html" aria-current="page">과거</a>
+        <a href="/strategy-experiments.html">실험</a>
+        <a href="/strategy-data-quality.html">자료</a>
+      </nav>
+      <header class="page-head"><div>
+        <h1>과거 자료로 돌려 본 107개 전략</h1>
+        <p class="lead">지금의 전략을 2024년 9월부터 2026년 7월까지의 자료에 적용해 다시 계산했습니다.</p>
+      </div></header>
+      <section class="panel verdict">
+        <h2 id="histVerdict" data-none>과거 계산 결과를 불러오는 중입니다.</h2>
+        <p class="failure" id="loadFailure" role="alert" hidden></p>
+        <p class="basis">2025년 10월부터 2026년 7월까지, 10거래일 보유로 계산한 값입니다. 지금 명단으로 고른 200종목만 써서 결과가 크게 치우쳐 있습니다.</p>
+        <dl class="facts" id="histMetrics">
+          <div class="wide"><dt>계산 수익이 가장 높은 전략</dt><dd>-</dd></div>
+          <div><dt>계좌 수익</dt><dd>-</dd></div>
+          <div><dt>최대 하락폭</dt><dd>-</dd></div>
+          <div><dt>2024.9~2025.9 수익</dt><dd>-</dd></div>
+          <div><dt>완료 거래</dt><dd>-</dd></div>
+        </dl>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><div><h2>계산 수익이 높은 전략</h2><p id="histStatus" role="status" data-none>불러오는 중입니다.</p></div></div>
+        <div class="panel-tools">
+          <div class="seg" id="historicalPeriods" role="group" aria-label="계산 기간">
+            <button data-period="test" type="button" aria-pressed="true">2025.10~2026.7</button>
+            <button data-period="train" type="button" aria-pressed="false">2024.9~2025.9</button>
+            <button data-period="full" type="button" aria-pressed="false">전체</button>
+          </div>
+          <div class="seg" id="historicalHolds" role="group" aria-label="보유 기간">
+            <button data-hold="3" type="button" aria-pressed="false">3일</button>
+            <button data-hold="5" type="button" aria-pressed="false">5일</button>
+            <button data-hold="10" type="button" aria-pressed="true">10일</button>
+            <button data-hold="20" type="button" aria-pressed="false">20일</button>
+          </div>
+          <label class="pick" for="historicalFilter">표시 조건
+            <select class="field" id="historicalFilter">
+              <option value="sample">거래 20건 이상</option>
+              <option value="all">107개 모두</option>
+              <option value="positive">20건 이상이고 이익</option>
+            </select>
+          </label>
         </div>
-      </div>
-      <div class="validation-toolbar" aria-label="과거 백테스트 필터">
-        <div class="tabs" id="historicalPeriods">
-          <button data-period="test" class="active" type="button">평가구간 TEST</button>
-          <button data-period="train" type="button">훈련구간 TRAIN</button>
-          <button data-period="full" type="button">전체구간</button>
+        <div class="tbl-wrap core-rows" style="--rows-h:483px;--rows-h-mid:483px;--rows-h-phone:692px">
+          <table class="tbl">
+            <thead><tr><th class="l">전략</th><th>완료 거래</th><th>계좌 수익</th><th>최대 하락폭</th></tr></thead>
+            <tbody id="histTop"><tr><td class="empty" colspan="4">불러오는 중입니다.</td></tr></tbody>
+          </table>
         </div>
-        <div class="tabs" id="historicalHolds">
-          <button data-hold="3" type="button">3D</button>
-          <button data-hold="5" type="button">5D</button>
-          <button data-hold="10" class="active" type="button">10D</button>
-          <button data-hold="20" type="button">20D</button>
+      </section>
+      <details class="panel fold">
+        <summary><div><h2>조건에 맞는 전략 모두 보기</h2><p id="histFullStatus" data-none>불러오는 중입니다.</p></div></summary>
+        <div class="tbl-wrap">
+          <table class="tbl stack six">
+            <thead><tr><th class="l">전략</th><th>완료 거래</th><th>계좌 수익</th><th>이상 거래 뺀 수익</th><th>승률</th><th>손익비</th><th>최대 하락폭</th></tr></thead>
+            <tbody id="histRows"><tr><td class="empty" colspan="7">불러오는 중입니다.</td></tr></tbody>
+          </table>
         </div>
-        <label for="historicalFilter">표시 조건
-          <select id="historicalFilter">
-            <option value="sample">완료 거래 20건 이상</option>
-            <option value="all">전체 107개</option>
-            <option value="positive">20건 이상 + 플러스 수익</option>
-          </select>
-        </label>
-      </div>
-      <div class="table-wrap">
-        <table class="sim-table">
-          <thead><tr><th>전략</th><th>완료 거래</th><th>누적 계좌수익*</th><th>무결성 진단*</th><th>승률</th><th>PF</th><th>MDD*</th><th>매수 신호</th></tr></thead>
-          <tbody id="histRows"><tr><td colspan="8" class="loading">계산 결과를 불러오는 중…</td></tr></tbody>
-        </table>
-      </div>
-      <p id="histFootnote">*고정 표본 200종목 기준의 편향된 과거 재현값. 실제 거래 계좌 성과가 아닙니다.</p>
-    </section>
-
-    <section class="notice">
-      <strong>어떤 결과를 우선 믿어야 할까요?</strong>
-      <span>과거 백테스트는 전략 아이디어를 걸러내는 보조자료로만 사용합니다.
-      실제 미래 OOS에서 종목선정의 초과수익이 반복되고,
-      2026-10-12 신호일부터 가상계좌에 누적되는 실적이 이를 재현하는지를 최종 판단기준으로 삼아야 합니다.
-      본 과거 결과는 <b>기존 전략과 OOS 산식, 과거 신호 기록, 실제 증권주문을 일절 변경하지 않습니다.</b></span>
-    </section>
-  </main>
-  <script type="module" src="/historical-backtest-107.js"></script>
-</body>
+      </details>
+      <section class="panel method" id="method">
+        <div class="panel-head"><h2>방법과 한계</h2></div>
+        <div class="panel-body">
+          <div class="grid-2">
+            <div><h3>한계</h3><ul class="points">
+            <li><b>실전 기록이 아닙니다.</b> 지난 자료로 다시 계산한 연구용 값이며 실전 기록이 아닙니다. 높은 누적 수익률을 실제로 벌 수 있는 수익으로 보면 안 됩니다.</li>
+            <li><b>종목을 나중에 골랐습니다.</b> 약 200종목의 명단을 지금 기준으로 정해 두고 과거에 적용했습니다. 이 치우침은 매우 큽니다. 그날그날의 전체 상장 종목과 상장폐지된 종목은 들어 있지 않습니다.</li>
+            <li><b>전략도 나중에 만들었습니다.</b> 지금 전략은 이 과거 기간이 지난 뒤에 정했습니다. 날짜로 두 기간을 나눠도 진짜 실전 기록이나 독립된 시험이 아닙니다.</li>
+            <li><b>당시 화면과 같다고 보장하지 못합니다.</b> 저장해 둔 과거 특징을 지금의 107개 전략 조건에 맞춘 근삿값입니다. 그때 실제로 골랐을 종목과 완전히 같지 않을 수 있습니다.</li>
+            <li><b>빠진 정보가 있습니다.</b> 거래정지나 관리종목 같은 과거 상태를 모두 되살릴 수 없고, 실제 체결과 호가 대기 순서도 반영하지 못합니다. 손익은 참고 자료입니다.</li>
+            <li><b>최대 하락폭은 더 클 수 있습니다.</b> 장부를 평가한 시점의 값으로 계산해, 장중에 가장 크게 떨어진 폭과 다릅니다.</li>
+            <li><b>무엇을 먼저 믿을까.</b> 이 결과는 전략 아이디어를 거르는 보조 자료로만 씁니다. 실전 기록에서 시장보다 나은 수익이 되풀이되고, 2026년 10월 12일 신호부터 쌓는 <a href="/strategy-paper-lab.html">모의 계좌</a>에서도 같은 결과가 나오는지로 마지막 판단을 해야 합니다.</li>
+            </ul></div>
+            <div><h3>방법</h3><ul class="points">
+            <li><b>신호와 매수.</b> 전날 장 마감 자료로 신호를 정하고 다음 거래일의 실제 시가에 삽니다.</li>
+            <li><b>투자금.</b> 전략과 보유 기간마다 1억원씩 따로 굴립니다. 종목당 1천만원, 최대 10종목입니다.</li>
+            <li><b>매도와 비용.</b> 3, 5, 10, 20거래일이 지나면 팝니다. 왕복 비용 0.23%에 체결 차이를 더합니다.</li>
+            <li><b>기간.</b> 앞 기간은 2024년 9월 19일부터 2025년 9월 17일까지, 뒤 기간은 2025년 10월 24일부터 2026년 7월 14일까지입니다. 사이의 20거래일은 앞 기간에서 뺐고, 기간마다 처음 돈을 새로 줍니다.</li>
+            <li><b>계산 규모.</b> <span id="histScale" data-none>불러오는 중입니다.</span></li>
+            <li><b>이상 거래.</b> 시가가 크게 끊긴 경우는 매수를 제한하고, 값이 극단인 거래의 손익은 따로 떼어 보여 줍니다.</li>
+            <li><b>그대로 두는 것.</b> 이 계산은 기존 전략, 실전 기록의 계산 방식, 지난 신호 기록, 실제 증권 주문을 전혀 바꾸지 않습니다.</li>
+            </ul></div>
+          </div>
+          <details class="help"><summary>용어 풀이</summary><dl>
+            <dt>실전 기록</dt><dd>신호가 나온 그날 장 마감 뒤에 남긴 기록입니다. 지난 자료로 다시 계산한 값과 달리 결과를 모르는 상태에서 적었습니다.</dd>
+            <dt>최대 하락폭</dt><dd>계좌가 가장 많았던 때에서 가장 크게 줄어든 비율입니다.</dd>
+            <dt>손익비</dt><dd>번 돈의 합을 잃은 돈의 합으로 나눈 값입니다. 1보다 크면 번 돈이 더 많습니다.</dd>
+            <dt>체결 차이</dt><dd>사고팔 때 화면의 가격보다 불리하게 체결되는 정도입니다. 거래가 적은 종목일수록 크게 잡았습니다.</dd>
+            <dt>주도력, 상대강도</dt><dd>주도력은 시장을 이끄는 힘을 매긴 점수이고, 상대강도는 최근 20일 수익률이 같은 시장에서 몇 번째인지를 100점으로 바꾼 값입니다.</dd>
+          </dl></details>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/historical-backtest-107.js"></script>
+    <script type="module" src="/lib/shell.js"></script>
+  </body>
 </html>

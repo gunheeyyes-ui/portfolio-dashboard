@@ -3,108 +3,122 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>반등후보 · 주식 레이더</title>
-    <link rel="stylesheet" href="/styles.css">
-    <link rel="stylesheet" href="/mobile-top-nav.css">
-    <link rel="stylesheet" href="/mobile-compact-ranking.css">
-    <link rel="stylesheet" href="/mobile-compact-ranking-tune.css">
+    <title>반등 후보 | 주식 레이더</title>
+    <script>try{const t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch{}</script>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="preload" href="/fonts/radar-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/ui.css">
+    <link rel="stylesheet" href="/css/leader.css">
   </head>
   <body>
+    <header class="bar">
+      <a class="brand" href="/">주식 레이더</a>
+      <nav class="tabs" aria-label="메뉴">
+        <a href="/"><svg aria-hidden="true"><use href="/icons.svg#picks"/></svg>후보</a>
+        <a href="/leader.html"><svg aria-hidden="true"><use href="/icons.svg#leader"/></svg>주도주</a>
+        <a href="/scout.html" aria-current="page"><svg aria-hidden="true"><use href="/icons.svg#rebound"/></svg>반등</a>
+        <a href="/strategies.html"><svg aria-hidden="true"><use href="/icons.svg#strategy"/></svg>전략</a>
+        <a href="/simulator.html"><svg aria-hidden="true"><use href="/icons.svg#paper"/></svg>모의투자</a>
+        <a href="/ranking-validation.html"><svg aria-hidden="true"><use href="/icons.svg#check"/></svg>검증</a>
+      </nav>
+      <div class="bar-tools">
+        <button id="refreshBtn" class="icon-btn" type="button" title="새로고침" aria-label="새로고침"><svg aria-hidden="true"><use href="/icons.svg#refresh"/></svg></button>
+        <button id="themeBtn" class="icon-btn" type="button" title="밝은 화면·어두운 화면 바꾸기" aria-label="밝은 화면·어두운 화면 바꾸기"><svg aria-hidden="true"><use href="/icons.svg#theme"/></svg></button>
+      </div>
+    </header>
     <main class="shell">
-      <header class="topbar">
-        <div>
-          <p class="eyebrow">Reversal Watch</p>
-          <h1>반등후보 대시보드</h1>
-        </div>
-        <nav class="top-actions" aria-label="대시보드 메뉴">
-          <a class="ghost-btn nav-btn" href="/"><i class="nav-full">종합순위</i><i class="nav-short">종합</i></a>
-          <a class="ghost-btn nav-btn" href="/leader.html"><i class="nav-full">주도주</i><i class="nav-short">주도</i></a>
-          <a class="ghost-btn nav-btn active-nav" href="/scout.html"><i class="nav-full">반등후보</i><i class="nav-short">반등</i></a>
-          <a class="ghost-btn nav-btn" href="/strategies.html"><i class="nav-full">전략후보</i><i class="nav-short">전략</i></a>
-          <a class="ghost-btn nav-btn" href="/simulator.html"><i class="nav-full">시뮬레이터</i><i class="nav-short">시뮬</i></a>
-          <a class="ghost-btn nav-btn" href="/ranking-validation.html"><i class="nav-full">실전검증</i><i class="nav-short">검증</i></a>
-          <button id="refreshBtn" class="icon-btn" title="새로고침" aria-label="새로고침">↻</button>
-        </nav>
-      </header>
+      <header class="page-head"><div>
+        <h1>하락이 멈췄는지 보는 종목</h1>
+        <p class="lead">위험 구간이 낮은 종목부터, 같은 구간에서는 하락 멈춤과 주도력이 높은 차례입니다. 덜 내린 종목도 섞여 있으니, 많이 내렸다가 멈춘 종목만 보려면 반등 1차 후보를 고르세요.</p>
+      </div></header>
 
-      <section class="notice">
-        <strong>원칙</strong>
-        <span>많이 빠졌다는 이유만으로 사지 않습니다. 하락 정지, 낮은 위험, 원래 좋은 종목인지부터 봅니다.</span>
-      </section>
-
-      <details class="scout-help">
-        <summary>
-          <strong>기준 쉽게 보기</strong>
-          <span>싸진 정도는 높게, 하락 멈춤 신호는 높게, 위험은 낮게 봅니다.</span>
-        </summary>
-        <div class="scout-help-grid">
-          <div><b>싸진 정도</b><span>2년 고점에서 많이 빠지고 2년 저점에 가까울수록 높습니다. 70점 이상이면 충분히 싸진 구간이지만, 이것만으로 매수 신호는 아닙니다.</span></div>
-          <div><b>하락 멈춤 신호</b><span>최근 신저가를 멈췄는지, 단기 평균선이 돌아서는지, 시장보다 덜 빠지는지를 합칩니다. 65점 이상이면 회복 단서가 강한 편입니다.</span></div>
-          <div><b>위험</b><span>시장보다 심한 약세, 큰 변동성, 계속되는 신저가, 데이터 부족을 봅니다. 35점 이하는 낮음, 65점 이상은 추가매수 금지입니다.</span></div>
-          <div><b>2년 위치</b><span>0%는 2년 저점 부근, 100%는 2년 고점 부근입니다. 낮을수록 많이 내려온 가격입니다.</span></div>
-          <div><b>고점 대비 하락</b><span>예: 35% 하락은 현재가가 최근 2년 고점보다 35% 낮다는 뜻입니다.</span></div>
-          <div><b>시장보다 강약</b><span>20일 +5%p면 같은 시장보다 5%p 더 강했고, -5%p면 그만큼 더 약했다는 뜻입니다.</span></div>
-        </div>
-        <div class="status-guide">
-          <span><b>관찰 목록</b> 아직 조건 부족</span>
-          <span><b>초기 반등 관찰</b> 저점은 지켰지만 회복 확인은 부족</span>
-          <span><b>하락 정지 확인</b> 하락이 둔해지는 단계</span>
-          <span><b>반등 1차 후보</b> 조정·하락정지·낮은 위험을 함께 충족</span>
-          <span><b>고위험 / 제외</b> 매수보다 위험부터 확인</span>
-        </div>
-        <p>가격·거래 데이터로 만든 보조지표입니다. 실적 악화, 유상증자·CB, 감사·상장폐지 위험 같은 하락 원인은 네이버증권 공시와 뉴스에서 별도로 확인해야 합니다.</p>
-      </details>
-
-      <section class="metrics" id="scoutMetrics"></section>
-
-      <section class="screener-strip">
-        <div class="section-title screener-title">
+      <section class="panel">
+        <div class="panel-head">
           <div>
-            <h2>반등후보</h2>
-            <p id="scoutStatus">실시간 시장 후보의 조정·하락정지·위험도를 계산합니다.</p>
+            <h2>반등 순위</h2>
+            <p id="rankingStatus" role="status">불러오는 중입니다.</p>
           </div>
-          <div class="tabs" id="marketTabs">
-            <button class="active" data-market="KOSPI">KOSPI</button>
-            <button data-market="KOSDAQ">KOSDAQ</button>
+          <details class="help">
+            <summary>용어 풀이</summary>
+            <dl>
+              <dt>보는 원칙</dt><dd>많이 빠졌다는 이유만으로 사지 않습니다. 하락이 멈췄는지, 위험이 낮은지, 원래 좋은 종목인지부터 봅니다.</dd>
+              <dt>반등 순위</dt><dd>위험 구간(35점 이하, 50점 이하, 65점 미만, 65점 이상)이 낮은 종목부터, 같은 구간이면 하락 멈춤이 높은 종목, 그다음 주도력 등급이 높은 종목 차례입니다. 순위와 정렬은 시장마다 따로 적용됩니다.</dd>
+              <dt>반등 1차 후보</dt><dd>2년 고점보다 20% 이상 내려왔고, 하락 멈춤 65점 이상, 위험 35점 이하를 함께 충족했습니다.</dd>
+              <dt>하락 멈춤 확인</dt><dd>2년 고점보다 20% 이상 내려왔고 하락이 둔해지는 단계입니다. 하락 멈춤 45점 이상, 위험 50점 이하입니다.</dd>
+              <dt>초기 반등 관찰</dt><dd>저점은 지켰지만 회복 확인은 부족합니다.</dd>
+              <dt>아직 하락 중</dt><dd>아직 조건이 부족합니다.</dd>
+              <dt>위험 높음, 제외</dt><dd>위험 65점 이상이거나 자료를 받지 못한 종목입니다. 매수보다 위험부터 확인합니다.</dd>
+              <dt>주도주 반등</dt><dd>주도력 A 등급이면서 2년 고점보다 20% 이상 내려왔고, 하락 멈춤 45점 이상, 위험 39점 이하인 종목입니다.</dd>
+              <dt>깊은 하락 뒤 회복</dt><dd>2년 고점보다 35% 이상 내려왔고, 하락 멈춤 45점 이상, 위험 39점 이하인 종목입니다.</dd>
+              <dt>하락 멈춤</dt><dd>최근 신저가를 멈췄는지, 단기 평균선이 돌아서는지, 시장보다 덜 빠지는지를 합칩니다. 65점 이상이면 회복 단서가 강한 편입니다.</dd>
+              <dt>위험</dt><dd>시장보다 심한 약세, 큰 변동성, 계속되는 신저가, 자료 부족을 봅니다. 35점 이하는 낮음, 65점 이상은 추가 매수 금지입니다.</dd>
+              <dt>2년 고점 대비</dt><dd>최근 2년 고점보다 얼마나 내려왔는지입니다. 고점은 날마다의 종가로 봅니다. 주도주 화면의 52주 고점 대비는 장중 고가로 보므로 두 값이 다를 수 있습니다.</dd>
+              <dt>2년 위치</dt><dd>0%는 2년 저점 부근, 100%는 2년 고점 부근입니다. 낮을수록 많이 내려온 가격입니다.</dd>
+              <dt>싸진 정도</dt><dd>2년 고점에서 많이 빠지고 2년 저점에 가까울수록 높습니다. 70점 이상이면 충분히 싸진 구간이지만, 이것만으로 매수 신호는 아닙니다.</dd>
+              <dt>반등 매수 단계</dt><dd>반등 상태보다 엄격합니다. 2년 위치가 30% 이하로 낮은 종목만 매수 검토 단계에 오릅니다.</dd>
+              <dt>시장 대비 20일</dt><dd>+5%p면 최근 20일 동안 같은 시장보다 5%p 더 강했고, -5%p면 그만큼 더 약했다는 뜻입니다.</dd>
+              <dt>주도력</dt><dd>주도주 화면의 점수와 등급입니다. A 등급이면 원래 강했던 종목입니다.</dd>
+              <dt>거래강도</dt><dd>지금 거래가 얼마나 활발한지 나타낸 점수입니다.</dd>
+              <dt>하락 원인</dt><dd>가격과 거래 자료로 만든 보조 지표입니다. 실적 악화, 유상증자와 전환사채, 감사와 상장폐지 위험 같은 원인은 네이버 증권 공시와 뉴스에서 따로 확인해야 합니다.</dd>
+            </dl>
+          </details>
+        </div>
+        <p id="rankingFailure" class="failure" role="alert" hidden></p>
+        <div class="panel-body">
+          <dl class="facts three">
+            <div><dt>하락 멈춤 확인</dt><dd><span data-fact="stopped">-</span><small>하락이 둔해짐</small></dd></div>
+            <div><dt>위험 높음, 제외</dt><dd><span data-fact="risky">-</span><small>자료 없음 포함</small></dd></div>
+            <div><dt>평균 하락 멈춤</dt><dd><span data-fact="averageStop">-</span><small data-fact="averageRisk">위험은 -</small></dd></div>
+          </dl>
+        </div>
+        <div class="panel-tools">
+          <div id="marketPick" class="seg" role="group" aria-label="시장">
+            <button type="button" data-market="ALL" aria-pressed="true">전체<span class="count"></span></button>
+            <button type="button" data-market="KOSPI" aria-pressed="false">코스피<span class="count"></span></button>
+            <button type="button" data-market="KOSDAQ" aria-pressed="false">코스닥<span class="count"></span></button>
+          </div>
+          <input id="rankingSearch" class="field" type="search" placeholder="종목명이나 코드" aria-label="종목명이나 코드로 찾기">
+          <div class="sort-pick">
+            <select id="sortPick" class="field" aria-label="정렬 기준"></select>
+            <button id="sortDirection" class="btn" type="button" data-direction="asc"></button>
+          </div>
+          <div id="filterPick" class="seg" role="group" aria-label="조건">
+            <button type="button" data-filter="all" aria-pressed="true">모두<span class="count"></span></button>
+            <button type="button" data-filter="ready" aria-pressed="false">반등 1차 후보<span class="count"></span></button>
+            <button type="button" data-filter="stopped" aria-pressed="false">하락 멈춤 확인까지<span class="count"></span></button>
+            <button type="button" data-filter="deep" aria-pressed="false">깊은 하락 뒤 회복<span class="count"></span></button>
+            <button type="button" data-filter="safe" aria-pressed="false">위험 높은 종목 빼기<span class="count"></span></button>
+            <button type="button" data-filter="leader-rebound" aria-pressed="false">주도주 반등<span class="count"></span></button>
           </div>
         </div>
-
-        <div class="screener-tools">
-          <div class="tabs" id="reboundFilters">
-            <button class="active" data-rebound-filter="all">전체</button>
-            <button data-rebound-filter="leader-rebound">좋은종목 반등</button>
-            <button data-rebound-filter="stopped">하락정지</button>
-            <button data-rebound-filter="deep">깊은낙폭 회복</button>
-            <button data-rebound-filter="safe">고위험 제외</button>
-          </div>
-          <input id="reboundSearch" type="search" placeholder="종목명/종목코드">
-        </div>
-        <div class="screener-summary" id="scoutSummary"></div>
-        <div id="reboundCards" class="rebound-card-list"></div>
-        <div class="table-wrap screener-wrap scout-wrap">
-          <table class="scout-table">
+        <div class="tbl-wrap ranking-wrap">
+          <table class="tbl stack ranking by-state">
             <thead>
               <tr>
-                <th><button class="sort-btn scout-sort-btn" data-scout-sort="rank" type="button">반등순위 <span data-scout-sort-icon="rank">↓</span><small>저위험·하락정지 우선</small></button></th>
-                <th><button class="sort-btn scout-sort-btn" data-scout-sort="name" type="button">종목 <span data-scout-sort-icon="name">↕</span><small>이름순</small></button></th>
-                <th><button class="sort-btn scout-sort-btn" data-scout-sort="leaderScore" type="button">주도주 <span data-scout-sort-icon="leaderScore">↕</span><small>가격·추세 등급</small></button></th>
-                <th><button class="sort-btn scout-sort-btn" data-scout-sort="liquidityScore" type="button">거래강도 <span data-scout-sort-icon="liquidityScore">↕</span><small>현재 돈 유입/회전</small></button></th>
-                <th><button class="sort-btn scout-sort-btn" data-scout-sort="stabilizeScore" type="button">하락 멈춤 <span data-scout-sort-icon="stabilizeScore">↕</span><small>높을수록 회복 단서</small></button></th>
-                <th><button class="sort-btn scout-sort-btn" data-scout-sort="riskScore" type="button">위험 <span data-scout-sort-icon="riskScore">↕</span><small>낮을수록 좋음</small></button></th>
-                <th><button class="sort-btn scout-sort-btn" data-scout-sort="pricePositionPct" type="button">2년 위치 <span data-scout-sort-icon="pricePositionPct">↕</span><small>0%면 저점 부근</small></button></th>
-                <th><button class="sort-btn scout-sort-btn" data-scout-sort="drawdownFromHighPct" type="button">고점 대비 하락 <span data-scout-sort-icon="drawdownFromHighPct">↕</span><small>최근 2년 고점 기준</small></button></th>
-                <th><button class="sort-btn scout-sort-btn" data-scout-sort="daysSinceLow" type="button">저점 경과 <span data-scout-sort-icon="daysSinceLow">↕</span><small>최근 저점 이후</small></button></th>
-                <th>5일/20일 추세</th>
-                <th>현재 상태·전략</th>
+                <th class="l rank" aria-sort="ascending"><button class="sort" type="button" data-sort="rank">순위</button></th>
+                <th class="l" aria-sort="none"><button class="sort" type="button" data-sort="name">종목</button></th>
+                <th>현재가</th>
+                <th class="l">반등 상태</th>
+                <th aria-sort="none"><button class="sort" type="button" data-sort="stabilizeScore">하락 멈춤</button></th>
+                <th aria-sort="none"><button class="sort" type="button" data-sort="riskScore">위험</button></th>
+                <th aria-sort="none"><button class="sort" type="button" data-sort="drawdownFromHighPct">2년 고점 대비</button></th>
+                <th aria-sort="none"><button class="sort" type="button" data-sort="pricePositionPct">2년 위치</button></th>
+                <th class="extra" aria-sort="none"><button class="sort" type="button" data-sort="daysSinceLow">저점 경과</button></th>
+                <th class="extra">시장 대비 20일</th>
+                <th aria-sort="none"><button class="sort" type="button" data-sort="leaderScore">주도력</button></th>
+                <th class="extra" aria-sort="none"><button class="sort" type="button" data-sort="liquidityScore">거래강도</button></th>
+                <th class="l extra">통과한 전략</th>
+                <th class="act"><span class="sr-only">자세히</span></th>
               </tr>
             </thead>
-            <tbody id="scoutRows">
-              <tr><td colspan="11" class="loading">낙주 정찰 후보 계산 중...</td></tr>
+            <tbody id="rankingRows">
+              <tr><td class="empty loading" colspan="14">불러오는 중입니다.</td></tr>
             </tbody>
           </table>
         </div>
       </section>
     </main>
     <script type="module" src="/scout.js"></script>
+    <script type="module" src="/lib/shell.js"></script>
   </body>
 </html>

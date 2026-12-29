@@ -1,0 +1,82 @@
+/* index.html: 시장 전체에서 찾기 and 보유 종목. Shared parts are in /ui.css. */
+
+/* ---------- choices ---------- */
+.ex-choices { display: grid; gap: var(--s-2); }
+.ex-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
+.ex-line .field { margin-left: auto; }
+/* Every view stays in sight: a strip that scrolls sideways would hide half of them. */
+.ex-choices .seg { flex-wrap: wrap; }
+.ex-sort { display: none; }
+#explorerSortFlip { padding-inline: var(--s-3); }
+.ex-problem { margin-bottom: var(--s-3); }
+.ex-found { justify-content: space-between; color: var(--ink-2); font-size: var(--t-sm); }
+.ex-found p { flex: 1 1 200px; }
+
+/* ---------- market table ---------- */
+.ex-stock { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: var(--s-2); min-width: 230px; }
+.ex-stock.found { grid-template-columns: minmax(0, 1fr); }
+.ex-rank { padding-top: 2px; color: var(--ink-2); line-height: 1.35; }
+.ex-rank small { display: block; font-size: var(--t-xs); white-space: nowrap; }
+.ex-title { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s-2); }
+.ex-title .chip { font-weight: 400; }
+.tbl .name { text-decoration: none; }
+.tbl .name:hover { text-decoration: underline; }
+.ex-price { display: flex; flex-wrap: wrap; gap: 0 var(--s-3); }
+.ex-row-more { color: var(--ink-2); font-size: var(--t-sm); }
+.ex-row-more[open] { flex-basis: 100%; }
+.ex-row-more summary { width: max-content; cursor: pointer; }
+#screenerMarkets .tbl td b, #holdingTable td b { font-size: var(--t-md); }
+.ex-go { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2); margin-top: var(--s-3); }
+.ex-more { padding: var(--s-3) var(--s-5); text-align: center; border-top: 1px solid var(--line); }
+.ex-more:has([hidden]) { display: none; }
+.ex-foot { display: flex; flex-wrap: wrap; gap: 0 var(--s-5); padding: var(--s-3) var(--s-5) var(--s-4); border-top: 1px solid var(--line); }
+.ex-foot details[open] { flex-basis: 100%; }
+
+/* ---------- holdings ---------- */
+#portfolioArea { display: grid; gap: var(--s-5); }
+.holding-detail > td { background: var(--sunken); }
+.tbl tbody .holding-detail:hover { background: none; }
+.holding-judgement { font-size: var(--t-md); }
+.holding-groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4) var(--s-6); margin: var(--s-3) 0; }
+.holding-groups h4 { margin: 0 0 var(--s-2); font-size: var(--t-sm); }
+.signal-foot { padding-top: var(--s-4); gap: var(--s-6); border-top: 1px solid var(--line); }
+.signal-foot h3 { margin-bottom: var(--s-2); font-size: var(--t-md); }
+.count-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); padding: var(--s-2) 0; }
+.count-list li > span { flex: 1; }
+.count-list small { display: block; color: var(--ink-2); }
+.count-list b { white-space: nowrap; }
+/* One width for every figure, or the bars beside them would have different scales. */
+#themeList b { flex: 0 0 6ch; text-align: right; }
+
+.holding-help { padding: 0 var(--s-5) var(--s-3); }
+
+@media (min-width: 761px) {
+  .ex-problem { margin-inline: var(--s-5); }
+}
+
+@media (max-width: 1080px) {
+  .tbl.stack .ex-flow { grid-column: span 2; }
+  .tbl.stack .sub { white-space: normal; }
+  .tbl.stack .holding-detail { border-top: 0; padding-top: 0; }
+  .tbl.stack .holding-detail > td { padding: var(--s-3); border-radius: var(--r-control); }
+}
+
+@media (max-width: 760px) {
+  .ex-line .field[type="search"] { flex: 1; min-width: 140px; margin-left: 0; }
+  .ex-sort { display: flex; gap: var(--s-2); }
+  /* The nine views would take four rows of buttons here; the select has them all. */
+  #explorerModes { display: none; }
+  .ex-sort .field { flex: 1; min-width: 0; padding-inline: var(--s-2); }
+  .ex-sort #explorerMode { flex: 1.35; }
+  .ex-stock:not(.found) { grid-template-columns: 34px minmax(0, 1fr); gap: var(--s-1); }
+  .ex-stock { min-width: 0; }
+  .ex-row-more summary { min-height: 40px; padding-block: 9px; }
+  .ex-price { align-items: center; }
+  .ex-more, .ex-foot { padding-inline: var(--gutter); }
+  .ex-more .btn { width: 100%; }
+
+  #portfolioArea { gap: var(--s-3); }
+  .holding-help { padding-inline: var(--gutter); }
+  #holdingTable .wide .btn { padding: 0; background: none; border: 0; color: var(--ink-2); text-decoration: underline; text-underline-offset: 4px; }
+  .holding-groups { grid-template-columns: minmax(0, 1fr); }
+}

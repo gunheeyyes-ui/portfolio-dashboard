@@ -1,228 +1,90 @@
-// 시장 종목 탐색: one data set, two independently ranked markets.
+// 시장 전체에서 찾기: one data set, two independently ranked markets shown one at a time.
 import { rankMarketRowsV2, reboundRankingTier, compareReboundRankingV2 } from "./rebound-ranking-v2.js";
 import { buildEntryTransitionLookup } from "./entry-transition.js";
+import { aiReviewModel } from "./home-ai-review.js";
 import { fetchJson } from "./lib/api.js";
-import {
-  dateTime,
-  escapeHtml,
-  fmtNum,
-  leaderTone,
-  pct,
-  price,
-  scoreTone,
-  stockLink,
-  toneClass
-} from "./lib/format.js";
+import { dayText, escapeHtml, fmtNum, momentText, pct, pctTone, price, stockLink } from "./lib/format.js";
 import { allRows } from "./lib/market-data.js";
+import { marketName, plainWords, reboundState, reboundStep } from "./lib/words.js";
 
 const MARKETS = ["KOSPI", "KOSDAQ"];
-const ENTRY_MODES = new Set(["entry-all", "entry-new", "entry-maintain", "entry-reentry"]);
-const FIRST_ROWS = 24;
-const CHUNK_ROWS = 40;
+const COLUMNS = 9;
+const FIRST_ROWS = 15;
+const MORE_ROWS = 30;
 const HISTORY_WAIT_MS = 1200;
+// Below this share a failed stock or two is normal and stays under 자료 상태.
+const MANY_ERRORS_SHARE = 0.1;
+
+const TRANSITION_OF_MODE = { "entry-new": "new", "entry-reentry": "reentry", "entry-maintain": "maintain" };
+const MODE_FILTER = {
+  "entry-new": (row) => isTransition(row, "new"),
+  "entry-reentry": (row) => isTransition(row, "reentry"),
+  "entry-maintain": (row) => isTransition(row, "maintain"),
+  "entry-all": (row) => row.simCategory?.actionable,
+  cafe: (row) => row.confirmation?.cafePass,
+  mtt: (row) => row.confirmation?.minerviniPass
+};
+const EMPTY_TEXT = {
+  "entry-new": "오늘 진입판정을 새로 통과한 종목이 없습니다",
+  "entry-reentry": "오늘 진입판정을 다시 통과한 종목이 없습니다",
+  "entry-maintain": "직전 거래일에 이어 진입판정을 통과한 종목이 없습니다",
+  "entry-all": "오늘 진입판정을 통과한 종목이 없습니다",
+  cafe: "눌림목(CAFE) 전략을 통과한 종목이 없습니다",
+  mtt: "장기추세(MTT) 전략을 통과한 종목이 없습니다"
+};
+const TRANSITION_NAME = { new: "새로 통과", reentry: "다시 통과", maintain: "계속 통과", unknown: "지난 기록 없음" };
+const ERROR_SUBJECT = { scout: "과거 시세를", quote: "시세를", investor: "수급을", "investor-streak": "연속 순매수를" };
+const TOO_MANY_REQUESTS = /초당 거래건수/;
 
 const state = {
   screener: null,
   error: null,
+  market: "KOSPI",
+  marketTouched: false,
   mode: "entry-new",
   modeTouched: false,
   sort: null,
   query: "",
+  shown: FIRST_ROWS,
   backgroundRefresh: null,
   history: null,
   historyPending: false,
-  transitions: new WeakMap(),
-  renderId: 0
+  transitions: new WeakMap()
 };
 
-const RS20_TOOLTIP = "RS(20D)\n최근 20거래일 수익률을 같은 시장(KOSPI/KOSDAQ) 종목끼리 비교한 상대강도.\n0~99이며 높을수록 최근 시장 대비 강함.\n매수신호 또는 Ranking 점수가 아님.";
-const TIER_TOOLTIP = "Tier = 반등후보 검토 우선순위이며, 종목의 종합등급이나 매수등급이 아닙니다.\n(T2는 '매수 2등급'이라는 뜻이 아닙니다.)\n\nT1 최우선 · T2 하락정지 · T3 저위험\nT4~T5 후순위 · T6 제외";
+let searchTimer = null;
 
-// Tier is a property of the stock, not of the sort, so it stays visible in the
-// entry modes too. On a phone the rank number's colour carries it.
-const TIER_MODES = new Set(["rebound", ...ENTRY_MODES]);
-const TIER_LABEL = {
-  1: "T1 최우선",
-  2: "T2 하락정지",
-  3: "T3 저위험",
-  4: "T4 후순위",
-  5: "T5 후순위",
-  6: "T6 제외"
-};
+const $ = (selector) => document.querySelector(selector);
 
-function rankTierClass(row) {
-  if (!TIER_MODES.has(state.mode)) return "";
-  const tier = reboundRankingTier(row);
-  return Number.isFinite(tier) ? `tier-${tier}` : "";
-}
-
-function rankCellTitle(row) {
-  if (!TIER_MODES.has(state.mode)) return ` title="${TIER_TOOLTIP}"`;
-  const tier = reboundRankingTier(row);
-  const label = TIER_LABEL[tier] ?? `T${tier}`;
-  return ` title="${label}\n\n${TIER_TOOLTIP}"`;
-}
-
-// Day-over-day Ranking V2 move. Only meaningful while the table is in its
-// default Ranking V2 order — comparing a stored Ranking V2 rank against an
-// RS-sorted or 거래강도-sorted position would be two different scales.
-function rankMoveHtml(row) {
-  if (state.sort || state.mode !== "rebound") return "";
-  const move = row.rankMove;
-  if (!move) return "";
-  if (move.isNew) {
-    return `<span class="rank-move new" title="직전 거래일(${move.previousSignalDate}) 순위 없음">NEW</span>`;
-  }
-  if (!Number.isFinite(move.delta)) return "";
-  const base = `직전 거래일(${move.previousSignalDate}) ${move.previousRank}위 → 오늘 ${move.rank}위`;
-  if (move.delta === 0) return `<span class="rank-move flat" title="${base} (변동 없음)">–</span>`;
-  const up = move.delta > 0;
-  return `<span class="rank-move ${up ? "up" : "down"}" title="${base}">${up ? "▲" : "▼"}${Math.abs(move.delta)}</span>`;
-}
-
-function rs20Tone(rs20) {
-  if (!Number.isFinite(rs20)) return "muted";
-  if (rs20 >= 90) return "rs-strong";
-  if (rs20 >= 80) return "rs-good";
-  if (rs20 >= 70) return "rs-mild";
-  if (rs20 >= 40) return "rs-neutral";
-  return "rs-weak";
-}
-
-function signedEok(value) {
-  if (!Number.isFinite(Number(value))) return "-";
-  const amount = Number(value) / 100000000;
-  return `${amount > 0 ? "+" : ""}${fmtNum.format(amount)}억`;
-}
-
-const SE_BADGE_TOOLTIP = {
-  "SE-MOM": "SE-MOM\nStockEasy 모멘텀 Easy 현재 편입",
-  "SE-PEAK": "SE-PEAK\nStockEasy 피크 Easy 현재 편입",
-  "SE-VALUE": "SE-VALUE\nStockEasy 밸류 Easy 현재 편입"
-};
-
-// Shown when a mode yields nothing. For 진입후보 this is a real answer, not a
-// failure: the conditions are never relaxed and no substitute is promoted, so
-// the message says so and points at the observation views instead.
-//
-// The table renders one section per market, so a market with no entries while
-// the other has some must not claim there is nothing today — only the
-// genuinely empty case gets the full "we do not relax conditions" wording.
-function emptyMessage(market) {
-  if (!ENTRY_MODES.has(state.mode)) return "조건에 맞는 종목이 없습니다.";
-  const labels = {
-    "entry-new": "신규 진입신호",
-    "entry-maintain": "진입조건 유지",
-    "entry-reentry": "재진입 신호",
-    "entry-all": "진입조건 충족"
-  };
-  const otherMarket = market === "KOSPI" ? "KOSDAQ" : "KOSPI";
-  const otherHasEntries = market ? visibleRows(otherMarket).length > 0 : false;
-  if (otherHasEntries) return `${market} ${labels[state.mode]} 종목이 없습니다.`;
-  return `오늘 ${labels[state.mode]} 종목이 없습니다.`
-    + "<small>조건을 억지로 완화하지 않습니다. 다른 진입 상태나 종합타이밍·반등우선을 확인할 수 있습니다.</small>";
-}
-
-const SIM_BADGE = {
-  candidate: { short: "분할", tip: "분할 후보 — 시뮬레이터가 오늘 진입하는 대상 (10일 관찰)" },
-  ready: { short: "검토", tip: "우선 검토 — 시뮬레이터가 오늘 진입하는 대상 (5일 관찰)" },
-  special: { short: "단기", tip: "단기 특수(강수급 낙주) — 시뮬레이터가 오늘 진입하는 대상 (3일 관찰)" }
-};
+// ---------- rows ----------
 
 function transitionOf(row) {
   return state.transitions.get(row) ?? null;
 }
 
-function shortSignalDate(value) {
-  const text = String(value ?? "");
-  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text.slice(5, 7)}/${text.slice(8, 10)}` : (text || "-");
+function isTransition(row, key) {
+  return Boolean(row.simCategory?.actionable) && transitionOf(row)?.key === key;
 }
 
-function entryHistoryTitle(transition) {
-  const recent = (transition?.recentSignalDates ?? []).join(" → ");
-  const parts = ["OOS 진입판정 이력"];
-  if (transition?.historyGap) {
-    parts.push(
-      `직전 거래일 ${transition.previousTradingDate ?? "-"} OOS 누락`,
-      `가장 최근 기록 ${transition.previousSignalDate ?? "-"}`
-    );
-  } else {
-    parts.push(
-      `최초 ${transition?.firstSignalDate ?? "-"}`,
-      transition?.historyBasis === "market-calendar"
-        ? `연속 ${transition?.streakDays ?? "-"}거래일`
-        : `기록상 연속 ${transition?.streakDays ?? "-"}회`,
-      `누적 기록 ${transition?.totalSignalDays ?? "-"}회`
-    );
-  }
-  if (transition?.key === "reentry" && transition?.lastSeenBefore) {
-    parts.push(`직전 포착 ${transition.lastSeenBefore}`, `공백 ${transition.gapTradingDays ?? 0}거래일`);
-  }
-  if ((transition?.missingSelectionDates ?? []).length) {
-    parts.push(`OOS 거래일 누락 ${transition.missingSelectionDates.join(", ")}`);
-  }
-  if (recent) parts.push(`최근 ${recent}`);
-  return parts.join(" · ");
+function modeRows(market, mode = state.mode) {
+  return (state.screener?.rows?.[market] ?? []).filter(MODE_FILTER[mode] ?? (() => true));
 }
 
-function entryHistorySummary(row) {
-  const transition = transitionOf(row);
-  if (!row?.simCategory?.actionable || !transition) return "";
-  if (transition.historyGap) {
-    return `<div class="cell-sub entry-history-line negative" title="${entryHistoryTitle(transition)}">진입이력 확인불가 · 직전 거래일 ${shortSignalDate(transition.previousTradingDate)} OOS 누락</div>`;
-  }
-  if (transition.key === "unknown") return "";
-  const recent = (transition.recentSignalDates ?? []).slice(-4).map(shortSignalDate).join("·");
-  const recentText = recent ? ` · 최근 ${recent}` : "";
-  const streakText = transition.historyBasis === "market-calendar"
-    ? `연속 ${transition.streakDays}거래일`
-    : `기록상 연속 ${transition.streakDays}회`;
-  return `<div class="cell-sub entry-history-line" title="${entryHistoryTitle(transition)}">진입후보 ${streakText} · 누적 기록 ${transition.totalSignalDays}회${recentText}</div>`;
+function searchText() {
+  return state.query.trim();
 }
 
-function rowBadges(row) {
-  const confirmation = row.confirmation ?? {};
-  const stockEasy = row.stockEasy ?? {};
-  const sim = row.simCategory ?? null;
-  const transition = transitionOf(row);
-  const transitionBadge = sim?.actionable && transition
-    ? `<span class="strategy-badge ${transition.historyGap ? "danger" : transition.key === "new" ? "buy" : transition.key === "reentry" ? "se" : "hold"}" title="${entryHistoryTitle(transition)}">${transition.label}</span>`
-    : "";
-  const simBadge = sim?.actionable && SIM_BADGE[sim.key]
-    ? `<span class="strategy-badge sim-entry" title="${SIM_BADGE[sim.key].tip}">${SIM_BADGE[sim.key].short}</span>`
-    : "";
-  const labels = [
-    confirmation.minerviniPass ? "MTT" : null,
-    confirmation.cafePass ? "CAFE" : null,
-    stockEasy.seMomentum ? "SE-MOM" : null,
-    stockEasy.sePeak ? "SE-PEAK" : null,
-    stockEasy.seValue ? "SE-VALUE" : null
-  ].filter(Boolean);
-  return transitionBadge + simBadge + labels
-    .map((label) => {
-      const tone = label.startsWith("SE-") ? "se" : "buy";
-      const title = SE_BADGE_TOOLTIP[label] ? ` title="${SE_BADGE_TOOLTIP[label]}"` : "";
-      return `<span class="strategy-badge ${tone}"${title}>${label}</span>`;
-    })
-    .join("");
-}
-
-function modeRows(market) {
-  const query = state.query.trim().toLowerCase();
-  let rows = (state.screener?.rows?.[market] ?? []).filter((row) => !query || row.name.toLowerCase().includes(query) || row.code.includes(query));
-  if (state.mode === "cafe") rows = rows.filter((row) => row.confirmation?.cafePass);
-  if (state.mode === "mtt") rows = rows.filter((row) => row.confirmation?.minerviniPass);
-  if (state.mode === "entry-all") rows = rows.filter((row) => row.simCategory?.actionable);
-  if (state.mode === "entry-new") rows = rows.filter((row) => row.simCategory?.actionable && transitionOf(row)?.key === "new");
-  if (state.mode === "entry-maintain") rows = rows.filter((row) => row.simCategory?.actionable && transitionOf(row)?.key === "maintain");
-  if (state.mode === "entry-reentry") rows = rows.filter((row) => row.simCategory?.actionable && transitionOf(row)?.key === "reentry");
-  return rows;
+// A search looks through both markets; the chosen view waits until it is cleared.
+function foundRows() {
+  const query = searchText().toLowerCase();
+  return allRows(state.screener).filter((row) => row.name.toLowerCase().includes(query) || row.code.includes(query));
 }
 
 function defaultSort(rows) {
-  if (state.mode === "rebound") return rankMarketRowsV2(rows);
-  if (state.mode === "leader") return [...rows].sort((a, b) => Number(b.leader?.score ?? -1) - Number(a.leader?.score ?? -1)
-    || Number(b.combined?.score ?? 0) - Number(a.combined?.score ?? 0));
+  const mode = searchText() ? "" : state.mode;
+  if (mode === "rebound") return rankMarketRowsV2(rows);
+  if (mode === "leader") return [...rows].sort((a, b) => Number(b.leader?.score ?? -1) - Number(a.leader?.score ?? -1)
+    || Number(a.leader?.rank ?? Infinity) - Number(b.leader?.rank ?? Infinity) || Number(b.combined?.score ?? 0) - Number(a.combined?.score ?? 0));
   return [...rows].sort((a, b) => Number(b.combined?.tier ?? 0) - Number(a.combined?.tier ?? 0)
     || Number(b.combined?.score ?? 0) - Number(a.combined?.score ?? 0)
     || Number(b.combined?.mainScore ?? 0) - Number(a.combined?.mainScore ?? 0));
@@ -239,63 +101,92 @@ function sortValue(row, field) {
   return 0;
 }
 
-function visibleRows(market) {
-  const rows = modeRows(market);
+function visibleRows() {
+  const rows = searchText() ? foundRows() : modeRows(state.market);
   if (!state.sort) return defaultSort(rows);
   const [field, direction] = state.sort.split("-");
   const multiplier = direction === "asc" ? 1 : -1;
   return [...rows].sort((a, b) => (sortValue(a, field) - sortValue(b, field)) * multiplier || compareReboundRankingV2(a, b));
 }
 
-function setSort(field) {
-  if (field === "rank") {
-    state.sort = null;
-    renderExplorer({ toTop: true });
-    return;
+// ---------- table ----------
+
+// Day-over-day move of the rebound rank. Only meaningful while the table is in its
+// default rebound order: another sort would compare two different scales.
+function rankMoveHtml(row) {
+  const move = row.rankMove;
+  if (state.sort || state.mode !== "rebound" || !move) return "";
+  const previousDay = dayText(move.previousSignalDate);
+  if (move.isNew) return `<small title="직전 거래일(${previousDay})에는 순위 없음">새로</small>`;
+  if (!Number.isFinite(move.delta)) return "";
+  const title = `직전 거래일(${previousDay}) ${move.previousRank}위에서 오늘 ${move.rank}위`;
+  if (move.delta === 0) return `<small title="${title}">그대로</small>`;
+  return `<small title="${title}"><span aria-hidden="true">${move.delta > 0 ? "▲" : "▼"}</span>${Math.abs(move.delta)}<span class="sr-only">계단 ${move.delta > 0 ? "오름" : "내림"}</span></small>`;
+}
+
+export function signedEok(value) {
+  if (!Number.isFinite(Number(value))) return "-";
+  const amount = Math.round(Number(value) / 10000000) / 10 || 0;
+  return `${amount > 0 ? "+" : ""}${fmtNum.format(amount)}억`;
+}
+
+// The same stock can stand on this page with an estimate here and the confirmed amount there.
+export function estimateMark(investor) {
+  return investor?.available && investor.investorAmountSource !== "daily-confirmed" ? "추정 " : "";
+}
+
+function entryHistoryLines(row) {
+  const transition = transitionOf(row);
+  if (!transition) return [];
+  if (transition.historyGap) {
+    return [`직전 거래일(${dayText(transition.previousTradingDate)}) 기록이 없어 새로 통과인지 계속 통과인지 알 수 없음. 가장 최근 기록은 ${dayText(transition.previousSignalDate)}`];
   }
-  const firstDirection = field === "risk" || field === "drawdown" ? "asc" : "desc";
-  if (!state.sort || !state.sort.startsWith(`${field}-`)) state.sort = `${field}-${firstDirection}`;
-  else state.sort = `${field}-${state.sort.endsWith("-asc") ? "desc" : "asc"}`;
-  renderExplorer({ toTop: true });
+  if (transition.key === "unknown") return [];
+  const streak = transition.historyBasis === "market-calendar"
+    ? `${transition.streakDays}거래일째`
+    : `기록으로 ${transition.streakDays}번 연속`;
+  const lines = [
+    `진입판정 통과 ${streak}, 지금까지 ${transition.totalSignalDays}번`,
+    `처음 통과한 날 ${dayText(transition.firstSignalDate)}`,
+    `최근 통과한 날 ${(transition.recentSignalDates ?? []).map(dayText).join(", ") || "-"}`
+  ];
+  if (transition.key === "reentry" && transition.lastSeenBefore) {
+    lines.push(`직전에 통과한 날 ${dayText(transition.lastSeenBefore)}, 그 뒤 ${transition.gapTradingDays ?? 0}거래일 쉬고 다시 통과`);
+  }
+  return lines;
 }
 
-function renderSortState() {
-  const [rawField = "", direction = ""] = (state.sort ?? "").split("-");
-  const field = rawField || "rank";
-  document.querySelectorAll("[data-screener-sort-field]").forEach((button) => button.classList.toggle("active", button.dataset.screenerSortField === field));
-  document.querySelectorAll("[data-screener-sort-icon]").forEach((icon) => {
-    if (icon.dataset.screenerSortIcon === "rank") { icon.textContent = field === "rank" ? "●" : "↕"; return; }
-    icon.textContent = icon.dataset.screenerSortIcon === field ? (direction === "desc" ? "↓" : "↑") : "↕";
-  });
+function moreHtml(row) {
+  const lines = [...entryHistoryLines(row), `반등 매수 단계: ${reboundStep(row.scout?.status)}`];
+  return `<details class="ex-row-more"><summary>자세히</summary>${lines.map((line) => `<p>${line}</p>`).join("")}</details>`;
 }
 
-function scoutStatusLabel(status) {
-  return {
-    "정찰병 1주": "정찰병",
-    "하락 정지 확인": "하락 정지",
-    "1차 매수 검토": "반등 확인",
-    "추가매수 금지": "고위험",
-    "관찰 목록": "관찰"
-  }[status] ?? "계산불가";
+function transitionChip(transition) {
+  if (transition.historyGap) return ["지난 기록 빠짐", "caution"];
+  if (transition.key === "maintain") return [`${transition.streakDays}일째 통과`, "strong"];
+  return [TRANSITION_NAME[transition.key], transition.key === "unknown" ? "" : "strong"];
 }
 
-// Mobile shows a 2-character version of the same judgement so the badge
-// never gets clipped at the right screen edge. Same source status, no
-// change to the judgement itself.
-function scoutStatusShort(status) {
-  return {
-    "정찰병 1주": "정찰",
-    "하락 정지 확인": "정지",
-    "1차 매수 검토": "반등",
-    "추가매수 금지": "위험",
-    "관찰 목록": "관찰"
-  }[status] ?? "–";
+function chipsHtml(row) {
+  const confirmation = row.confirmation ?? {};
+  const stockEasy = row.stockEasy ?? {};
+  const simCategory = row.simCategory;
+  const transition = transitionOf(row);
+  const chips = [
+    simCategory?.actionable && transition && transitionChip(transition),
+    simCategory?.actionable && [plainWords(simCategory.label)],
+    confirmation.cafePass && ["눌림목(CAFE)"],
+    confirmation.minerviniPass && ["장기추세(MTT)"],
+    stockEasy.seMomentum && ["스탁이지 모멘텀"],
+    stockEasy.sePeak && ["스탁이지 피크"],
+    stockEasy.seValue && ["스탁이지 밸류"]
+  ].filter(Boolean);
+  return chips.map(([label, tone = ""]) => `<span class="chip ${tone}">${escapeHtml(label)}</span>`).join("");
 }
 
-function scoutStatusTone(row) {
-  if (row.scout?.status === "추가매수 금지" || reboundRankingTier(row) === 6) return "danger";
-  if (["1차 매수 검토", "하락 정지 확인"].includes(row.scout?.status)) return "buy";
-  return "hold";
+function scoreCell(label, value, sub = "", tone = "") {
+  const text = Number.isFinite(value) ? value : "-";
+  return `<td data-label="${label}"><b class="${tone}">${text}</b>${sub ? `<span class="sub">${sub}</span>` : ""}</td>`;
 }
 
 function renderRow(row, index) {
@@ -303,122 +194,304 @@ function renderRow(row, index) {
   const leader = row.leader ?? {};
   const supply = row.supply ?? {};
   const combined = row.combined ?? {};
+  const highRisk = Number(scout.riskScore ?? 100) >= 65;
+  const rebound = reboundState(row);
+  // Found rows come from two rankings, so a place among them would mean nothing.
+  const found = Boolean(searchText());
   return `<tr>
-    <td${rankCellTitle(row)}><div class="rank-main ${rankTierClass(row)}">${index + 1}</div>${TIER_MODES.has(state.mode) ? `<div class="cell-sub rank-tier">T${reboundRankingTier(row)}</div>` : ""}${rankMoveHtml(row)}</td>
-    <td><div class="stock-title-line">${stockLink(row, "stock-name stock-link")}<span class="strategy-badges">${rowBadges(row)}</span></div><div class="explorer-price-line"><b>${price(row.price)}</b><span class="${toneClass(row.changeRate ?? 0)}">전일 ${pct(row.changeRate)}</span><span class="${toneClass(row.changeRate3d ?? 0)}">3일 ${pct(row.changeRate3d)}</span></div>${entryHistorySummary(row)}</td>
-    <td class="col-support"><b class="rs20-value ${rs20Tone(scout.rs20)}" title="${RS20_TOOLTIP}">${Number.isFinite(scout.rs20) ? scout.rs20 : "-"}</b></td>
-    <td><span class="leader-badge ${leaderTone(leader.grade)}">${Number.isFinite(leader.score)
-      ? `${leader.grade} ${leader.score}`
-      : `<i class="judge-full">계산불가</i><i class="judge-short" title="계산불가">–</i>`}</span></td>
-    <td class="col-support"><b>${pct(scout.drawdownFromHighPct)}</b></td>
-    <td><b class="${Number(scout.riskScore ?? 100) <= 35 ? "good-score" : Number(scout.riskScore ?? 100) >= 65 ? "bad-score" : ""}">${scout.riskScore ?? "-"}</b></td>
-    <td><b class="${Number(scout.stabilizeScore ?? 0) >= 65 ? "good-score" : ""}">${scout.stabilizeScore ?? "-"}</b></td>
-    <td><div class="score-pill ${scoreTone(supply.liquidityScore ?? 0)}">${supply.liquidityScore ?? 0}</div><div class="cell-sub supply-compact">외 ${signedEok(supply.foreignNetAmount)} · 기 ${signedEok(supply.instNetAmount)}</div></td>
-    <td class="col-timing"><b>${combined.score ?? 0}</b><div class="cell-sub">${combined.label ?? "관망"}</div></td>
-    <td class="col-judge"><span class="badge judge-badge ${scoutStatusTone(row)}" title="${scoutStatusLabel(scout.status)}"><i class="judge-full">${scoutStatusLabel(scout.status)}</i><i class="judge-short">${scoutStatusShort(scout.status)}</i></span></td>
+    <td class="l"><div class="ex-stock ${found ? "found" : ""}">
+      ${found ? "" : `<div class="ex-rank"><b>${index + 1}</b>${rankMoveHtml(row)}</div>`}
+      <div>
+        <div class="ex-title">${stockLink(row, "name stock-link")}${found ? `<span class="muted">${marketName(row.market)} ${escapeHtml(row.code)}</span>` : ""}${chipsHtml(row)}</div>
+        <div class="ex-price"><b>${price(row.price)}</b><span class="${pctTone(row.changeRate)}">전일 ${pct(row.changeRate)}</span><span class="${pctTone(row.changeRate3d)}">3일 ${pct(row.changeRate3d)}</span>${moreHtml(row)}</div>
+      </div>
+    </div></td>
+    <td data-label="진입 타이밍"><b>${combined.score ?? 0}</b><span class="sub ${combined.tone === "danger" ? "warn-text" : ""}">${escapeHtml(plainWords(combined.label ?? "관망"))}</span></td>
+    ${scoreCell("주도력", leader.score, Number.isFinite(leader.score) ? `${escapeHtml(leader.grade)}등급` : "계산 못 함")}
+    <td data-label="반등 상태"><span class="${rebound.tone}">${escapeHtml(rebound.label)}</span><span class="sub">반등 우선 ${reboundRankingTier(row)}단계</span></td>
+    ${scoreCell("상대강도", scout.rs20)}
+    <td data-label="2년 고점 대비"><b>${pct(scout.drawdownFromHighPct)}</b></td>
+    ${scoreCell("위험", scout.riskScore, "", highRisk ? "warn-text" : "")}
+    ${scoreCell("하락 멈춤", scout.stabilizeScore)}
+    <td class="wide ex-flow" data-label="거래강도"><b>${supply.liquidityScore ?? 0}</b><span class="sub">${estimateMark(row.investor)}외국인 ${signedEok(supply.foreignNetAmount)}, 기관 ${signedEok(supply.instNetAmount)}</span></td>
   </tr>`;
 }
 
-function statusText(counts) {
-  const { screener, history } = state;
-  if (!screener) return state.error ?? "";
-  const rows = allRows(screener);
-  const cloud = screener.cloud;
-  const signalDate = screener.marketDataAsOf ?? "-";
-  const parts = [
-    `KOSPI ${counts.KOSPI} · KOSDAQ ${counts.KOSDAQ} 표시`,
-    `두 시장 ${rows.length}종목 준비됨`,
-    dateTime(screener.asOf)
-  ];
-
-  const basis = screener.marketDataAsOf ?? cloud?.marketDataAsOf ?? "-";
-  if (cloud?.dataMode === "INTRADAY_PARTIAL") parts.push(`장중 시세만 갱신 · 전략판정 기준 ${basis}`);
-  if (cloud?.dataMode === "INTRADAY_FULL") parts.push(`장중 전체 재계산 · EOD 미확정 · 기준 ${basis}`);
-  if (cloud?.dataMode === "EOD_FULL") parts.push("장마감 확정");
-
-  const actionable = rows.filter((row) => row.simCategory?.actionable);
-  if (history) {
-    const transitions = actionable.map(transitionOf);
-    const count = (key) => transitions.filter((item) => item?.key === key).length;
-    const distinct = (values) => [...new Set(values.filter(Boolean))].sort();
-    const previous = distinct(transitions.map((item) => item?.previousTradingDate)).join("/") || "-";
-    const start = distinct(transitions.map((item) => item?.historyStartDate))[0] ?? "-";
-    const gaps = distinct(transitions.flatMap((item) => item?.missingSelectionDates ?? [])).filter((date) => date < signalDate);
-    const unknown = transitions.filter((item) => !item || item.key === "unknown").length;
-    parts.push(`진입판정 ${signalDate} 종가 ↔ 직전 거래일 ${previous}: 신규 ${count("new")} · 유지 ${count("maintain")} · 재진입 ${count("reentry")} · 이력시작 ${start}`);
-    if (gaps.length) parts.push(`⚠ OOS 거래일 누락 ${gaps.length}일(${gaps.slice(-4).join(", ")})`);
-    if (unknown) parts.push(`이력미확인 ${unknown}`);
+// An empty view is a real answer: the conditions are never relaxed and no
+// substitute is promoted. It only points at where there is something to see.
+function emptyHtml() {
+  if (!state.screener) return `<p>${state.error}</p>`;
+  if (searchText()) return "<p>종목명의 일부나 6자리 종목 코드로 다시 찾아 보세요.</p>";
+  const transitionMode = Boolean(TRANSITION_OF_MODE[state.mode]);
+  const other = MARKETS.find((market) => market !== state.market);
+  const otherCount = modeRows(other).length;
+  const go = [];
+  let text;
+  if (transitionMode && !state.history) {
+    text = state.historyPending
+      ? "직전 거래일 기록과 비교하는 중입니다."
+      : "지난 진입판정 기록을 받지 못해 새로 통과했는지 나눌 수 없습니다. ‘진입판정 전체’에서는 볼 수 있습니다.";
   } else {
-    parts.push(`진입판정 ${signalDate} 종가 · ${state.historyPending ? "이력 비교 중" : "이력 비교 준비 안 됨"}`);
+    text = `${otherCount ? `${marketName(state.market)}에는 ` : ""}${EMPTY_TEXT[state.mode] ?? "조건에 맞는 종목이 없습니다"}.`;
   }
+  if (otherCount) go.push(`<button class="btn" type="button" data-explorer-market="${other}">${marketName(other)} ${otherCount}종목 보기</button>`);
+  for (const [mode, label] of [["entry-all", "진입판정 전체"], ["timing", "진입 타이밍"]]) {
+    const count = modeRows(state.market, mode).length;
+    if (mode !== state.mode && count) go.push(`<button class="btn" type="button" data-explorer-mode="${mode}">${label} ${count}종목 보기</button>`);
+  }
+  if (go.length) text += " 아래 보기를 골라 보세요.";
+  return `<p>${text}</p>${go.length ? `<div class="ex-go">${go.join("")}</div>` : ""}`;
+}
 
-  if (state.backgroundRefresh?.status === "running" || (!state.backgroundRefresh && cloud?.refreshStatus === "running")) parts.push("백그라운드 갱신 중");
-  if (cloud?.lastError && cloud?.refreshStatus === "error") parts.push("최근 갱신 실패, 기존 정상 데이터 표시 중");
-  if (state.error) parts.push(`갱신 실패: ${state.error}`);
-  else if (screener.errors?.length) parts.push(`일부 실패 ${screener.errors.length}건`);
-  return parts.join(" · ");
+function renderSortState() {
+  const [field, direction] = (state.sort ?? "rank-asc").split("-");
+  document.querySelectorAll("#screenerMarkets [data-screener-sort-field]").forEach((button) => {
+    const active = button.dataset.screenerSortField === field;
+    button.closest("th").setAttribute("aria-sort", active ? (direction === "desc" ? "descending" : "ascending") : "none");
+  });
+  $("#explorerSort").value = field;
+  $("#explorerSortFlip").hidden = !state.sort;
+  $("#explorerSortFlip").textContent = direction === "desc" ? "▼" : "▲";
+  $("#explorerSortFlip").setAttribute("aria-label", `${direction === "desc" ? "높은 순" : "낮은 순"}, 눌러서 뒤집기`);
+}
+
+// While a search is on, no view is pressed: pressing one ends the search.
+function renderChoices() {
+  const searching = Boolean(searchText());
+  document.querySelectorAll("#explorerMarkets button").forEach((button) => {
+    const market = button.dataset.explorerMarket;
+    button.setAttribute("aria-pressed", String(!searching && market === state.market));
+    button.querySelector(".count").textContent = countText(market, state.mode);
+  });
+  document.querySelectorAll("#explorerModes button").forEach((button) => {
+    const mode = button.dataset.explorerMode;
+    button.setAttribute("aria-pressed", String(!searching && mode === state.mode));
+    button.querySelector(".count").textContent = countText(state.market, mode);
+  });
+  document.querySelectorAll("#explorerMode option").forEach((option) => {
+    option.textContent = `${option.dataset.name} ${countText(state.market, option.value)}`.trim();
+  });
+  $("#explorerMode").value = state.mode;
+}
+
+// Without the history nobody knows the split, so it must not read as 0.
+function countText(market, mode) {
+  if (!state.screener || (TRANSITION_OF_MODE[mode] && !state.history)) return "";
+  return String(modeRows(market, mode).length);
+}
+
+function renderFound(count) {
+  const query = searchText();
+  $("#explorerFound").hidden = !query || !state.screener;
+  if (!query || !state.screener) return;
+  const view = document.querySelector(`#explorerMode option[value="${state.mode}"]`)?.dataset.name;
+  $("#explorerFoundText").textContent = `코스피와 코스닥 ${allRows(state.screener).length}종목에서 ‘${query}’ ${count ? `${count}종목을 찾았습니다` : "종목을 찾지 못했습니다"}. `
+    + `검색어를 지우면 ${marketName(state.market)} ‘${view}’ 보기로 돌아갑니다.`;
+}
+
+function renderMore(total) {
+  const left = total - state.shown;
+  $("#explorerMore").hidden = left <= 0;
+  $("#explorerMore").textContent = `${Math.min(left, MORE_ROWS)}종목 더 보기 (${left}종목 남음)`;
+}
+
+// A data refresh keeps the rows the reader opened; a new view starts at the top again.
+function renderExplorer({ fromStart = false } = {}) {
+  if (fromStart) state.shown = FIRST_ROWS;
+  const rows = visibleRows();
+  $("#explorerRows").innerHTML = rows.slice(0, state.shown).map(renderRow).join("")
+    || `<tr><td class="empty" colspan="${COLUMNS}">${emptyHtml()}</td></tr>`;
+  renderChoices();
+  renderSortState();
+  renderFound(rows.length);
+  renderMore(rows.length);
+  renderStatus();
+}
+
+function showMore() {
+  const rows = visibleRows();
+  const start = state.shown;
+  state.shown += MORE_ROWS;
+  $("#explorerRows").insertAdjacentHTML("beforeend", rows.slice(start, state.shown).map((row, index) => renderRow(row, start + index)).join(""));
+  renderMore(rows.length);
+  // The button is gone once everything is shown; keep the keyboard where it was reading.
+  if (state.shown >= rows.length) $("#explorerRows").querySelectorAll(".stock-link")[start]?.focus();
+}
+
+// ---------- data state ----------
+
+function isRefreshing() {
+  return (state.backgroundRefresh?.status ?? state.screener?.cloud?.refreshStatus) === "running";
+}
+
+function basisDate() {
+  return state.screener.marketDataAsOf ?? state.screener.cloud?.marketDataAsOf;
+}
+
+function statusText() {
+  const { screener } = state;
+  if (!screener) return state.error ? "" : "시장 종목을 불러오는 중입니다.";
+  const basis = dayText(basisDate()) || "-";
+  const updated = `${momentText(screener.asOf).replace(`${basis} `, "")} 갱신`;
+  const mode = screener.cloud?.dataMode;
+  let text = `${basis} 기준, ${updated}`;
+  if (mode === "EOD_FULL") text = `${basis} 종가 기준, ${updated}`;
+  if (mode === "INTRADAY_PARTIAL") text = `장중 시세 ${updated}, 전략 판정은 ${basis} 종가 기준`;
+  if (mode === "INTRADAY_FULL") text = `장중에 다시 계산한 값, ${updated}. 오늘 종가는 아직 확정되지 않았습니다`;
+  return isRefreshing() ? `${text}. 서버가 새로 계산하는 중입니다.` : text;
+}
+
+function transitionSummary() {
+  const transitions = allRows(state.screener).filter((row) => row.simCategory?.actionable).map(transitionOf);
+  const distinct = (values) => [...new Set(values.filter(Boolean))].sort();
+  return {
+    count: (key) => transitions.filter((item) => item?.key === key).length,
+    unknown: transitions.filter((item) => !item || item.key === "unknown").length,
+    previous: distinct(transitions.map((item) => item?.previousTradingDate)),
+    start: distinct(transitions.map((item) => item?.historyStartDate))[0]
+  };
+}
+
+// Counted here because entry-transition.js hands out only the latest 12 of these days.
+function missingEntryDays() {
+  const today = state.screener.marketDataAsOf;
+  const missing = MARKETS.flatMap((market) => {
+    const recorded = new Set((state.history.selections ?? [])
+      .filter((item) => item.strategyId === "ACTIONABLE_ALL" && item.market === market).map((item) => item.signalDate));
+    const start = [...recorded].sort()[0];
+    return (state.history.tradingDatesByMarket?.[market] ?? [])
+      .filter((date) => start && date > start && date < today && !recorded.has(date));
+  });
+  return [...new Set(missing)].sort();
+}
+
+function refreshFailed() {
+  const cloud = state.screener.cloud;
+  return state.backgroundRefresh?.status === "error"
+    || (Boolean(cloud?.lastError) && cloud.refreshStatus === "error");
+}
+
+// The one thing worth interrupting for, worst first; the rest is under 자료 상태.
+function problemText(summary) {
+  const { screener, history, historyPending } = state;
+  if (state.error) return "새 자료를 받지 못해 앞서 받은 자료를 보여 드립니다. 위쪽 새로고침을 눌러 주세요.";
+  if (refreshFailed()) return "최근 갱신이 실패해 마지막 정상 자료를 보여 드립니다. 잠시 뒤 위쪽 새로고침을 눌러 주세요.";
+  if (!history && !historyPending) return "지난 진입판정 기록을 불러오지 못해 새로 통과했는지 나누지 못했습니다. 위쪽 새로고침을 눌러 주세요.";
+  if (history && summary.unknown) return `지난 기록이 빠져 진입판정을 통과한 ${summary.unknown}종목이 새로 통과인지 계속 통과인지 알 수 없습니다. ‘진입판정 전체’에서 볼 수 있습니다.`;
+  const failed = screener.errors?.length ?? 0;
+  if (failed > allRows(screener).length * MANY_ERRORS_SHARE) return `자료 ${failed}건을 받지 못해 빈칸이 많습니다. 잠시 뒤 위쪽 새로고침을 눌러 주세요.`;
+  return "";
+}
+
+// "요청이 몰려 3종목(이름)의 과거 시세를 받지 못했습니다."
+function errorLines(errors) {
+  const groups = new Map();
+  for (const error of errors) {
+    const reason = TOO_MANY_REQUESTS.test(error.message) ? "요청이 몰려 " : "";
+    const subject = ERROR_SUBJECT[error.type] ?? "자료를";
+    const names = groups.get(reason + subject)?.names ?? new Set();
+    if (error.name ?? error.code) names.add(error.name ?? error.code);
+    groups.set(reason + subject, { reason, subject, names });
+  }
+  return [...groups.values()].map(({ reason, subject, names }) =>
+    `${reason}${names.size ? `${names.size}종목(${[...names].join(", ")})의 ` : ""}${subject} 받지 못했습니다.`);
+}
+
+function detailPairs(summary) {
+  const { screener, history } = state;
+  const counts = MARKETS.map((market) => `${marketName(market)} ${screener.rows?.[market]?.length ?? 0}`);
+  const pairs = [
+    ["준비된 종목", `${allRows(screener).length}종목 (${counts.join(", ")})`],
+    ["받은 시각", momentText(screener.asOf)],
+    ["진입판정", `${dayText(basisDate()) || "-"} 종가 기준`]
+  ];
+  if (history) {
+    pairs.push(
+      ["비교한 거래일", summary.previous.map(dayText).join(", ") || "-"],
+      ["비교 결과", `새로 통과 ${summary.count("new")}, 다시 통과 ${summary.count("reentry")}, 계속 통과 ${summary.count("maintain")}, 알 수 없음 ${summary.unknown}`],
+      ["기록 시작일", dayText(summary.start) || "-"]
+    );
+    const missing = missingEntryDays();
+    if (missing.length) pairs.push(["진입판정 기록이 빠진 거래일", `${missing.length}일 (${missing.map(dayText).join(", ")})`]);
+  } else {
+    pairs.push(["지난 기록", state.historyPending ? "비교하는 중" : "받지 못함"]);
+  }
+  if (refreshFailed()) pairs.push(["최근 갱신", "실패, 마지막 정상 자료 표시 중"]);
+  if (state.error) pairs.push(["새로고침", "실패, 앞서 받은 자료 표시 중"]);
+  if (screener.errors?.length) pairs.push(["못 받은 자료", `${errorLines(screener.errors).join(" ")} 잠시 뒤 새로고침해 주세요.`]);
+  if (aiReviewModel()) pairs.push(["AI 검토", aiReviewModel()]);
+  return pairs;
 }
 
 function renderStatus() {
-  const counts = Object.fromEntries(MARKETS.map((market) => [market, visibleRows(market).length]));
-  document.querySelector("#screenerStatus").textContent = statusText(counts);
+  $("#screenerStatus").textContent = statusText();
+  const ready = Boolean(state.screener);
+  $("#explorerData").hidden = !ready;
+  if (!ready) return;
+  const summary = transitionSummary();
+  const problem = problemText(summary);
+  $("#explorerProblem").hidden = !problem;
+  $("#explorerProblem").textContent = problem;
+  $("#explorerDataList").innerHTML = detailPairs(summary)
+    .map(([label, value]) => `<dt>${label}</dt><dd>${escapeHtml(value)}</dd>`).join("");
 }
 
-const pause = () => new Promise((resolve) => setTimeout(resolve));
+// ---------- choices ----------
 
-async function appendRest(jobs, renderId) {
-  for (const { tbody, rows } of jobs) {
-    for (let start = FIRST_ROWS; start < rows.length; start += CHUNK_ROWS) {
-      await pause();
-      if (renderId !== state.renderId) return;
-      const chunk = rows.slice(start, start + CHUNK_ROWS);
-      tbody.insertAdjacentHTML("beforeend", chunk.map((row, index) => renderRow(row, start + index)).join(""));
-    }
+function setSort(field) {
+  if (field === "rank") {
+    state.sort = null;
+  } else {
+    const firstDirection = field === "risk" || field === "drawdown" ? "asc" : "desc";
+    const [current, direction] = (state.sort ?? "").split("-");
+    state.sort = `${field}-${current !== field ? firstDirection : direction === "asc" ? "desc" : "asc"}`;
   }
+  renderExplorer({ fromStart: true });
 }
 
-function renderExplorer({ toTop = false } = {}) {
-  const renderId = ++state.renderId;
-  const jobs = [];
-  for (const market of MARKETS) {
-    const section = document.querySelector(`.market-ranking-section[data-market="${market}"]`);
-    const wrap = section.querySelector(".screener-wrap");
-    const tbody = section.querySelector("tbody");
-    const rows = visibleRows(market);
-    // A data refresh must not throw away the reader's scroll position.
-    const keepScroll = !toTop && wrap.scrollTop > 0;
-    const first = keepScroll ? rows : rows.slice(0, FIRST_ROWS);
-    const empty = state.screener ? emptyMessage(market) : escapeHtml(state.error);
-    section.querySelector(".market-ranking-header span").textContent = `시장 내 독립 순위 · ${rows.length}종목`;
-    tbody.innerHTML = first.map(renderRow).join("") || `<tr><td colspan="10" class="loading empty-state">${empty}</td></tr>`;
-    if (!keepScroll) {
-      wrap.scrollTop = 0;
-      jobs.push({ tbody, rows });
-    }
+// "3종목 보기" of an empty view disappears with it, so the first stock takes the focus.
+function choose({ mode, market, focusRow = false }) {
+  clearSearch();
+  if (mode) {
+    setMode(mode);
+    state.modeTouched = true;
   }
-  renderSortState();
-  renderStatus();
-  appendRest(jobs, renderId);
+  if (market) {
+    state.market = market;
+    state.marketTouched = true;
+  }
+  renderExplorer({ fromStart: true });
+  if (focusRow) $("#explorerRows .stock-link")?.focus();
+}
+
+function clearSearch() {
+  clearTimeout(searchTimer);
+  state.query = "";
+  $("#screenerSearch").value = "";
 }
 
 function setMode(mode) {
   state.mode = mode;
   state.sort = null;
-  document.querySelectorAll("#explorerModes button").forEach((button) =>
-    button.classList.toggle("active", button.dataset.explorerMode === mode));
 }
 
 // 오늘 처음 발생한 진입신호를 먼저 보여주고, 없으면 재진입→유지 순으로 연다.
-// 사용자가 직접 모드를 고른 뒤에는 다시 건드리지 않는다.
-function applyDefaultMode({ keepSort }) {
-  if (state.modeTouched || (keepSort && state.sort)) return;
-  const actionable = allRows(state.screener).filter((row) => row.simCategory?.actionable);
-  const has = (key) => actionable.some((row) => transitionOf(row)?.key === key);
-  const mode = has("new") ? "entry-new"
-    : has("reentry") ? "entry-reentry"
-      : has("maintain") ? "entry-maintain"
-        : actionable.length ? "entry-all" : "rebound";
-  if (mode !== state.mode) setMode(mode);
+// 사용자가 직접 보기나 시장을 고른 뒤에는 다시 건드리지 않는다.
+function applyDefaultView({ keepSort }) {
+  if (keepSort && state.sort) return;
+  if (!state.modeTouched) {
+    const actionable = allRows(state.screener).filter((row) => row.simCategory?.actionable);
+    const has = (key) => actionable.some((row) => transitionOf(row)?.key === key);
+    const mode = has("new") ? "entry-new"
+      : has("reentry") ? "entry-reentry"
+        : has("maintain") ? "entry-maintain"
+          : actionable.length ? "entry-all" : "rebound";
+    if (mode !== state.mode) setMode(mode);
+  }
+  // The other market may be the only one with something in this view.
+  if (!state.marketTouched && !state.modeTouched) {
+    state.market = MARKETS.find((market) => modeRows(market).length) ?? state.market;
+  }
 }
 
 function applyTransitions() {
@@ -439,7 +512,7 @@ function applyTransitions() {
 
 function showLoaded({ keepSort = false } = {}) {
   applyTransitions();
-  applyDefaultMode({ keepSort });
+  applyDefaultView({ keepSort });
   renderExplorer();
 }
 
@@ -448,7 +521,7 @@ export function loadEntryHistory() {
 }
 
 // The entry history can be slow on the server, so the table waits for it only
-// briefly and is re-sorted into 신규/유지/재진입 when it does arrive.
+// briefly and is split into 새로/다시/계속 통과 when it does arrive.
 export async function showScreener(payload, historyRequest) {
   // The history of another day would compare the new rows with the wrong previous day.
   if (state.screener?.marketDataAsOf !== payload.marketDataAsOf) state.history = null;
@@ -481,22 +554,43 @@ export function showBackgroundRefresh(refresh) {
   if (state.screener) renderStatus();
 }
 
-document.querySelector("#screenerMarkets").addEventListener("click", (event) => {
-  const button = event.target.closest("[data-screener-sort-field]");
-  if (button && state.screener) setSort(button.dataset.screenerSortField);
+$("#explorer").addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button || !state.screener) return;
+  const { explorerMode, explorerMarket, screenerSortField } = button.dataset;
+  if (screenerSortField) return setSort(screenerSortField);
+  if (button.id === "explorerSortFlip") return setSort(state.sort.split("-")[0]);
+  if (button.id === "explorerMore") return showMore();
+  if (button.id === "explorerClear") {
+    clearSearch();
+    renderExplorer({ fromStart: true });
+    return $("#explorerRows .stock-link")?.focus();
+  }
+  if (explorerMarket || explorerMode) {
+    choose({ market: explorerMarket, mode: explorerMode, focusRow: Boolean(button.closest(".ex-go")) });
+  }
 });
 
-document.querySelector("#explorerModes").addEventListener("click", (event) => {
-  const button = event.target.closest("[data-explorer-mode]");
-  if (!button) return;
-  state.modeTouched = true;
-  setMode(button.dataset.explorerMode);
-  if (state.screener) renderExplorer({ toTop: true });
+// "시장 전체 N종목" under the page title: open the view that holds exactly those.
+$("#homeEntryStatus").addEventListener("click", (event) => {
+  if (!event.target.closest("a") || !state.screener) return;
+  const markets = [state.market, ...MARKETS];
+  choose({ mode: "entry-all", market: markets.find((market) => modeRows(market, "entry-all").length) });
 });
 
-let searchTimer = null;
-document.querySelector("#screenerSearch").addEventListener("input", (event) => {
+$("#explorerMode").addEventListener("change", (event) => {
+  if (state.screener) choose({ mode: event.target.value });
+});
+
+// The AI model is known only after the review, long after this list was drawn.
+$("#explorerData").addEventListener("toggle", () => { if (state.screener) renderStatus(); });
+
+$("#explorerSort").addEventListener("change", (event) => {
+  if (state.screener) setSort(event.target.value);
+});
+
+$("#screenerSearch").addEventListener("input", (event) => {
   state.query = event.target.value;
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => { if (state.screener) renderExplorer({ toTop: true }); }, 120);
+  searchTimer = setTimeout(() => { if (state.screener) renderExplorer({ fromStart: true }); }, 120);
 });

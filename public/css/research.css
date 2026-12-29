@@ -1,0 +1,73 @@
+/* Shared by the four research pages: strategy-paper-lab, historical-backtest-107,
+   strategy-experiments, strategy-data-quality. They follow one order:
+   verdict, short table, long tables (folded), method and limits. */
+
+.verdict { padding: var(--s-5); }
+.verdict > * + * { margin-top: var(--s-4); }
+.verdict .basis { color: var(--ink-2); max-width: 110ch; text-wrap: pretty; }
+.panel-head > div { flex: 1 1 260px; }
+
+.fold > summary p { color: var(--ink-2); font-size: var(--t-sm); }
+.fold > .panel-body > * + *, .method .panel-body > * + * { margin-top: var(--s-3); }
+.tbl-wrap + .panel-body { padding-top: var(--s-4); }
+
+.pick { display: inline-flex; align-items: center; gap: var(--s-2); color: var(--ink-2); }
+.pick select { max-width: 100%; min-width: 0; color: var(--ink); }
+.chosen { color: var(--ink-2); }
+.fold > .chosen > * + * { margin-top: 0; }
+.id { color: var(--ink-3); font-size: var(--t-xs); }
+
+.tbl tr.group th { padding-top: var(--s-5); font-weight: 400; color: var(--ink-2); }
+.tbl tr.group:hover { background: none; }
+.tbl tr.group b { display: block; color: var(--ink); font-size: var(--t-md); }
+.tbl tbody:first-of-type tr:first-child.group th { padding-top: var(--s-3); }
+.tbl .text { max-width: 60ch; }
+
+.method .grid-2 { gap: var(--s-5) var(--s-6); }
+.method h3 { margin-bottom: var(--s-2); }
+.points li { padding: var(--s-2) 0; border-top: 1px solid var(--line); color: var(--ink-2); font-size: var(--t-sm); }
+.points li:first-child { border-top: 0; }
+.points b { color: var(--ink); }
+
+.dates { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); }
+
+/* The texts and rows arrive after the first paint; keep their place so the page does
+   not jump. Given back when nothing arrives. */
+.verdict h2 { min-height: calc(var(--lines, 1) * 1.35em); }
+.core-rows { min-height: var(--rows-h, 420px); }
+.no-data .verdict h2, .no-data .core-rows { min-height: 0; }
+
+@media (min-width: 1081px) {
+  .tbl td.l { min-width: 11em; }
+  .tbl td.text { min-width: 22em; }
+}
+
+@media (max-width: 1080px) {
+  .verdict h2 { min-height: calc(var(--lines-mid, 2) * 1.35em); }
+  .core-rows { min-height: var(--rows-h-mid, var(--rows-h)); }
+  /* Fixed columns, so a long name does not push the figures to another line. */
+  .verdict .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .verdict .facts .wide { grid-column: 1 / -1; }
+  .tbl.stack tr.group { display: block; padding-top: var(--s-4); }
+  .tbl.stack.six tr { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  /* Record in thirds, the four accounts in quarters. */
+  .tbl.stack.accounts tr { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .tbl.stack.accounts td[data-label] { grid-column: span 4; }
+  .tbl.stack.accounts td.account { grid-column: span 3; }
+}
+
+@media (max-width: 760px) {
+  .verdict { padding: var(--s-4) var(--gutter); }
+  .verdict .failure { margin-inline: 0; }
+  .verdict h2 { min-height: calc(var(--lines-phone, 2) * 1.35em); }
+  .verdict .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .core-rows { min-height: var(--rows-h-phone, 420px); }
+  .pick.wide { display: flex; width: 100%; }
+  .pick.wide select { flex: 1; }
+  /* Names are not links here, so they need no room for a finger. */
+  .tbl.stack .name { min-height: 0; }
+  .tbl.stack.six tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  /* Two by two: long labels, or four figures that would split three and one. */
+  .tbl.stack.halves tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tbl.stack.accounts td.account { grid-column: span 6; }
+}

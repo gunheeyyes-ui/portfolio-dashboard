@@ -1,160 +1,195 @@
-import { buildCandidateGuide } from "./strategy-candidate-guide.js";
+import { fetchJson } from "./lib/api.js";
+import { dayText, escapeHtml } from "./lib/format.js";
+import { strategyRule } from "./lib/words.js";
+import { buildCandidateGuide, cautionNote } from "./strategy-candidate-guide.js";
 import { evaluateResearchQualityGate } from "./strategy-quality-gate.js";
-import { escapeHtml } from "./lib/format.js";
-const $ = (key) => document.getElementById(key);
-const pct=(v)=> v===null||v===undefined||!Number.isFinite(Number(v))?"—":`${v>0?"+":""}${Number(v).toFixed(2)}%`;
-const cls=(v)=>v>0?"positive":v<0?"negative":"";
-const number=(x)=>Number(x??0).toLocaleString("ko-KR");
-let db=null,oos=new Map(),oosSignalDates=[],filterMode="qual",sortBy="validation",selectedId="LEADER_TOP5";
-const policyName=(id)=>({"fixed3":"3일 고정","fixed5":"5일 고정","fixed10":"10일 고정","fixed20":"20일 고정",
- "sl5_tp8_5":"-5%/+8% 최대5D","sl5_tp8_10":"-5%/+8% 최대10D","sl8_tp15_20":"-8%/+15% 최대20D"}[id]||id);
-const overallPass=(a)=>{
-  const q=a.choice?.holdout;
-  return Boolean(q&&q.n>=20&&q.net>0&&q.drawdown>=-20&&q.clean>0);
+import { byId, cell, count, emptyRow, fillFacts, gapCell, gap2, gateMissingDays, gateReasons, nameCell, pct2, returnCell, runPage, strategyName, tone2, wirePicker } from "./research-view.js";
+
+const RULES = {
+  fixed3: "3일 보유", fixed5: "5일 보유", fixed10: "10일 보유", fixed20: "20일 보유",
+  sl5_tp8_5: "-5% 손절, +8% 익절, 최대 5일",
+  sl5_tp8_10: "-5% 손절, +8% 익절, 최대 10일",
+  sl8_tp15_20: "-8% 손절, +15% 익절, 최대 20일"
 };
-function renderCandidateGuide(){
+// Signal dates of data.periods.
+const PERIODS = { train: "2024.9~2025.7", validation: "2025.8~12", holdout: "2026.1~7" };
+const LATE_DRAWDOWN = `${PERIODS.holdout} 최대 하락폭`;
+const LATE_TRADES = `${PERIODS.holdout} 거래`;
+
+let db = null;
+let live = new Map();
+let signalDates = [];
+let filterMode = "qual";
+let sortBy = "validation";
+let selectedId = "LEADER_TOP5";
+
+const ruleName = (id) => RULES[id] ?? id;
+const buyText = (item) => `하루 ${item.cap}종목, ${item.priority === "native" ? "전략 순서" : "진입 타이밍 순서"}`;
+const choiceText = (choice) => `${ruleName(choice.rule)}, ${buyText(choice)}`;
+
+function passedLatePeriod(account) {
+  const late = account.choice?.holdout;
+  return Boolean(late && late.n >= 20 && late.net > 0 && late.drawdown >= -20 && late.clean > 0);
+}
+
+function candidateRow(account) {
+  const recent = live.get(account.id);
+  const past = account.choice?.holdout;
+  return `<tr>
+    ${nameCell(account)}
+    ${returnCell("10일 평균 수익", recent?.net, { note: recent ? `실전 기록 ${count(recent.n)}건` : "" })}
+    ${gapCell("시장 대비", recent?.excess)}
+    ${returnCell(`과거 ${PERIODS.holdout} 수익`, past?.net)}
+    ${cell("과거 최대 하락폭", pct2(past?.drawdown))}
+    ${cell("과거에 고른 조건", account.choice ? choiceText(account.choice) : "기준을 통과한 조건 없음", { className: "l wide" })}
+    <td class="wide"><button type="button" class="btn" data-view-strategy="${escapeHtml(account.id)}">42가지 조건 비교</button></td>
+  </tr>`;
+}
+
+function renderCandidateGuide(groups) {
+  byId("candidateGuide").innerHTML = groups.map((group) => `
+    <tr class="group"><th class="l" colspan="7" scope="rowgroup"><b>${escapeHtml(group.title)}</b>${escapeHtml(group.subtitle)}</th></tr>
+    ${group.accounts.map(candidateRow).join("") || emptyRow(7, live.size ? "지금 조건을 만족하는 전략이 없습니다." : "실전 기록이 없어 고르지 못했습니다.")}`).join("");
+  byId("candidateGuideStatus").textContent = signalDates.length
+    ? `실전 기록의 마지막 신호일은 ${dayText(signalDates.at(-1))}, 기록한 날은 ${signalDates.length}일입니다.`
+    : byId("candidateGuideStatus").dataset.none;
+}
+
+function sortRows(rows) {
+  const net = (account) => account.choice?.[sortBy]?.net ?? -1e9;
+  return rows.sort((a, b) => sortBy === "name"
+    ? strategyName(a.name).localeCompare(strategyName(b.name), "ko")
+    : net(b) - net(a) || a.id.localeCompare(b.id));
+}
+
+function overviewRow(account) {
+  const { choice } = account;
+  const late = choice?.holdout;
+  const recent = live.get(account.id);
+  return `<tr>
+    ${nameCell(account, { detail: true })}
+    ${cell("고른 조건", choice ? choiceText(choice) : "기준 통과 못 함", { className: "l wide" })}
+    ${returnCell(PERIODS.train, choice?.train.net)}
+    ${returnCell(PERIODS.validation, choice?.validation.net)}
+    ${returnCell(PERIODS.holdout, late?.net, { note: late && !passedLatePeriod(account) ? "기준 통과 못 함" : "" })}
+    ${cell(LATE_DRAWDOWN, pct2(late?.drawdown))}
+    ${cell(LATE_TRADES, late ? `${count(late.n)}건` : "-")}
+    ${returnCell("무작위로 골랐다면", choice?.randomMedian)}
+    ${returnCell("10일 평균 수익", recent?.net, { note: recent ? [`실전 기록 ${count(recent.n)}건`, `시장 대비 ${gap2(recent.excess)}`] : "" })}
+  </tr>`;
+}
+
+function renderOverview() {
   if (!db) return;
-  const groups = buildCandidateGuide(db.accounts,oos);
-  const notes = {
-    TIMING_TOP3:"최근 OOS가 상대적으로 우세하지만 과거 매매규칙의 후반 평가 손실이 있었음",
-    LEADER_AB_AND_REBOUND_READY:"과거 후반 평가와 최근 OOS가 플러스이나 과거 낙폭·극단수익 민감도를 유의",
-    TIMING_TOP20:"폭넓은 종목 분산형 비교군. 최근 시장초과수익 폭은 작음",
-    LEADER_TOP5:"과거 수익은 높지만 최근 OOS 손실로 실전 승격 보류",
-    LEADER_90_AND_RS90:"Leader·RS 결합의 과거 강세가 최근 OOS에서 재현되지 않음",
-    MTT:"과거 강세지만 최근 시장초과수익은 음수",
-    DRAWDOWN_40_50:"최근 OOS 플러스여도 과거 계좌손실·최대낙폭이 큼",
-    REBOUND_READY:"최근 OOS와 과거 계좌 리플레이가 상충하고 최대낙폭이 큼",
-    DRAWDOWN_30_40:"과거 계좌 손실과 큰 최대낙폭으로 연구용만 유지"
-  };
-  $("candidateGuide").innerHTML=groups.map(group=>`<div class="candidate-group">
-    <h3>${escapeHtml(group.title)}</h3>
-    <p class="candidate-group-intro">${escapeHtml(group.subtitle)}</p>
-    ${group.accounts.length ? group.accounts.map((a,index)=>{
-      const recent=oos.get(a.id);
-      const back=a.choice?.holdout;
-      const explanation=notes[a.id]||"전진 OOS와 과거 계좌 재현 결과를 별도로 확인";
-      const rule=a.choice ? `${policyName(a.choice.rule)} · 하루 최대 ${a.choice.cap}종목 · ${a.choice.priority==="native"?"전략순":"타이밍순"}` : "과거에서 선택 조건을 통과한 청산규칙 없음";
-      return `<article class="candidate-entry">
-        <div class="candidate-entry-heading">
-          <strong><span class="candidate-entry-index">${String(index+1).padStart(2,"0")}</span>${escapeHtml(a.name)}</strong>
-        </div>
-        <div class="candidate-entry-data">
-          <div><span>전진 OOS 10D 평균 · 코호트 ${number(recent?.n)}</span><b class="${cls(recent?.net)}">${pct(recent?.net)}</b></div>
-          <div><span>시장대비 초과수익</span><b class="${cls(recent?.excess)}">${pct(recent?.excess)}p</b></div>
-          <div><span>과거 후반 계좌수익</span><b class="${cls(back?.net)}">${back?pct(back.net):"—"}</b></div>
-          <div><span>과거 계좌 MDD</span><b>${back?pct(back.drawdown):"—"}</b></div>
-        </div>
-        <p class="candidate-entry-details">${escapeHtml(explanation)}</p>
-        <p class="candidate-entry-details">과거 연구 조합: ${escapeHtml(rule)}</p>
-        <button type="button" class="ghost-btn" data-view-strategy="${escapeHtml(a.id)}">42개 매매조건 비교 ↓</button>
-      </article>`;
-    }).join(""):'<p class="candidate-empty">현재 조건을 충족하는 전략 없음. 원본 107개 실험은 계속 확인 가능합니다.</p>'}
-   </div>`).join("");
-  const last=oosSignalDates.at(-1)??"확인 불가";
-  $("candidateGuideStatus").textContent=`OOS 최종 신호일: ${last} · 기록된 신호일 ${oosSignalDates.length}일.
-  OOS 코호트 N은 시장별 날짜 묶음의 개수로 독립 거래일 수와 다릅니다.
-  ① 자동 기준: OOS 10D 코호트 20개 이상, 평균·시장초과 모두 양수,
-  과거 후반 재현 -15% 이상, MDD -40% 이상. 연구용 감시 기준이며 실전 적합성 기준이 아닙니다. 이 조건은 연구용 임시 분류이며 실전 주문을 승인하지 않습니다.
-  ②③ 대표 비교군은 수동 선정했습니다. 과거 고정 200종목 표본과 OOS 이상값에 주의하세요.`;
+  const rows = sortRows(db.accounts.filter((a) => filterMode === "all"
+    || (filterMode === "qual" ? a.choice : passedLatePeriod(a))));
+  byId("expStatus").textContent = `지금 고른 조건의 전략 ${rows.length}개. 통과했다는 말은 연구용 기준일 뿐 실제 매매 승인이 아닙니다.`;
+  byId("expRows").innerHTML = rows.map(overviewRow).join("") || emptyRow(9, "조건에 맞는 전략이 없습니다.");
 }
 
-$("candidateGuide").addEventListener("click",(event)=>{
-  const button=event.target.closest("button[data-view-strategy]");
-  if (!button || !db) return;
-  const id=button.dataset.viewStrategy;
-  if (!db.accounts.some(x=>x.id===id)) return;
-  selectedId=id;
-  $("expStrategy").value=id;
-  renderDetails();
-  $("expStrategy").scrollIntoView({behavior:"smooth",block:"center"});
-});
+function variantRow(item, choice) {
+  const chosen = choice && item.rule === choice.rule && item.cap === choice.cap && item.priority === choice.priority;
+  return `<tr>
+    <td class="l"><span class="name">${escapeHtml(ruleName(item.rule))}</span>${chosen ? '<span class="sub">2025년까지의 결과로 고른 조건</span>' : ""}</td>
+    ${cell("매수 방식", buyText(item), { className: "l wide" })}
+    ${returnCell(PERIODS.train, item.train.net)}
+    ${returnCell(PERIODS.validation, item.validation.net)}
+    ${returnCell(PERIODS.holdout, item.holdout.net)}
+    ${cell(LATE_DRAWDOWN, pct2(item.holdout.drawdown))}
+    ${cell(LATE_TRADES, `${count(item.holdout.n)}건`)}
+  </tr>`;
+}
 
-function renderOverview(){
-  if(!db)return;
-  let rows=[...db.accounts].filter((a)=>filterMode==="all"||(filterMode==="qual"&&a.choice)||(filterMode==="validated"&&overallPass(a)));
-  rows.sort((a,b)=> sortBy==="name"?a.name.localeCompare(b.name):
-    (sortBy==="validation"?((b.choice?.validation.net??-1e9)-(a.choice?.validation.net??-1e9)):
-      ((b.choice?.holdout.net??-1e9)-(a.choice?.holdout.net??-1e9))) || a.id.localeCompare(b.id));
-  $("expStatus").textContent=`보이는 전략 ${rows.length}개 · 통과 여부는 사전 정의한 연구용 필터일 뿐 실전승인 아님 · 실제 OOS는 표본 부족 및 이상가격에 주의`;
-  $("expRows").innerHTML=rows.map(a=>{
-    const c=a.choice, v=c?.validation, h=c?.holdout, trueOos=oos.get(a.id);
-    const desc=c?`${policyName(c.rule)} · 일별 ${c.cap}개 · ${c.priority==="native"?"전략순":"타이밍순"}`:"선별 기준 미통과";
-    return `<tr>
-     <td><b>${escapeHtml(a.name)}</b><div class="cell-sub">${escapeHtml(a.id)}</div></td>
-     <td>${escapeHtml(desc)}</td>
-     <td class="${cls(c?.train.net)}">${c?pct(c.train.net):"—"}</td>
-     <td class="${cls(v?.net)}">${v?pct(v.net):"—"}</td>
-     <td class="${cls(h?.net)}">${h?pct(h.net):"—"}${h&&!overallPass(a)?'<div class="cell-sub">후반 필터 미통과</div>':""}</td>
-     <td class="negative">${h?pct(h.drawdown):"—"}</td>
-     <td>${h?number(h.n):"—"}</td>
-     <td class="${cls(c?.randomMedian)}">${c?pct(c.randomMedian):"—"}</td>
-     <td class="${cls(trueOos?.net)}">${trueOos?pct(trueOos.net):"—"}${trueOos?`<div class="cell-sub">코호트 ${number(trueOos.n)} · 시장초과 ${pct(trueOos.excess)}</div>`:""}</td>
-    </tr>`;
-  }).join("")||'<tr><td colspan="9">조건에 맞는 전략이 없습니다.</td></tr>';
+function renderVariants() {
+  if (!db) return;
+  const account = db.accounts.find((a) => a.id === selectedId) ?? db.accounts[0];
+  byId("expVariantStatus").textContent = `지금 고른 전략: ${strategyName(account.name)}`;
+  const caution = cautionNote(account, live.get(account.id));
+  byId("expStrategyInfo").innerHTML = [
+    caution && `<p>${escapeHtml(caution)}</p>`,
+    strategyRule(account) && `<p>${escapeHtml(strategyRule(account))}</p>`,
+    `<p class="id">기록용 이름 ${escapeHtml(account.id)}</p>`
+  ].filter(Boolean).join("");
+  byId("expVariants").innerHTML = [...account.experiments]
+    .sort((a, b) => Number(b.qualified) - Number(a.qualified) || b.validation.net - a.validation.net)
+    .map((item) => variantRow(item, account.choice)).join("");
 }
-function renderDetails(){
-  if(!db)return;
-  const row=db.accounts.find(a=>a.id===selectedId)||db.accounts[0];
-  if(!row)return;
-  const recommended=row.choice;
-  $("expVariants").innerHTML=[...row.experiments]
-    .sort((a,b)=>Number(b.qualified)-Number(a.qualified) || b.validation.net-a.validation.net)
-    .map(item=>{
-      const chosen=Boolean(recommended&&item.rule===recommended.rule&&item.cap===recommended.cap&&item.priority===recommended.priority);
-      return `<tr>
-       <td><b>${policyName(item.rule)}</b>${chosen?'<div class="cell-sub">훈련·검증 기준 선정</div>':""}</td>
-       <td>${item.cap}종목</td><td>${item.priority==="native"?"전략순":"타이밍순"}</td>
-       <td class="${cls(item.train.net)}">${pct(item.train.net)}</td>
-       <td class="${cls(item.validation.net)}">${pct(item.validation.net)}</td>
-       <td class="${cls(item.holdout.net)}">${pct(item.holdout.net)}</td>
-       <td class="negative">${pct(item.holdout.drawdown)}</td>
-       <td>${number(item.holdout.n)}</td>
-      </tr>`;
-    }).join("");
+
+function renderGate(audit) {
+  const gate = evaluateResearchQualityGate(audit, signalDates);
+  const status = gate.status === "BLOCKED" ? "차단" : "직접 검토 필요";
+  const reasons = gateReasons(gate.reasons).join(", ") || "기본값이 승인하지 않음";
+  const missing = gateMissingDays(gate);
+  byId("qualityGateSummary").textContent = `실제 매매 ${status}. 이유: ${reasons}. ${
+    missing === null ? "" : `실전 기록이 빠진 거래일은 ${missing}일입니다. `}실제 자동주문에 쓸 수 있는 전략은 하나도 없습니다.`;
 }
-function render(){
-  if(!db)return;
-  $("expMetrics").innerHTML=[
-    ["원본 전략",`${db.strategies}개`],["총 조합×기간",number(db.experimentCount)+"회"],
-    ["TRAIN+VALIDATION 잠정 통과",db.preliminaryQualified+"개"],
-    ["후반 평가 조건도 통과",db.holdoutScreenPositive+"개"],
-    ["대상 우주","후행 고정 200종목"],["실제 자동주문","0건"]
-  ].map(([title,value])=>`<article class="metric-card"><span>${escapeHtml(title)}</span><strong>${escapeHtml(value)}</strong></article>`).join("");
-  const target=$("expStrategy");
-  target.innerHTML=db.accounts.map(a=>`<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)} (${escapeHtml(a.id)})</option>`).join("");
-  if(!db.accounts.some(a=>a.id===selectedId))selectedId=db.accounts[0].id;
-  target.value=selectedId;
-  renderOverview();renderDetails();renderCandidateGuide();
+
+function renderFacts(first) {
+  const recent = live.get(first?.id);
+  const past = first?.choice?.holdout;
+  fillFacts("expMetrics", [
+    first ? strategyName(first.name) : live.size ? "지금은 없음" : "확인 못 함",
+    { text: pct2(recent?.net), tone: tone2(recent?.net) },
+    { text: gap2(recent?.excess), tone: tone2(recent?.excess) },
+    { text: pct2(past?.net), tone: tone2(past?.net) },
+    pct2(past?.drawdown)
+  ]);
 }
-for(const control of $("expFilter").querySelectorAll("button"))control.addEventListener("click",()=>{
-  filterMode=control.dataset.mode;
-  for(const other of $("expFilter").querySelectorAll("button"))other.classList.toggle("active",other===control);
+
+function render({ model, validation, audit }) {
+  db = model;
+  if (validation) {
+    signalDates = validation.meta?.signalDates ?? [];
+    live = new Map((validation.strategies ?? []).map((strategy) => {
+      const block = strategy.horizons?.["10"]?.cohorts;
+      return [strategy.id, { n: block?.n || 0, net: block?.avgReturnPct ?? null, excess: block?.avgExcessReturnPct ?? null }];
+    }));
+  }
+  document.body.classList.toggle("no-data", !live.size);
+  byId("expVerdict").textContent = `전략 ${db.strategies}개 중 ${db.preliminaryQualified}개가 1차 기준을, 그중 ${db.holdoutScreenPositive}개가 2026년 1~7월 기준까지 통과했지만, 실제 매매에 쓸 수 있는 전략은 없습니다.`;
+  byId("expScale").textContent = `전략 ${count(db.strategies)}개, 매매 조건 ${db.accounts[0].experiments.length}가지, 기간 ${db.periods.length}개를 짝지어 ${count(db.experimentCount)}회 계산했습니다. 종목은 나중에 고른 명단의 ${count(db.universe)}개입니다.`;
+  const select = byId("expStrategy");
+  select.innerHTML = db.accounts.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(strategyName(a.name))}</option>`).join("");
+  if (!db.accounts.some((a) => a.id === selectedId)) selectedId = db.accounts[0].id;
+  select.value = selectedId;
+  const groups = buildCandidateGuide(db.accounts, live);
+  renderFacts(groups[0].accounts[0]);
+  renderGate(audit);
+  renderCandidateGuide(groups);
   renderOverview();
+  renderVariants();
+  if (validation) return "";
+  return `실전 기록을 불러오지 못했습니다. ${live.size ? "앞서 받은 기록을" : "과거 계산만"} 보여 주는 중입니다. 위쪽 새로고침을 눌러 주세요.`;
+}
+
+byId("candidateGuide").addEventListener("click", (event) => {
+  const id = event.target.closest("button[data-view-strategy]")?.dataset.viewStrategy;
+  if (!db?.accounts.some((a) => a.id === id)) return;
+  selectedId = id;
+  byId("expStrategy").value = id;
+  renderVariants();
+  byId("expVariantPanel").open = true;
+  byId("expVariantPanel").scrollIntoView({ block: "start" });
+  byId("expStrategy").focus({ preventScroll: true });
 });
-$("expOrder").addEventListener("change",(ev)=>{sortBy=ev.target.value;renderOverview();});
-$("expStrategy").addEventListener("change",(ev)=>{selectedId=ev.target.value;renderDetails();});
-Promise.all([
-  fetch("/strategy-experiments.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("과거 실험 "+r.status);return r.json();}),
-  fetch("/api/strategy-validation?market=ALL",{cache:"no-cache"}).then(r=>r.ok?r.json():null).catch(()=>null),
-  fetch("/strategy-data-quality.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).catch(()=>null)
-]).then(([model,oosData,auditData])=>{
-  db=model;
-  if(db.schema!=="strategy-robustness-browser-v1"||db.accounts?.length!==107)throw Error("107개 실험자료 누락");
-  oosSignalDates=oosData?.meta?.signalDates||[];
-  const quality=evaluateResearchQualityGate(auditData,oosSignalDates);
-  const status=quality.status==="BLOCKED"?"차단":"수동 검토 필요";
-  const reasons=quality.reasons.join(", ")||"기본 실전 승인 불가";
-  $("qualityGateSummary").innerHTML=`<strong>실전 전략 선정 데이터 검사: ${status}</strong>
-    <span>문제 코드: ${escapeHtml(reasons)}. 미기록 거래일 ${quality.missingDates.length}일.
-    <b>아래 전략은 연구용 관찰 대상이며 어느 것도 실전 자동주문 가능 상태가 아닙니다.</b>
-    <a href="/strategy-data-quality.html">감사 결과 자세히 보기</a></span>`;
-  oos=new Map((oosData?.strategies||[]).map(a=>[a.id,{
-    n:a.horizons?.["10"]?.cohorts?.n||0,
-    net:a.horizons?.["10"]?.cohorts?.avgReturnPct??null,
-    excess:a.horizons?.["10"]?.cohorts?.avgExcessReturnPct??null
-  }]));
-  render();
-}).catch((err)=>{
-  $("expStatus").textContent=`조회 실패: ${err.message}`;
-  $("expRows").innerHTML='<tr><td colspan="9">데이터를 확인해주세요.</td></tr>';
+wirePicker("expFilter", (data) => { filterMode = data.mode; renderOverview(); });
+byId("expOrder").addEventListener("change", (event) => { sortBy = event.target.value; renderOverview(); });
+byId("expStrategy").addEventListener("change", (event) => { selectedId = event.target.value; renderVariants(); });
+
+const optionalJson = (url) => fetchJson(url, { cache: "no-cache" }).catch(() => null);
+
+runPage({
+  what: "실험 결과를",
+  async load() {
+    const [model, validation, audit] = await Promise.all([
+      fetchJson("/strategy-experiments.json", { cache: "no-cache" }),
+      optionalJson("/api/strategy-validation?market=ALL"),
+      optionalJson("/strategy-data-quality.json")
+    ]);
+    if (model.schema !== "strategy-robustness-browser-v1" || model.accounts?.length !== 107) {
+      throw new Error("incomplete experiment file");
+    }
+    return { model, validation, audit };
+  },
+  render
 });

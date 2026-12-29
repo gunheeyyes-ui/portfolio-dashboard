@@ -1,0 +1,79 @@
+/* ranking-validation.html only. Shared parts are in /ui.css. */
+
+.verdict .panel-body { padding-top: var(--s-5); padding-bottom: var(--s-4); }
+.verdict[aria-busy] .panel-body { min-height: 127px; }
+.verdict h2 { text-wrap: pretty; }
+.verdict ul { margin-top: var(--s-2); color: var(--ink-2); }
+.verdict ul:empty { display: none; }
+.verdict li + li { margin-top: var(--s-1); }
+.verdict .panel-tools { padding-bottom: var(--s-4); }
+.date-pick { display: inline-flex; align-items: center; gap: var(--s-2); color: var(--ink-2); }
+.date-pick .field { color: var(--ink); }
+
+/* Old figures while the next ones are on their way */
+.shell[aria-busy] .figures, .shell[aria-busy] .verdict .panel-body { opacity: 0.5; transition: opacity 0s 0.2s; }
+
+.table-wait { height: 397px; margin: 0 var(--s-5) 40px; }
+.panel > .panel-body > .help { margin-top: var(--s-3); }
+
+/* Sections that open and close under their own heading */
+.fold-grid { align-items: start; }
+.fold > summary h2, .fold > summary h3 { font-size: var(--t-lg); }
+.fold > summary p { color: var(--ink-2); font-size: var(--t-sm); }
+.fold .pairs { padding: 0 var(--s-5) var(--s-5); max-width: 420px; }
+
+.metric-tbl tbody th { font-weight: 600; font-size: var(--t-md); }
+.metric-tbl tbody th .sub { font-weight: 400; white-space: nowrap; }
+.metric-tbl .average b { font-size: var(--t-md); }
+.metric-tbl .range span { display: block; line-height: 1.45; }
+.average-cell { display: flex; align-items: center; justify-content: flex-end; gap: var(--s-3); }
+.average-cell b { min-width: 68px; }
+
+.bar-line { position: relative; flex: 0 1 120px; height: 10px; }
+.bar-line::before { content: ""; position: absolute; inset: -5px auto -5px var(--zero); width: 1px; background: var(--line-strong); }
+.bar-line i { position: absolute; inset: 0 auto 0 var(--left); width: var(--width); min-width: 2px; background: currentcolor; }
+
+#rankBucketTable .average { width: 44%; }
+#rankBucketTable .bar-line { flex-basis: 420px; height: 14px; }
+
+.recent > * + * { margin-top: var(--s-3); }
+.recent-head p { color: var(--ink-2); }
+.recent-tbl th, .recent-tbl td { padding-inline: 6px; }
+.recent-tbl .stock { display: flex; align-items: baseline; gap: var(--s-3); }
+.recent-tbl .rank { flex: none; min-width: 1.4em; color: var(--ink-2); font-size: var(--t-md); text-align: right; }
+.recent-tbl .name { text-decoration: none; }
+.recent-tbl .name:hover { text-decoration: underline; }
+
+/* Six to nine columns need the full width here */
+@media (max-width: 1180px) { .fold-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* On a card the outcome comes right after the name */
+@media (max-width: 1080px) {
+  .recent-tbl .rank { min-width: 0; }
+  .recent-tbl td:first-child { order: -2; }
+  .recent-tbl .result { order: -1; }
+}
+
+@media (max-width: 760px) {
+  .verdict .panel-body { padding-top: var(--s-4); }
+  .verdict[aria-busy] .panel-body { min-height: 188px; }
+  .date-pick span { position: absolute; clip-path: inset(50%); }
+  .table-wait { margin-inline: var(--gutter); }
+  .fold .pairs { padding: 0 var(--gutter) var(--s-4); max-width: none; }
+  .recent-head { padding: var(--s-3) var(--gutter) 0; }
+
+  /* Six figures side by side so the groups can be compared without scrolling */
+  .metric-tbl th, .metric-tbl td { padding-inline: 4px; }
+  .metric-tbl thead th { font-size: var(--t-xs); vertical-align: bottom; }
+  .metric-tbl tbody th { font-size: var(--t-sm); overflow-wrap: normal; }
+  .metric-tbl .average b { min-width: 0; font-size: var(--t-sm); }
+  .average-cell { flex-direction: column; align-items: flex-end; gap: 6px; }
+  .average-cell .bar-line, #rankBucketTable .bar-line { flex: none; width: 52px; height: 6px; }
+  .average-cell .bar-line::before { inset-block: -2px; }
+  #rankBucketTable .average { width: auto; }
+}
+
+@media (max-width: 380px) {
+  .metric-tbl th, .metric-tbl td { padding-inline: 3px; }
+  .metric-tbl td, .metric-tbl .average b { font-size: var(--t-xs); }
+}

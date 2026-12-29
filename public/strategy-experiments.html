@@ -2,87 +2,140 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>107개 전략 × 13,482회 매매 실험 · 주식 레이더</title>
-  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/mobile-top-nav.css"><link rel="stylesheet" href="/strategy-candidates.css">
+  <title>다중 실험 | 주식 레이더</title>
+    <script>try{const t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch{}</script>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="preload" href="/fonts/radar-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/ui.css">
+    <link rel="stylesheet" href="/css/research.css">
 </head>
 <body>
-  <main class="shell validation-shell">
-    <header class="topbar">
-      <div><p class="eyebrow">Historical Strategy Research / NO REAL ORDER</p><h1>107개 전략 × 13,482회 매매 실험</h1></div>
-      <nav class="top-actions" aria-label="대시보드 메뉴">
-        <a class="ghost-btn nav-btn" href="/">종합순위</a>
-        <a class="ghost-btn nav-btn" href="/strategy-validation.html">미래 OOS</a>
-        <a class="ghost-btn nav-btn" href="/strategy-paper-lab.html">미래 가상계좌</a>
-        <a class="ghost-btn nav-btn" href="/historical-backtest-107.html">과거 428조합</a>
-        <a class="ghost-btn nav-btn active-nav" href="/strategy-experiments.html#candidateGuidePanel">유망 전략 · 다중 실험</a>
-        <a class="ghost-btn nav-btn" href="/strategy-data-quality.html">데이터 감사</a>
+    <header class="bar">
+      <a class="brand" href="/">주식 레이더</a>
+      <nav class="tabs" aria-label="메뉴">
+        <a href="/"><svg aria-hidden="true"><use href="/icons.svg#picks"/></svg>후보</a>
+        <a href="/leader.html"><svg aria-hidden="true"><use href="/icons.svg#leader"/></svg>주도주</a>
+        <a href="/scout.html"><svg aria-hidden="true"><use href="/icons.svg#rebound"/></svg>반등</a>
+        <a href="/strategies.html"><svg aria-hidden="true"><use href="/icons.svg#strategy"/></svg>전략</a>
+        <a href="/simulator.html"><svg aria-hidden="true"><use href="/icons.svg#paper"/></svg>모의투자</a>
+        <a href="/ranking-validation.html" aria-current="true"><svg aria-hidden="true"><use href="/icons.svg#check"/></svg>검증</a>
       </nav>
+      <div class="bar-tools">
+        <button id="refreshBtn" class="icon-btn" type="button" title="새로고침" aria-label="새로고침"><svg aria-hidden="true"><use href="/icons.svg#refresh"/></svg></button>
+        <button id="themeBtn" class="icon-btn" type="button" title="밝은 화면과 어두운 화면 바꾸기" aria-label="밝은 화면과 어두운 화면 바꾸기"><svg aria-hidden="true"><use href="/icons.svg#theme"/></svg></button>
+      </div>
     </header>
-    <section class="notice">
-      <strong>과거 후행 재구성 — 실전 성과·진정한 미래 OOS 아님</strong>
-      <span>2024.09~2026.07 과거 데이터의 고정 200종목에 2026년 후반에 설계한 전략들을 적용했습니다. 종목 생존자 편향과 다중 최적화 위험이 매우 큽니다. <b>표시된 +수익률은 실전 매매 가능 수익이나 자동주문 승인 근거가 아닙니다.</b> 전략별 청산·매수수량·우선순위를 학습/검증 구간에서 고른 뒤 후반 기간을 확인했으며, 후반 결과로 규칙을 다시 고르지 않았습니다.</span>
-    </section>
-    <section class="score-guide">
-      <strong>실험 설계</strong>
-      <span><b>7개 청산</b> 3/5/10/20일 고정, 손절 -5%·익절 +8%(최대 5/10일), 손절 -8%·익절 +15%(최대 20일)</span>
-      <span><b>매수 후보</b> 하루 상위 3/5/10종목, 원래 전략 우선순위 또는 종합타이밍 우선순위</span>
-      <span><b>계좌 모델</b> 원금 1억원 · 종목당 1천만원 · 최대 10종목 · 다음 거래일 시가 · 0.23% 거래비용 + 유동성별 슬리피지</span>
-      <span><b>비교 기간</b> TRAIN 신호 2024.09~2025.07 / VALIDATION 2025.08~2025.12 / HOLDOUT 2026.01~2026.07 (검증구간 이전 21거래일 격리)</span>
-      <small>임시 선별 기준: TRAIN 거래 25건 이상, VALIDATION 거래 20건 이상, 각 기간 수익 양수, 검증구간 MDD -20% 이내, PF≥1.1, 상위 5건 이익 제외 후 검증 수익 양수, 이상거래 0건. 조건을 만족하는 조합만 VALIDATION 수익·MDD로 1개 선택. 이후 HOLDOUT을 별도로 확인하며 자동매매로 승격시키지 않습니다.</small>
-    </section>
-    <section class="metrics" id="expMetrics"></section>
-    <section class="notice" id="qualityGateSummary">
-      <strong>데이터 검증 상태 확인 중 — 실전 자동주문 비활성</strong>
-      <span>과거 종목 편향·이상 가격·기록 누락·미래정보 검사를 완료하기 전에는 어떠한 연구용 전략도 실전 자동매매로 승격할 수 없습니다. <a href="/strategy-data-quality.html">감사 상세 보기</a></span>
-    </section>
-    <section class="validation-panel" id="candidateGuidePanel">
-      <div class="section-title">
-        <div>
-          <p class="eyebrow">ONE PAGE DECISION VIEW</p>
-          <h2>유망 전략 한눈에 보기</h2>
-          <p>과거 백테스트 수익 순위가 아니라 최근 OOS · 과거 계좌손익 · 최대낙폭을 함께 보고 나눈 <b>전진 모의매매 연구 우선순위</b>입니다. <b>데이터 감사 미통과 시 모든 후보는 실전 승격 차단</b>입니다.</p>
+    <main class="shell">
+      <nav class="subtabs" aria-label="하위 메뉴">
+        <a href="/ranking-validation.html">순위</a>
+        <a href="/strategy-validation.html">전략</a>
+        <a href="/historical-backtest-107.html">과거</a>
+        <a href="/strategy-experiments.html" aria-current="page">실험</a>
+        <a href="/strategy-data-quality.html">자료</a>
+      </nav>
+      <header class="page-head"><div>
+        <h1>여러 조건으로 다시 실험한 전략</h1>
+        <p class="lead">107개 전략을 매도 방식과 매수 방식을 바꿔 가며 과거 자료로 시험했습니다.</p>
+      </div></header>
+      <section class="panel verdict">
+        <h2 id="expVerdict" style="--lines-phone:3" data-none>실험 결과를 불러오는 중입니다.</h2>
+        <p class="failure" id="loadFailure" role="alert" hidden></p>
+        <dl class="facts" id="expMetrics">
+          <div class="wide"><dt>가장 먼저 지켜볼 전략</dt><dd>-</dd></div>
+          <div><dt>10일 평균 수익</dt><dd>-</dd></div>
+          <div><dt>시장 대비</dt><dd>-</dd></div>
+          <div><dt>과거 2026.1~7 수익</dt><dd>-</dd></div>
+          <div><dt>과거 최대 하락폭</dt><dd>-</dd></div>
+        </dl>
+      </section>
+      <section class="panel" id="candidateGuidePanel">
+        <div class="panel-head">
+          <div><h2>모의 계좌로 지켜볼 순서</h2><p>과거 수익 순위가 아닙니다. 최근 실전 기록, 과거 계좌 손익, 최대 하락폭을 함께 보고 나눴습니다. <span id="candidateGuideStatus" role="status" data-none="실전 기록을 확인하지 못했습니다.">실전 기록의 마지막 신호일을 확인하는 중입니다.</span></p></div>
+          <a class="btn" href="/strategy-paper-lab.html">모의 계좌 428개 보기</a>
         </div>
-        <a class="ghost-btn nav-btn" href="/strategy-paper-lab.html">428개 미래 계좌 비교</a>
-      </div>
-      <div class="candidate-guide-grid" id="candidateGuide" aria-live="polite">
-        <p>최신 OOS와 과거 결과를 합쳐 우선순위를 계산하는 중…</p>
-      </div>
-      <p class="candidate-guide-disclaimer" id="candidateGuideStatus">
-        유망은 실제 주문 승인이 아니라 모의매매 검증 우선순위입니다. 최근 OOS가 짧고, 과거 백테스트에는 고정 200종목 생존자 편향이 있습니다.
-      </p>
-    </section>
-    <section class="validation-panel">
-      <div class="section-title"><div><h2>전략별 사전 선별안 및 후반 평가</h2><p id="expStatus">실험 데이터를 불러오는 중…</p></div></div>
-      <div class="validation-toolbar">
-        <div class="tabs" id="expFilter">
-          <button type="button" class="active" data-mode="qual">사전 선별된 전략</button>
-          <button type="button" data-mode="validated">후반 기준도 통과</button>
-          <button type="button" data-mode="all">107개 전체</button>
+        <div class="tbl-wrap core-rows" style="--rows-h:751px;--rows-h-mid:1944px;--rows-h-phone:2410px">
+          <table class="tbl stack halves">
+            <thead><tr><th class="l">전략</th><th>10일 평균 수익</th><th>시장 대비</th><th>과거 2026.1~7 수익</th><th>과거 최대 하락폭</th><th class="l">과거에 고른 조건</th><th><span class="sr-only">조건 비교</span></th></tr></thead>
+            <tbody id="candidateGuide"><tr><td class="empty" colspan="7">불러오는 중입니다.</td></tr></tbody>
+          </table>
         </div>
-        <label for="expOrder">정렬 <select id="expOrder">
-          <option value="validation">검증구간 성과 순</option>
-          <option value="holdout">후반 평가 수익 순 (진단용)</option>
-          <option value="name">이름순</option>
-        </select></label>
-      </div>
-      <div class="table-wrap"><table class="sim-table">
-        <thead><tr><th>전략</th><th>선별 규칙</th><th>훈련</th><th>검증</th><th>후반 평가</th><th>후반 MDD</th><th>후반 완료</th><th>무작위 대조</th><th>실제 OOS 10D</th></tr></thead>
-        <tbody id="expRows"><tr><td colspan="9" class="loading">조회 중…</td></tr></tbody>
-      </table></div>
-    </section>
-    <section class="validation-panel">
-      <div class="section-title"><div><h2>개별 전략의 모든 42개 매매 조합</h2><p>같은 전략에서 매수 개수·순위·청산 정책을 바꿨을 때 성과가 달라지는지 확인합니다. 후반 평가로 조합을 사후 선정하지 않습니다.</p></div></div>
-      <label for="expStrategy">전략 선택 <select id="expStrategy"></select></label>
-      <div class="table-wrap"><table class="sim-table">
-        <thead><tr><th>청산 방식</th><th>하루 매수후보</th><th>우선순위</th><th>훈련</th><th>검증</th><th>후반 평가</th><th>후반 MDD</th><th>완료 거래</th></tr></thead>
-        <tbody id="expVariants"></tbody>
-      </table></div>
-    </section>
-    <section class="notice">
-      <strong>고위험 의사결정 제한</strong>
-      <span>지난 18개 신호일의 실제 OOS는 이 과거 재구성보다 신뢰 우선순위가 높지만, 이상가격과 거래일 기록 누락 문제를 포함합니다. 특히 과거 Leader 계열의 높은 가상수익과 실제 OOS 손실이 충돌하므로, <b>현재 이 페이지의 어느 전략도 실전 자동매매를 승인하지 않습니다.</b> 추가 체결비용 0.5%/1.0%, KOSPI·KOSDAQ 분리 결과는 실험 요약에 포함됩니다. 개별 전략의 실제 증권사 체결가능성과 규칙 정의 일치까지 별도 검증해야 합니다.</span>
-    </section>
-  </main>
-  <script type="module" src="/strategy-experiments.js"></script>
-</body>
+      </section>
+      <details class="panel fold">
+        <summary><div><h2>전략별 결과 모두 보기</h2><p id="expStatus" data-none>불러오는 중입니다.</p></div></summary>
+        <div class="panel-tools">
+          <div class="seg" id="expFilter" role="group" aria-label="표시할 전략">
+            <button type="button" data-mode="qual" aria-pressed="true">1차 기준 통과</button>
+            <button type="button" data-mode="validated" aria-pressed="false">2026.1~7도 통과</button>
+            <button type="button" data-mode="all" aria-pressed="false">107개 모두</button>
+          </div>
+          <label class="pick" for="expOrder">정렬
+            <select class="field" id="expOrder">
+              <option value="validation">2025.8~12 수익 순</option>
+              <option value="holdout">2026.1~7 수익 순 (참고용)</option>
+              <option value="name">이름순</option>
+            </select>
+          </label>
+        </div>
+        <div class="tbl-wrap">
+          <table class="tbl stack halves">
+            <thead><tr><th class="l">전략</th><th class="l">고른 조건</th><th>2024.9~2025.7</th><th>2025.8~12</th><th>2026.1~7</th><th>2026.1~7<br>최대 하락폭</th><th>2026.1~7<br>거래</th><th>무작위로 골랐다면</th><th>10일 평균 수익</th></tr></thead>
+            <tbody id="expRows"><tr><td class="empty" colspan="9">불러오는 중입니다.</td></tr></tbody>
+          </table>
+        </div>
+      </details>
+      <details class="panel fold" id="expVariantPanel">
+        <summary><div><h2>한 전략의 42가지 조건 비교</h2><p id="expVariantStatus" data-none>불러오는 중입니다.</p></div></summary>
+        <div class="panel-tools">
+          <label class="pick wide" for="expStrategy">전략 <select class="field" id="expStrategy"></select></label>
+        </div>
+        <div class="panel-body chosen" id="expStrategyInfo"></div>
+        <div class="tbl-wrap">
+          <table class="tbl stack halves">
+            <thead><tr><th class="l">매도 방식</th><th class="l">매수 방식</th><th>2024.9~2025.7</th><th>2025.8~12</th><th>2026.1~7</th><th>2026.1~7<br>최대 하락폭</th><th>2026.1~7<br>거래</th></tr></thead>
+            <tbody id="expVariants"><tr><td class="empty" colspan="7">불러오는 중입니다.</td></tr></tbody>
+          </table>
+        </div>
+      </details>
+      <section class="panel method" id="method">
+        <div class="panel-head"><h2>방법과 한계</h2></div>
+        <div class="panel-body">
+          <div class="grid-2">
+            <div><h3>한계</h3><ul class="points">
+            <li><b>자료 점검.</b> <span id="qualityGateSummary" data-none="자료 점검 결과를 불러오지 못했습니다. 실제 자동주문은 꺼져 있습니다.">자료 점검 결과를 확인하는 중입니다. 실제 자동주문은 꺼져 있습니다.</span> <a href="/strategy-data-quality.html">자료 점검 자세히 보기</a></li>
+            <li><b>실제로 벌 수 있던 수익이 아닙니다.</b> 지난 자료로 다시 계산한 값이며 진짜 실전 기록이 아닙니다. 플러스 수익률은 실제 매매나 자동주문을 승인하는 근거가 될 수 없습니다.</li>
+            <li><b>살아남은 종목만 계산했습니다.</b> 2024년 9월~2026년 7월 자료의 고정된 200종목에 2026년 하반기에 만든 전략을 적용했습니다. 이 치우침은 매우 큽니다.</li>
+            <li><b>우연히 좋은 조건이 섞입니다.</b> 13,482번이나 시험했기 때문에 과거에만 잘 맞는 조건을 골랐을 위험이 매우 큽니다. 겹치는 종목이 많아 107개가 서로 독립된 전략도 아닙니다.</li>
+            <li><b>지켜볼 순서는 승인이 아닙니다.</b> 모의 계좌로 무엇을 먼저 검증할지 정한 연구용 임시 분류입니다. 실제 매매에 맞는지 따지는 기준이 아니며 어떤 주문도 승인하지 않습니다.</li>
+            <li><b>실전 기록이 먼저지만 그것도 완전하지 않습니다.</b> 실전 기록을 이 과거 계산보다 먼저 믿되, 기록이 짧고 이상 가격과 빠진 거래일이 있습니다. 과거 계산은 크게 이겼는데 실전 기록은 손실인 전략도 있습니다.</li>
+            <li><b>지금 이 화면의 어느 전략도 실제 자동매매를 승인하지 않습니다.</b> 증권사에서 실제로 체결될 수 있는지, 전략 규칙이 정한 대로 계산됐는지도 따로 검증해야 합니다.</li>
+            <li><b>더 나쁜 조건도 계산했습니다.</b> 비용을 0.5%나 1.0% 더한 경우와 코스피와 코스닥을 나눈 결과는 실험 자료 파일에 들어 있습니다.</li>
+            </ul></div>
+            <div><h3>방법</h3><ul class="points">
+            <li><b>기간.</b> 신호일 기준으로 2024년 9월~2025년 7월과 2025년 8월~12월은 조건을 고르는 데 쓰고, 2026년 1월~7월은 고른 조건을 확인하는 데만 썼습니다. 다음 기간에 결과가 섞이지 않게 앞 기간의 마지막 21거래일은 비웠습니다.</li>
+            <li><b>계산 규모.</b> <span id="expScale" data-none>불러오는 중입니다.</span></li>
+            <li><b>매도 방식 7가지.</b> 3, 5, 10, 20일 보유, -5% 손절과 +8% 익절(최대 5일 또는 10일), -8% 손절과 +15% 익절(최대 20일)입니다.</li>
+            <li><b>매수 방식 6가지.</b> 하루에 상위 3, 5, 10종목을, 원래 전략 순서나 진입 타이밍 순서로 삽니다.</li>
+            <li><b>계좌.</b> 1억원으로 종목당 1천만원, 최대 10종목을 다음 거래일 시가에 삽니다. 비용 0.23%에 거래가 적은 종목일수록 큰 체결 차이를 더합니다.</li>
+            <li><b>1차 기준.</b> 거래가 2025년 7월까지 25건, 2025년 8월~12월에 20건 이상이고 두 기간 모두 이익이어야 합니다. 2025년 8월~12월의 최대 하락폭은 -20% 이내, 손익비는 1.1 이상이고, 가장 크게 번 5건을 빼도 이익이며 이상 거래가 없어야 합니다.</li>
+            <li><b>조건 고르기.</b> 1차 기준을 통과한 조합 중 2025년 8월~12월의 수익과 최대 하락폭으로 하나만 골랐습니다. 2026년 1월~7월은 그 뒤에 따로 확인했고, 그 결과로 조건을 다시 고르지 않았습니다.</li>
+            <li><b>지켜볼 순서.</b> 첫 묶음은 실전 기록이 20건 이상이고 평균과 시장 대비 수익이 모두 플러스이며, 2026년 1월~7월 수익 -15% 이상, 최대 하락폭 -40% 이상인 전략입니다. 나머지 두 묶음은 비교하려고 사람이 골랐습니다.</li>
+            </ul></div>
+          </div>
+          <details class="help"><summary>용어 풀이</summary><dl>
+            <dt>실전 기록</dt><dd>신호가 나온 그날 장 마감 뒤에 남긴 기록입니다. 지난 자료로 다시 계산한 값과 달리 결과를 모르는 상태에서 적었습니다.</dd>
+            <dt>건수</dt><dd>시장별로 날짜 하나를 한 건으로 셉니다. 코스피와 코스닥을 따로 세므로 거래일 수와 다릅니다.</dd>
+            <dt>10일 평균 수익</dt><dd>실전 기록에서 신호 다음 거래일 시가에 사서 10거래일 뒤에 팔았을 때의 평균입니다. 비용을 뺀 값입니다.</dd>
+            <dt>시장 대비</dt><dd>같은 기간 시장 평균보다 얼마나 더 벌거나 잃었는지입니다. 두 수익률의 차이라 %p로 적습니다.</dd>
+            <dt>최대 하락폭</dt><dd>계좌가 가장 많았던 때에서 가장 크게 줄어든 비율입니다.</dd>
+            <dt>손익비</dt><dd>번 돈의 합을 잃은 돈의 합으로 나눈 값입니다. 1보다 크면 번 돈이 더 많습니다.</dd>
+            <dt>무작위로 골랐다면</dt><dd>같은 조건으로 종목을 아무렇게나 골랐을 때 나온 수익의 중앙값입니다. 전략이 이보다 나아야 고른 의미가 있습니다.</dd>
+            <dt>체결 차이</dt><dd>사고팔 때 화면의 가격보다 불리하게 체결되는 정도입니다. 거래가 적은 종목일수록 크게 잡았습니다.</dd>
+            <dt>주도력, 상대강도</dt><dd>주도력은 시장을 이끄는 힘을 매긴 점수이고, 상대강도는 최근 20일 수익률이 같은 시장에서 몇 번째인지를 100점으로 바꾼 값입니다.</dd>
+          </dl></details>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/strategy-experiments.js"></script>
+    <script type="module" src="/lib/shell.js"></script>
+  </body>
 </html>

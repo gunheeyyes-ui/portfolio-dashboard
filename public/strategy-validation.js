@@ -1,4 +1,7 @@
-import { escapeHtml } from "./lib/format.js";
+import { dayText, escapeHtml, finite, naverStockUrl, price, toneClass } from "./lib/format.js";
+import { fetchJson } from "./lib/api.js";
+import { ENOUGH_RECORDS, count, fixedPct, fixedPoints, rate, recordUnit, round2, strategyVerdict } from "./lib/validation.js";
+import { GROUP_NAMES, marketName, strategyName, strategyRule } from "./lib/words.js";
 
 const state = {
   data: null,
@@ -7,327 +10,458 @@ const state = {
   level: "cohorts",
   sortKey: "excess10",
   sortDir: "desc",
-  detailId: null
+  search: "",
+  enoughOnly: false,
+  request: 0
 };
+const detail = { id: null, cohorts: [], pushed: false };
 
-const number = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 2 });
+const $ = (selector) => document.querySelector(selector);
 const HORIZONS = ["1", "3", "5", "10", "20"];
-
-function missing(value) {
-  return value === null || value === undefined || value === "" || !Number.isFinite(Number(value));
-}
-
-function pct(value, digits = 2) {
-  if (missing(value)) return "-";
-  const rounded = Number(Number(value).toFixed(digits));
-  return `${rounded > 0 ? "+" : ""}${rounded}%`;
-}
-
-function rate(value, digits = 1) {
-  return missing(value) ? "-" : `${Number(Number(value).toFixed(digits))}%`;
-}
-
-function plain(value, digits = 2) {
-  return missing(value) ? "-" : number.format(Number(Number(value).toFixed(digits)));
-}
-
-function price(value) {
-  return Number.isFinite(Number(value)) ? `${new Intl.NumberFormat("ko-KR").format(Math.round(value))}원` : "-";
-}
-
-function ymd(value) {
-  const text = String(value ?? "");
-  return /^\d{8}$/.test(text) ? `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}` : (text || "-");
-}
+const SCOPE_TITLES = { featured: "대표 전략", all: "전체 전략", ...GROUP_NAMES };
+const GRADE_LABELS = { comparable: "비교 가능", early: "초기 참고", insufficient: "표본 부족" };
 
 function tone(value) {
-  if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "";
-  return Number(value) >= 0 ? "good-score" : "bad-score";
+  return toneClass(round2(value));
+}
+
+function plain(value) {
+  return finite(value) ? Number(value).toFixed(2) : "-";
 }
 
 function block(strategy, horizon) {
   return strategy?.horizons?.[horizon]?.[state.level] ?? null;
 }
 
-function confirmedReturn(strategy, horizon) {
-  return block(strategy, horizon)?.avgReturnPct ?? null;
+function trades(strategy, horizon) {
+  return strategy?.horizons?.[horizon]?.trades ?? null;
 }
 
 function sampleCount(strategy) {
-  const source = strategy?.horizons?.["10"];
-  return state.level === "cohorts" ? source?.cohorts?.n ?? 0 : source?.trades?.n ?? 0;
+  return block(strategy, "10")?.n ?? 0;
 }
 
-function gradeBadge(strategy) {
-  const grade = strategy?.horizons?.["10"]?.sampleGrade;
-  if (!grade) return "";
-  return `<small class="sample-grade sample-${grade.key}">${grade.label}</small>`;
+function hasEnoughRecords(strategy) {
+  return sampleCount(strategy) >= ENOUGH_RECORDS;
 }
 
-const SORTERS = {
-  name: (strategy) => strategy.displayName,
-  n: (strategy) => sampleCount(strategy),
-  running: (strategy) => strategy.pending?.cohorts ?? 0,
-  runningReturn: (strategy) => strategy.pending?.avgReturnPct,
-  r3: (strategy) => confirmedReturn(strategy, "3"),
-  r5: (strategy) => confirmedReturn(strategy, "5"),
-  r10: (strategy) => confirmedReturn(strategy, "10"),
-  r20: (strategy) => confirmedReturn(strategy, "20"),
-  excess10: (strategy) => block(strategy, "10")?.avgExcessReturnPct,
-  median10: (strategy) => block(strategy, "10")?.medianReturnPct,
-  win10: (strategy) => block(strategy, "10")?.winRatePct,
-  pf10: (strategy) => strategy?.horizons?.["10"]?.trades?.profitFactor,
-  mae10: (strategy) => strategy?.horizons?.["10"]?.trades?.avgMaePct,
-  latest: (strategy) => strategy.latest?.count ?? 0
-};
+// The tracker grades the number of daily baskets, so that number goes with the grade.
+function gradeNote(strategy) {
+  const { sampleGrade, cohorts } = strategy?.horizons?.["10"] ?? {};
+  const key = sampleGrade?.key;
+  if (!GRADE_LABELS[key]) return "";
+  const baskets = state.level === "trades" ? `<span class="sub">하루 묶음 ${count(cohorts?.n)}개</span>` : "";
+  return `${baskets}<span class="sub ${key === "insufficient" ? "warn-text" : ""}">${GRADE_LABELS[key]}</span>`;
+}
+
+const returnColumn = (horizon) => ({ value: (strategy) => block(strategy, horizon)?.avgReturnPct, percent: true });
+
+// `core` columns are always on the phone card; the others join it while they are the sort key.
+const COLUMNS = [
+  { key: "name", label: "전략", value: strategyName },
+  { key: "n", label: "기록", core: true, value: sampleCount, cell: (strategy) => `${count(sampleCount(strategy))}${recordUnit(state.level)}${gradeNote(strategy)}` },
+  { key: "r3", label: "3일 평균 수익", ...returnColumn("3") },
+  { key: "r5", label: "5일 평균 수익", core: true, ...returnColumn("5") },
+  { key: "r10", label: "10일 평균 수익", core: true, ...returnColumn("10") },
+  { key: "r20", label: "20일 평균 수익", ...returnColumn("20") },
+  { key: "excess10", label: "10일 시장 대비", core: true, percent: true, value: (strategy) => block(strategy, "10")?.avgExcessReturnPct, cell: (strategy) => fixedPoints(block(strategy, "10")?.avgExcessReturnPct) },
+  { key: "median10", label: "10일 중앙값", core: true, percent: true, value: (strategy) => block(strategy, "10")?.medianReturnPct },
+  { key: "win10", label: "10일 승률", core: true, value: (strategy) => block(strategy, "10")?.winRatePct, cell: (strategy) => rate(block(strategy, "10")?.winRatePct) },
+  { key: "pf10", label: "손익비", value: (strategy) => trades(strategy, "10")?.profitFactor, cell: (strategy) => plain(trades(strategy, "10")?.profitFactor) },
+  { key: "mae10", label: "도중 최저", percent: true, value: (strategy) => trades(strategy, "10")?.avgMaePct },
+  { key: "running", label: "진행 중", value: (strategy) => strategy.pending?.cohorts ?? 0, cell: (strategy) => `${count(strategy.pending?.cohorts)}묶음` },
+  { key: "runningReturn", label: "진행 중 수익", percent: true, value: (strategy) => strategy.pending?.avgReturnPct },
+  {
+    key: "latest",
+    label: "최근 선정",
+    value: (strategy) => strategy.latest?.count ?? 0,
+    cell: (strategy) => strategy.latest ? `${count(strategy.latest.count)}종목<span class="sub">${dayText(strategy.latest.signalDate)}</span>` : "-"
+  }
+];
 
 function sortStrategies(rows) {
-  const sorter = SORTERS[state.sortKey] ?? SORTERS.excess10;
+  const { value } = COLUMNS.find((column) => column.key === state.sortKey);
   const direction = state.sortDir === "asc" ? 1 : -1;
+  const byName = (a, b) => strategyName(a).localeCompare(strategyName(b), "ko", { numeric: true });
   return [...rows].sort((a, b) => {
-    const left = sorter(a);
-    const right = sorter(b);
-    if (typeof left === "string" || typeof right === "string") return String(left).localeCompare(String(right)) * direction;
-    const leftValue = Number.isFinite(Number(left)) ? Number(left) : null;
-    const rightValue = Number.isFinite(Number(right)) ? Number(right) : null;
-    if (leftValue === null && rightValue === null) return a.displayName.localeCompare(b.displayName);
-    if (leftValue === null) return 1;
-    if (rightValue === null) return -1;
-    return (leftValue - rightValue) * direction || a.displayName.localeCompare(b.displayName);
+    if (state.sortKey === "name") return byName(a, b) * direction;
+    const left = finite(value(a)) ? Number(value(a)) : null;
+    const right = finite(value(b)) ? Number(value(b)) : null;
+    if (left === null && right === null) return byName(a, b);
+    if (left === null) return 1;
+    if (right === null) return -1;
+    return (left - right) * direction || byName(a, b);
   });
 }
 
-const COLUMNS = [
-  { key: "name", label: "전략", align: "left", core: true },
-  { key: "n", label: "N", core: true },
-  { key: "running", label: "진행중", extra: true },
-  { key: "runningReturn", label: "진행중 순", extra: true },
-  { key: "r3", label: "3D 순", extra: true },
-  { key: "r5", label: "5D 순", core: true },
-  { key: "r10", label: "10D 순", core: true },
-  { key: "r20", label: "20D 순", extra: true },
-  { key: "excess10", label: "10D 초과(순)", core: true },
-  { key: "win10", label: "승률", extra: true },
-  { key: "median10", label: "10D 중앙(순)", extra: true },
-  { key: "pf10", label: "PF", extra: true },
-  { key: "mae10", label: "MAE", extra: true },
-  { key: "latest", label: "최근 선정", extra: true }
-];
+function scopedStrategies() {
+  const strategies = state.data?.strategies ?? [];
+  if (state.scope === "all") return strategies;
+  if (state.scope === "featured") {
+    const featured = new Set(state.data?.featured ?? []);
+    return strategies.filter((row) => featured.has(row.id));
+  }
+  return strategies.filter((row) => row.group === state.scope);
+}
 
-function headerCells() {
-  return COLUMNS.map((column) => {
-    const active = state.sortKey === column.key ? ` aria-sort="${state.sortDir === "asc" ? "ascending" : "descending"}"` : "";
-    const arrow = state.sortKey === column.key ? (state.sortDir === "asc" ? " ▲" : " ▼") : "";
-    return `<th class="${column.extra ? "col-extra" : ""}"${active}><button class="th-sort" type="button" data-sort="${column.key}">${column.label}${arrow}</button></th>`;
-  }).join("");
+function matchesSearch(strategy) {
+  const words = state.search.toLowerCase().split(/\s+/).filter(Boolean);
+  const text = `${strategyName(strategy)} ${strategyRule(strategy)} ${strategy.displayName} ${strategy.id}`.toLowerCase();
+  return words.every((word) => text.includes(word));
+}
+
+function headerCell(column) {
+  const sorted = state.sortKey === column.key ? ` aria-sort="${state.sortDir === "asc" ? "ascending" : "descending"}"` : "";
+  return `<th class="${column.key === "name" ? "l" : ""}"${sorted}><button class="sort" type="button" data-sort="${column.key}">${column.label}</button></th>`;
+}
+
+function strategyCell(column, strategy) {
+  const value = column.value(strategy);
+  const classes = [column.core || column.key === state.sortKey ? "" : "wide-only", column.percent ? tone(value) : ""].filter(Boolean).join(" ");
+  return `<td data-label="${column.label}" class="${classes}">${column.cell ? column.cell(strategy) : fixedPct(value)}</td>`;
 }
 
 function strategyRow(strategy) {
-  const pending = strategy.pending ?? {};
-  const cells = [
-    `<td class="strategy-name"><button class="link-btn" type="button" data-detail="${strategy.id}">${escapeHtml(strategy.displayName)}</button><small>${escapeHtml(strategy.description ?? "")}</small></td>`,
-    `<td>${sampleCount(strategy)}${gradeBadge(strategy)}</td>`,
-    `<td class="col-extra running-cell">${pending.cohorts ?? 0}</td>`,
-    `<td class="col-extra running-cell ${tone(pending.avgReturnPct)}">${pct(pending.avgReturnPct)}</td>`,
-    `<td class="col-extra ${tone(confirmedReturn(strategy, "3"))}">${pct(confirmedReturn(strategy, "3"))}</td>`,
-    `<td class="${tone(confirmedReturn(strategy, "5"))}">${pct(confirmedReturn(strategy, "5"))}</td>`,
-    `<td class="${tone(confirmedReturn(strategy, "10"))}">${pct(confirmedReturn(strategy, "10"))}</td>`,
-    `<td class="col-extra ${tone(confirmedReturn(strategy, "20"))}">${pct(confirmedReturn(strategy, "20"))}</td>`,
-    `<td class="${tone(block(strategy, "10")?.avgExcessReturnPct)}">${pct(block(strategy, "10")?.avgExcessReturnPct)}</td>`,
-    `<td class="col-extra">${rate(block(strategy, "10")?.winRatePct)}</td>`,
-    `<td class="col-extra ${tone(block(strategy, "10")?.medianReturnPct)}">${pct(block(strategy, "10")?.medianReturnPct)}</td>`,
-    `<td class="col-extra">${plain(strategy?.horizons?.["10"]?.trades?.profitFactor)}</td>`,
-    `<td class="col-extra ${tone(strategy?.horizons?.["10"]?.trades?.avgMaePct)}">${pct(strategy?.horizons?.["10"]?.trades?.avgMaePct)}</td>`,
-    `<td class="col-extra">${strategy.latest ? `${strategy.latest.count}종목<small>${strategy.latest.signalDate}</small>` : "-"}</td>`
-  ];
-  return `<tr>${cells.join("")}</tr>`;
+  const [, ...columns] = COLUMNS;
+  const rule = strategyRule(strategy);
+  return `<tr>
+    <td class="l"><button class="open-detail name" type="button" data-detail="${escapeHtml(strategy.id)}">${escapeHtml(strategyName(strategy))}</button>${rule ? `<span class="sub">${escapeHtml(rule)}</span>` : ""}</td>
+    ${columns.map((column) => strategyCell(column, strategy)).join("")}
+  </tr>`;
 }
 
-function strategyTable(rows) {
-  const body = rows.length
-    ? sortStrategies(rows).map(strategyRow).join("")
-    : `<tr><td colspan="${COLUMNS.length}" class="loading">아직 기록이 없습니다. 다음 거래일 장마감 이후 자동으로 쌓입니다.</td></tr>`;
-  return `<div class="validation-table-wrap"><table class="validation-table strategy-table"><thead><tr>${headerCells()}</tr></thead><tbody>${body}</tbody></table></div>`;
+function emptyText() {
+  return state.data?.strategies?.length
+    ? "조건에 맞는 전략이 없습니다. 찾는 말을 지우거나 다른 묶음을 골라 보세요."
+    : "아직 기록이 없습니다. 다음 거래일 장 마감 뒤부터 자동으로 쌓입니다.";
 }
 
 function renderMetrics() {
-  const data = state.data ?? {};
-  const meta = data.meta ?? {};
-  const strategies = data.strategies ?? [];
+  const { meta = {}, strategies = [] } = state.data;
   const consensusCount = strategies.filter((row) => row.group === "consensus").length;
   const baseCount = Math.max(0, Number(meta.strategyCount ?? 0) - consensusCount);
   const runningCohorts = strategies.reduce((sum, row) => sum + (row.pending?.cohorts ?? 0), 0);
-  const lastEvaluated = strategies.map((row) => row.pending?.lastEvaluatedDate).filter(Boolean).sort().at(-1) ?? "-";
-  document.querySelector("#strategyMetrics").innerHTML = [
-    ["기록 시작일", meta.firstDate ?? "아직 없음", `${(meta.signalDates ?? []).length} 거래일 기록`],
-    ["추적 전략", `${meta.strategyCount ?? 0}개`, `기본 ${baseCount} · 합의 ${consensusCount}`],
-    ["20D까지 확정", `${meta.completedRecordCount ?? 0}건`, `진행중 ${meta.pendingRecordCount ?? 0}건`],
-    ["진행중 cohort", `${runningCohorts}개`, `오늘 기준 ${ymd(lastEvaluated)}`]
-  ].map(([label, value, sub]) => `<article class="metric"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub}</div></article>`).join("");
+  const lastEvaluated = strategies.map((row) => row.pending?.lastEvaluatedDate).filter(Boolean).sort().at(-1);
+  $("#strategyMetrics").innerHTML = [
+    ["기록 시작일", dayText(meta.firstDate) || "아직 없음", `${count((meta.signalDates ?? []).length)}거래일 기록`],
+    ["추적 전략", `${count(meta.strategyCount)}개`, `기본 ${baseCount}개, 전략과 계열 수 ${consensusCount}개`],
+    ["20일 결과까지 확정", `${count(meta.completedRecordCount)}건`, `진행 중 ${count(meta.pendingRecordCount)}건`],
+    ["진행 중인 묶음", `${count(runningCohorts)}개`, lastEvaluated ? `${dayText(lastEvaluated)} 종가 기준` : ""]
+  ].map(([label, value, sub]) => `<div><dt>${label}</dt><dd>${escapeHtml(value)}<small>${escapeHtml(sub)}</small></dd></div>`).join("");
+  $("#gapDays").textContent = count(meta.missingSnapshotDates?.length);
+  $("#costPct").textContent = finite(state.data.costPct) ? Number(state.data.costPct) : 0.23;
 }
 
-function renderTables() {
-  const data = state.data ?? {};
-  const strategies = data.strategies ?? [];
-  const target = document.querySelector("#strategyTables");
-  const title = state.scope === "featured" ? "대표 전략 비교" : state.scope === "consensus" ? "전략·계열 합의 검증" : "전체 전략 비교";
-  document.querySelector("#strategyTableTitle").textContent = title;
+function renderVerdict(rows) {
+  $(".verdict").removeAttribute("aria-busy");
+  const { headline, notes } = strategyVerdict(rows, state.level, state.search ? "찾은 전략" : GROUP_NAMES[state.scope] ? `'${GROUP_NAMES[state.scope]}' 전략` : SCOPE_TITLES[state.scope]);
+  $("#verdictHeadline").textContent = headline;
+  $("#verdictNotes").innerHTML = notes.map((note) => `<li>${escapeHtml(note)}</li>`).join("");
+}
 
-  if (state.scope === "featured") {
-    const featured = new Set(data.featured ?? []);
-    target.innerHTML = strategyTable(strategies.filter((row) => featured.has(row.id)));
+function renderSortControls() {
+  const column = COLUMNS.find((item) => item.key === state.sortKey);
+  $("#strategySort").value = state.sortKey;
+  const direction = state.sortKey === "name"
+    ? (state.sortDir === "asc" ? "가나다순" : "가나다 역순")
+    : (state.sortDir === "asc" ? "낮은 순" : "높은 순");
+  $("#strategySortDir").textContent = direction;
+  return `${column.label} ${direction}`;
+}
+
+function render() {
+  const scoped = scopedStrategies();
+  const rows = scoped.filter((row) => matchesSearch(row) && (!state.enoughOnly || hasEnoughRecords(row)));
+  renderVerdict(rows);
+  renderMetrics();
+  const order = renderSortControls();
+  $("#strategyTableTitle").textContent = SCOPE_TITLES[state.scope];
+  $("#strategyStatus").textContent = `${scoped.length}개 중 ${rows.length}개, ${order}`;
+  const body = sortStrategies(rows).map(strategyRow).join("") || `<tr><td colspan="${COLUMNS.length}" class="empty">${emptyText()}</td></tr>`;
+  $("#strategyTables").innerHTML = `<div class="tbl-wrap"><table class="tbl stack strategy-tbl"><thead><tr>${COLUMNS.map(headerCell).join("")}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
+async function loadSummary() {
+  const request = ++state.request;
+  const { market } = state;
+  $("#refreshBtn").setAttribute("aria-busy", "true");
+  if (state.data) $("main").setAttribute("aria-busy", "true");
+  try {
+    const data = await fetchJson(`/api/strategy-validation?market=${market}`, { errorText: "전략 기록을 불러오지 못했습니다." });
+    if (request !== state.request) return;
+    state.data = data;
+    clearFailure();
+    render();
+    syncDetail();
+  } catch (error) {
+    console.warn(error);
+    if (request === state.request) showFailure(market);
+  } finally {
+    if (request === state.request) {
+      $("#refreshBtn").removeAttribute("aria-busy");
+      $("main").removeAttribute("aria-busy");
+    }
+  }
+}
+
+function marketScope(market) {
+  return market === "ALL" ? "전체 시장" : marketName(market);
+}
+
+function pressChoice(selector, key) {
+  document.querySelectorAll(`${selector} button`).forEach((item) => item.setAttribute("aria-pressed", String(item.dataset[key] === state[key])));
+}
+
+// Only a good answer takes the failure note away; drawing again does not.
+function clearFailure() {
+  $("#loadFailure").hidden = true;
+  document.querySelectorAll("[data-recorded]").forEach((item) => { item.hidden = false; });
+}
+
+// The market goes back to the one the figures on screen are about.
+function showFailure(wanted) {
+  const failure = $("#loadFailure");
+  const name = `${marketScope(wanted)} 전략 기록`;
+  failure.hidden = false;
+  if (state.data) {
+    state.market = state.data.market;
+    pressChoice("#strategyMarkets", "market");
+    failure.textContent = `${name}을 불러오지 못했습니다. 지금 숫자는 앞서 받은 ${marketScope(state.market)} 기록입니다. ${wanted === state.market ? "위쪽 새로고침을 눌러 주세요." : "다시 골라 주세요."}`;
     return;
   }
-  if (state.scope === "consensus") {
-    target.innerHTML = strategyTable(strategies.filter((row) => row.group === "consensus"));
-    return;
-  }
-  const groups = data.groups ?? [];
-  target.innerHTML = groups.map((group) => {
-    const rows = strategies.filter((row) => row.group === group.id);
-    if (!rows.length) return "";
-    return `<section class="strategy-group"><h3>${escapeHtml(group.label)}<small>${escapeHtml(group.description)}</small></h3>${strategyTable(rows)}</section>`;
-  }).join("");
+  failure.textContent = `${name}을 불러오지 못했습니다. 위쪽 새로고침을 눌러 주세요.`;
+  $(".verdict").removeAttribute("aria-busy");
+  $("#verdictHeadline").textContent = "기록을 불러오지 못했습니다.";
+  $("#strategyTables").innerHTML = "";
+  $("#strategyStatus").textContent = "";
+  document.querySelectorAll("[data-recorded]").forEach((item) => { item.hidden = true; });
+}
+
+/* ---------- one strategy ---------- */
+
+function horizonTable(strategy) {
+  const rows = [
+    ["기록", (horizon) => count(block(strategy, horizon)?.n)],
+    ["평균 수익", (horizon) => block(strategy, horizon)?.avgReturnPct, true],
+    ["중앙값", (horizon) => block(strategy, horizon)?.medianReturnPct, true],
+    ["시장 대비(%p)", (horizon) => block(strategy, horizon)?.avgExcessReturnPct, true, (value) => fixedPct(value).replace("%", "")],
+    ["승률", (horizon) => rate(block(strategy, horizon)?.winRatePct)],
+    ["손익비", (horizon) => plain(trades(strategy, horizon)?.profitFactor)],
+    ["도중 최고", (horizon) => trades(strategy, horizon)?.avgMfePct, true],
+    ["도중 최저", (horizon) => trades(strategy, horizon)?.avgMaePct, true]
+  ];
+  return `<table class="tbl horizon-tbl"><caption class="sr-only">기간별 성과</caption>
+    <thead><tr><th class="l">${state.level === "cohorts" ? "하루 묶음" : "종목별"}</th>${HORIZONS.map((horizon) => `<th scope="col">${horizon}일 뒤</th>`).join("")}</tr></thead>
+    <tbody>${rows.map(([label, value, percent, format = fixedPct]) => `<tr><th scope="row" class="l">${label}</th>${HORIZONS.map((horizon) => {
+      const shown = value(horizon);
+      return percent ? `<td class="${tone(shown)}">${format(shown)}</td>` : `<td>${shown}</td>`;
+    }).join("")}</tr>`).join("")}</tbody></table>`;
+}
+
+function pendingLine(strategy) {
+  const pending = strategy.pending ?? {};
+  if (!pending.cohorts) return '<p class="muted">진행 중인 기록이 없습니다.</p>';
+  return `<p>진행 중인 ${count(pending.cohorts)}묶음은 ${dayText(pending.lastEvaluatedDate)} 종가로 <span>평균 <b class="${tone(pending.avgReturnPct)}">${fixedPct(pending.avgReturnPct)}</b>입니다.</span></p>`;
 }
 
 function factorSummary(factors) {
   if (!factors) return "-";
   const parts = [
-    factors.leaderGrade ? `Leader ${factors.leaderGrade}${Number.isFinite(factors.leaderScore) ? ` ${factors.leaderScore}` : ""}` : null,
-    Number.isFinite(factors.rs20) ? `RS ${factors.rs20}` : null,
-    Number.isFinite(factors.combinedScore) ? `타이밍 ${factors.combinedScore}` : null,
-    Number.isFinite(factors.rankingV2Tier) ? `T${factors.rankingV2Tier}` : null,
-    Number.isFinite(factors.riskScore) ? `Risk ${factors.riskScore}` : null,
-    Number.isFinite(factors.stabilizeScore) ? `Stab ${factors.stabilizeScore}` : null,
-    Number.isFinite(factors.drawdownPct) ? `DD ${Math.round(factors.drawdownPct)}%` : null,
-    factors.cafe ? "CAFE" : null,
-    factors.mtt ? "MTT" : null,
-    factors.actionable ? "진입후보" : null
+    factors.leaderGrade ? `주도력 ${factors.leaderGrade}${Number.isFinite(factors.leaderScore) ? ` ${factors.leaderScore}` : ""}` : null,
+    Number.isFinite(factors.rs20) ? `상대강도 ${factors.rs20}` : null,
+    Number.isFinite(factors.combinedScore) ? `진입 타이밍 ${factors.combinedScore}` : null,
+    Number.isFinite(factors.rankingV2Tier) ? `반등 우선 ${factors.rankingV2Tier}단계` : null,
+    Number.isFinite(factors.riskScore) ? `위험 ${factors.riskScore}` : null,
+    Number.isFinite(factors.stabilizeScore) ? `하락 멈춤 ${factors.stabilizeScore}` : null,
+    Number.isFinite(factors.drawdownPct) ? `2년 고점 대비 ${Math.round(factors.drawdownPct)}%` : null,
+    factors.cafe ? "눌림목(CAFE)" : null,
+    factors.mtt ? "장기추세(MTT)" : null,
+    factors.actionable ? "진입판정" : null
   ].filter(Boolean);
-  return escapeHtml(parts.join(" · "));
+  return escapeHtml(parts.join(", "));
 }
 
-function returnBreakdown(outcome) {
-  if (!outcome) return '<span class="pending-chip">진행중</span>';
-  const gross = missing(outcome.grossReturnPct) ? "" : `<br><small>총 ${pct(outcome.grossReturnPct)}</small>`;
-  return `${pct(outcome.netReturnPct)}${gross}`;
+function returnCell(label, net, gross, waiting, extra = "") {
+  if (!finite(net)) return `<td data-label="${label}" class="muted">${waiting}</td>`;
+  const before = finite(gross) ? `<span class="sub">비용 전 ${fixedPct(gross)}</span>` : "";
+  return `<td data-label="${label}"><span class="${tone(net)}">${fixedPct(net)}</span>${before}${extra}</td>`;
 }
 
-function detailRows(cohort) {
-  return cohort.rows.map((row) => {
-    const live = row.live;
-    const confirmed = HORIZONS.map((horizon) => {
-      const outcome = row.outcomes?.[horizon];
-      return `<td class="${tone(outcome?.netReturnPct)}">${returnBreakdown(outcome)}</td>`;
-    }).join("");
-    const liveGross = live && !missing(live.currentGrossReturnPct) ? `<br><small>총 ${pct(live.currentGrossReturnPct)} · ${live.tradingDaysElapsed}거래일 · ${ymd(live.lastEvaluatedDate)}</small>` : "";
-    return `<tr>
-      <td>${row.strategyRank ?? "-"}</td>
-      <td><a class="stock-link" href="https://stock.naver.com/domestic/stock/${row.code}/price" target="_blank" rel="noopener noreferrer">${escapeHtml(row.name)}</a><small>${row.code}</small></td>
-      <td class="factor-cell">${factorSummary(row.factors)}</td>
-      <td>${price(row.entryOpen)}<small>${row.entryDate ? ymd(row.entryDate) : "진입 대기"}</small></td>
-      <td class="${tone(live?.currentReturnPct)}">${live ? `${pct(live.currentReturnPct)}${liveGross}` : "-"}</td>
-      ${confirmed}
-      <td class="${tone(row.outcomes?.["10"]?.excessReturnPct)}">${row.outcomes?.["10"] ? pct(row.outcomes["10"].excessReturnPct) : "-"}</td>
-    </tr>`;
-  }).join("");
+function memberRow(row) {
+  const { live } = row;
+  const excess = row.outcomes?.["10"]?.excessReturnPct;
+  const liveNote = live ? `<span class="sub">${count(live.tradingDaysElapsed)}거래일째</span><span class="sub">${dayText(live.lastEvaluatedDate)} 종가</span>` : "";
+  return `<tr>
+    <td class="l"><a class="name" href="${naverStockUrl(row.code)}" target="_blank" rel="noopener noreferrer">${escapeHtml(row.name)}</a> <span class="muted">${escapeHtml(row.strategyRank ? `${row.strategyRank}위, ${row.code}` : row.code)}</span><span class="sub">${factorSummary(row.factors)}</span></td>
+    <td data-label="산 가격">${price(row.entryOpen)}<span class="sub">${dayText(row.entryDate) || "매수 대기"}</span></td>
+    ${returnCell("지금", live?.currentReturnPct, live?.currentGrossReturnPct, "-", liveNote)}
+    ${HORIZONS.map((horizon) => returnCell(`${horizon}일 뒤`, row.outcomes?.[horizon]?.netReturnPct, row.outcomes?.[horizon]?.grossReturnPct, "진행 중")).join("")}
+    <td data-label="10일 시장 대비" class="${tone(excess)}">${fixedPoints(excess)}</td>
+  </tr>`;
 }
 
-function renderDetail(detail, strategy) {
-  const panel = document.querySelector("#strategyDetailPanel");
-  panel.hidden = false;
-  document.querySelector("#strategyDetailTitle").textContent = `${strategy?.displayName ?? detail.strategyId} 상세`;
-  document.querySelector("#strategyDetailSub").textContent = `${strategy?.description ?? ""} · 큰 수익률은 비용후 순수익(net), 셀 아래 '총'은 비용 차감 전 gross입니다. 과거 snapshot은 현재 값으로 재계산하지 않습니다.`;
-  const body = detail.cohorts.length ? detail.cohorts.map((cohort) => `
-    <section class="cohort-block">
-      <h4>${cohort.signalDate} · ${cohort.market}
-        <small>선정 ${cohort.validCount}/${cohort.targetCount}종목 · 10D 코호트 순 ${pct(cohort.cohortReturns?.["10"]?.returnPct)} · 진행중 순 ${pct(cohort.liveReturnPct)}</small>
-      </h4>
-      <div class="validation-table-wrap">
-        <table class="validation-table detail-table">
-          <thead><tr><th>순위</th><th>종목</th><th>당시 factor</th><th>진입가</th><th>현재 순(진행중)</th><th>1D 순</th><th>3D 순</th><th>5D 순</th><th>10D 순</th><th>20D 순</th><th>10D 초과(순)</th></tr></thead>
-          <tbody>${detailRows(cohort)}</tbody>
-        </table>
-      </div>
-    </section>`).join("") : '<p class="loading">해당 전략의 기록이 아직 없습니다.</p>';
-  document.querySelector("#strategyDetail").innerHTML = body;
-  panel.scrollIntoView({ behavior: "smooth", block: "start" });
+function memberTable(cohort) {
+  return `<div class="tbl-wrap"><table class="tbl stack member-tbl">
+    <thead><tr><th class="l">종목과 당시 점수</th><th>산 가격</th><th>지금</th>${HORIZONS.map((horizon) => `<th>${horizon}일 뒤</th>`).join("")}<th>10일<br>시장 대비</th></tr></thead>
+    <tbody>${cohort.rows.map(memberRow).join("") || '<tr><td colspan="9" class="empty">그날 고른 종목이 없습니다.</td></tr>'}</tbody></table></div>`;
 }
 
-function render() {
-  renderMetrics();
-  renderTables();
-  const meta = state.data?.meta ?? {};
-  const missingDays = (meta.missingSnapshotDates ?? []).length;
-  const costPct = missing(state.data?.costPct) ? 0.23 : Number(state.data.costPct);
-  document.querySelector("#strategyStatus").textContent = [
-    `${(meta.signalDates ?? []).length}개 기록일`,
-    `20D 확정 ${meta.completedRecordCount ?? 0}건 · 진행중 ${meta.pendingRecordCount ?? 0}건`,
-    missingDays ? `기록 없는 평일 ${missingDays}일(휴장일 포함, 소급 생성하지 않음)` : "누락 없음",
-    `집계 기준: ${state.level === "cohorts" ? "코호트 동일비중" : "개별 종목"}`,
-    `수익률: 비용후(net) · 왕복 ${costPct}% 차감 · 확정/진행중 분리`
-  ].join(" · ");
+function cohortSummary(cohort, index) {
+  const settled = cohort.cohortReturns?.["10"]?.returnPct;
+  const result = (label, value) => `<span class="cohort-result">${label} <b class="${tone(value)}">${fixedPct(value)}</b></span>`;
+  return `<details class="cohort" data-cohort="${index}">
+    <summary><span class="cohort-date">${dayText(cohort.signalDate)} ${escapeHtml(marketName(cohort.market))}</span>
+      <span class="muted">${cohort.validCount === cohort.targetCount ? `${count(cohort.validCount)}종목` : `${count(cohort.targetCount)}종목 중 ${count(cohort.validCount)}종목`}</span>
+      ${result("10일 뒤", settled)}${result("진행 중", cohort.liveReturnPct)}</summary>
+    <div class="cohort-body"></div>
+  </details>`;
 }
 
-async function loadSummary() {
-  document.querySelector("#strategyStatus").textContent = "전략 기록 집계 중";
-  const response = await fetch(`/api/strategy-validation?market=${state.market}`, { signal: AbortSignal.timeout(30000) });
-  if (!response.ok) throw new Error((await response.json()).error ?? "전략 기록을 불러오지 못했습니다.");
-  state.data = await response.json();
-  render();
+function renderCohorts() {
+  $("#strategyCohorts").innerHTML = `<h3>날짜별로 고른 종목</h3>
+    <p class="muted">하루 묶음으로 최근 ${count(detail.cohorts.length)}묶음입니다. 날짜를 누르면 종목, 당시 점수, 산 가격과 결과가 나옵니다. 큰 숫자는 비용을 뺀 수익률입니다.</p>
+    ${detail.cohorts.map(cohortSummary).join("") || '<p class="empty">이 전략이 고른 종목이 아직 없습니다.</p>'}`;
 }
 
-async function loadDetail(strategyId) {
-  state.detailId = strategyId;
-  const response = await fetch(`/api/strategy-validation/detail?id=${encodeURIComponent(strategyId)}&market=${state.market}&limit=40`, { signal: AbortSignal.timeout(30000) });
-  if (!response.ok) throw new Error((await response.json()).error ?? "전략 상세를 불러오지 못했습니다.");
-  const detail = await response.json();
-  renderDetail(detail, (state.data?.strategies ?? []).find((row) => row.id === strategyId));
+function renderDetail(strategy) {
+  $("#strategyDetailTitle").textContent = strategyName(strategy);
+  $("#strategyDetailSub").textContent = [strategyRule(strategy), `${marketScope(state.data.market)} 기록입니다.`].filter(Boolean).join(". ");
+  $("#strategyDetail").innerHTML = `${horizonTable(strategy)}${pendingLine(strategy)}`;
 }
 
-function showError(error) {
-  document.querySelector("#strategyStatus").textContent = error.message;
+async function loadCohorts(id) {
+  $("#strategyCohorts").innerHTML = '<h3>날짜별로 고른 종목</h3><div class="skeleton cohort-wait"></div>';
+  try {
+    const result = await fetchJson(`/api/strategy-validation/detail?id=${encodeURIComponent(id)}&market=${state.data.market}&limit=40`, { errorText: "날짜별 종목을 불러오지 못했습니다." });
+    if (detail.id !== id) return;
+    detail.cohorts = result.cohorts;
+    renderCohorts();
+  } catch (error) {
+    console.warn(error);
+    if (detail.id === id) $("#strategyCohorts").innerHTML = `<h3>날짜별로 고른 종목</h3><p class="empty">날짜별 종목을 불러오지 못했습니다. 창을 닫고 다시 열어 주세요.</p>`;
+  }
 }
 
-function bindTabs(selector, key, onChange) {
-  document.querySelector(selector).addEventListener("click", (event) => {
+function addressedStrategy() {
+  try {
+    return decodeURIComponent(location.hash.slice(1));
+  } catch {
+    return ""; // a cut-off link such as "#%"
+  }
+}
+
+// The open strategy lives in the address, so the phone's back button closes it.
+function syncDetail() {
+  const id = addressedStrategy();
+  const strategy = (state.data?.strategies ?? []).find((row) => row.id === id);
+  const dialog = $("#strategyDetailPanel");
+  if (!strategy) {
+    detail.id = null;
+    if (dialog.open) dialog.close();
+    return;
+  }
+  if (dialog.open && detail.id === id) return;
+  detail.id = id;
+  renderDetail(strategy);
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+  loadCohorts(id);
+}
+
+function closeDetail() {
+  detail.id = null;
+  if (!location.hash) return;
+  if (detail.pushed) history.back();
+  else history.replaceState(null, "", location.pathname + location.search);
+  detail.pushed = false;
+}
+
+/* ---------- controls ---------- */
+
+function bindChoice(selector, key, onChange) {
+  $(selector).addEventListener("click", (event) => {
     const button = event.target.closest(`[data-${key}]`);
     if (!button) return;
     state[key] = button.dataset[key];
-    document.querySelectorAll(`${selector} button`).forEach((item) => item.classList.toggle("active", item === button));
+    pressChoice(selector, key);
     onChange();
   });
 }
 
-bindTabs("#strategyMarkets", "market", () => {
-  loadSummary().then(() => {
-    if (state.detailId) loadDetail(state.detailId).catch(showError);
-  }).catch(showError);
-});
-bindTabs("#strategyScope", "scope", render);
-bindTabs("#strategyLevel", "level", render);
+function renderIfReady() {
+  if (state.data) render();
+}
 
-document.querySelector("#strategyTables").addEventListener("click", (event) => {
+function renderEnoughLabel() {
+  $("#strategyEnough").textContent = `기록 ${ENOUGH_RECORDS}${recordUnit(state.level)} 이상만`;
+}
+
+function sortBy(key) {
+  state.sortDir = key === "name" ? "asc" : "desc";
+  state.sortKey = key;
+}
+
+function flipSort() {
+  state.sortDir = state.sortDir === "asc" ? "desc" : "asc";
+}
+
+bindChoice("#strategyMarkets", "market", loadSummary);
+bindChoice("#strategyScope", "scope", renderIfReady);
+bindChoice("#strategyLevel", "level", () => {
+  renderEnoughLabel();
+  renderIfReady();
+});
+
+renderEnoughLabel();
+$("#strategyEnough").addEventListener("click", (event) => {
+  state.enoughOnly = !state.enoughOnly;
+  event.currentTarget.setAttribute("aria-pressed", String(state.enoughOnly));
+  renderIfReady();
+});
+
+$("#strategySearch").addEventListener("input", (event) => {
+  state.search = event.target.value.trim();
+  renderIfReady();
+});
+
+$("#strategySort").innerHTML = COLUMNS.map((column) => `<option value="${column.key}">${column.label}</option>`).join("");
+$("#strategySort").value = state.sortKey;
+$("#strategySort").addEventListener("change", (event) => {
+  sortBy(event.target.value);
+  renderIfReady();
+});
+$("#strategySortDir").addEventListener("click", () => {
+  flipSort();
+  renderIfReady();
+});
+
+$("#strategyTables").addEventListener("click", (event) => {
   const sortButton = event.target.closest("[data-sort]");
   if (sortButton) {
-    const key = sortButton.dataset.sort;
-    if (state.sortKey === key) state.sortDir = state.sortDir === "asc" ? "desc" : "asc";
-    else {
-      state.sortKey = key;
-      state.sortDir = key === "name" ? "asc" : "desc";
-    }
+    if (state.sortKey === sortButton.dataset.sort) flipSort();
+    else sortBy(sortButton.dataset.sort);
     render();
+    $(`[data-sort="${state.sortKey}"]`).focus();
     return;
   }
   const detailButton = event.target.closest("[data-detail]");
-  if (detailButton) loadDetail(detailButton.dataset.detail).catch(showError);
+  if (!detailButton) return;
+  detail.pushed = true;
+  location.hash = encodeURIComponent(detailButton.dataset.detail);
 });
 
-document.querySelector("#strategyDetailClose").addEventListener("click", () => {
-  state.detailId = null;
-  document.querySelector("#strategyDetailPanel").hidden = true;
+// Up to 40 days with dozens of stocks each: rows are built when a day is opened.
+$("#strategyCohorts").addEventListener("toggle", (event) => {
+  const body = event.target.querySelector(".cohort-body");
+  if (event.target.open && body && !body.hasChildNodes()) body.innerHTML = memberTable(detail.cohorts[event.target.dataset.cohort]);
+}, true);
+
+$("#strategyDetailPanel").addEventListener("click", (event) => {
+  if (event.target === event.currentTarget) event.currentTarget.close();
 });
+$("#strategyDetailPanel").addEventListener("close", closeDetail);
+$("#strategyDetailClose").addEventListener("click", () => $("#strategyDetailPanel").close());
+$("#refreshBtn").addEventListener("click", loadSummary);
+addEventListener("hashchange", syncDetail);
 
-document.querySelector("#strategyRefresh").addEventListener("click", () => loadSummary().catch(showError));
-
-loadSummary().catch(showError);
+loadSummary();

@@ -86,3 +86,12 @@ test("PIT full-market correction uses 441 historical daily universes and rejects
   assert.equal(pit.realMoneyApproved,false);
   assert.match(pit.method.warning,/NOT existing 107-strategy validation/);
 });
+
+test("audit page starts blocked and stays blocked when the audit cannot be read",()=>{
+ const page=readFileSync(new URL("./public/strategy-data-quality.html",import.meta.url),"utf8");
+ const script=readFileSync(new URL("./public/strategy-data-quality-ui.js",import.meta.url),"utf8");
+ assert.match(page,/확인될 때까지 차단합니다/);
+ assert.match(page,/data-none="확인될 때까지 실제 자동매매는 차단합니다\."/);
+ assert.match(page,/코스피와 코스닥에서 각각 그날의 시가총액 상위 100종목/);
+ for(const check of report.checks)assert.ok(script.includes(`${check.id}: [`),`${check.id} has no plain wording`);
+});

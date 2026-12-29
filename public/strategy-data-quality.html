@@ -1,55 +1,134 @@
 <!doctype html>
 <html lang="ko">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>전략 데이터 신뢰성 감사 · 주식 레이더</title>
-<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/mobile-top-nav.css">
-<link rel="stylesheet" href="/strategy-candidates.css">
+<title>자료 점검 | 주식 레이더</title>
+    <script>try{const t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch{}</script>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="preload" href="/fonts/radar-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/ui.css">
+    <link rel="stylesheet" href="/css/research.css">
 </head>
-<body><main class="shell validation-shell">
-<header class="topbar"><div><p class="eyebrow">DATA INTEGRITY / NO LIVE ORDERS</p><h1>데이터·백테스트 신뢰성 감사</h1></div>
-<nav class="top-actions">
- <a class="ghost-btn nav-btn" href="/">종합순위</a>
- <a class="ghost-btn nav-btn" href="/strategy-experiments.html#candidateGuidePanel">유망 전략</a>
- <a class="ghost-btn nav-btn" href="/strategy-paper-lab.html">미래 가상계좌</a>
- <a class="ghost-btn nav-btn active-nav" href="/strategy-data-quality.html">데이터 감사</a>
-</nav></header>
-<section class="notice" id="auditGate"><strong>전략 자동매매 데이터 검사 중…</strong><span>결과를 확인하는 중입니다.</span></section>
-<section class="metrics" id="auditMetrics"></section>
-<section class="validation-panel" id="pitCorrectionSummary">
- <div class="section-title"><div><h2>고정 200종목 편향 제거 — 과거 실제 종목 구성</h2>
- <p>공개된 연도별 한국거래소 시세 아카이브를 이용해 매 거래일 코스피·코스닥 각 상위 100종목을 새로 선정한 RS20 가격전략 실험입니다.</p></div></div>
- <div id="pitCorrectionMetrics" class="metrics"><p>과거 전체시장 표본 계산 결과 조회 중…</p></div>
- <div class="table-wrap"><table class="sim-table">
-   <thead><tr><th>매수 상위 수</th><th>보유기간</th><th>과거 실제 종목 구성</th><th>미래 고정 200종목</th><th>고정표본 과대평가</th></tr></thead>
-   <tbody id="pitCorrectionRows"><tr><td colspan="5">PIT 결과 조회 중…</td></tr></tbody>
- </table></div>
- <p class="candidate-guide-disclaimer" id="pitCorrectionDisclaimer">이 결과는 가격 기반 RS20만 재실험한 개별 거래 평균이며, 107개 전체 전략과 실제 운용계좌의 순수익 검증은 아닙니다. 미래 상장폐지 정산금·기업행사와 주문 체결은 아직 완전하게 재현하지 못합니다.</p>
-</section>
-<section class="validation-panel">
- <div class="section-title"><div><h2>KRX 공식 Open API 원본 대조 준비 (추가 검증)</h2>
- <p>위의 공개 과거시장 자료와 별도로 KRX 공식 API 원본을 확보하여 대조하기 위한 진척도입니다. 직접 발급한 API 키가 없어도 위 가격 기반 PIT 재연구는 수행했습니다.</p></div></div>
- <div id="auditPitStatus"><p>KRX 과거 일별 파일 검증 중…</p></div>
- <p class="candidate-guide-disclaimer">한국거래소 Open API `stk_bydd_trd`·`ksq_bydd_trd`를 사용하며, 날짜별 과거 상장주식수와 시가총액을 함께 저장합니다. 정식 API 인증·활용 승인이 필요합니다. 수집자료가 없으면 기존 200종목을 '전체시장'으로 가장하지 않습니다. <a href="https://openapi.krx.co.kr/contents/OPP/INFO/OPPINFO003.jsp" target="_blank" rel="noopener noreferrer">KRX Open API 이용 안내</a></p>
-</section>
-<section class="validation-panel">
-<div class="section-title"><div><h2>4대 감사항목 · 소스 검증</h2>
-<p>문제의 존재와 실제 영향을 분리합니다. 의심 거래는 자동으로 정당한 가격으로 바꾸지 않습니다.</p></div></div>
-<div id="auditChecks" class="candidate-guide-grid"><p>검사 결과 조회 중…</p></div></section>
-<section class="validation-panel">
- <div class="section-title"><div><h2>거래일 누락 검사</h2><p id="auditDatesStatus">2026 KRX 휴장일을 제외한 확인 가능한 거래일 기준</p></div></div>
- <div id="auditMissingDates"></div>
- <div id="auditGapCauses" class="candidate-guide-grid"></div>
- <p class="candidate-guide-disclaimer">휴장·주말은 기록누락으로 세지 않습니다. 기간 이후 새 기록이 생기면 현행 OOS API의 날짜로 다시 계산합니다. 기록되지 않은 과거 신호를 미래 가격으로 소급 생성하는 것은 허용하지 않습니다.</p>
-</section>
-<section class="validation-panel">
- <div class="section-title"><div><h2>의심가격·극단성과 상위 종목</h2><p>해당 기업의 공시·액면분할·권리락·수정주가 등을 대조하기 전까지 검증 완료로 간주하지 않습니다.</p></div></div>
- <div class="table-wrap"><table class="sim-table">
- <thead><tr><th>종목</th><th>극단 수익 라벨</th><th>매수·매도 가격 자체 검증</th></tr></thead>
- <tbody id="auditTopCodes"></tbody></table></div>
- <p class="candidate-guide-disclaimer" id="auditPriceEvidence">외부 거래소 가격이나 기업행사와의 독립 대조가 끝날 때까지 잠정 감사입니다.</p>
-</section>
-<section class="notice">
-<strong>실제 돈으로 자동매매를 허용하려면</strong>
-<span>과거 시점 종목 전체명단, 수정주가와 기업행사 검증, 모든 장마감 수집 로그 및 새로운 정상 OOS가 필요합니다. 일부 행만 제거해 백테스트 수익률을 높이거나, 소급 OOS를 진짜 미래 검증으로 취급하지 않습니다. 107개 전략 산식과 원본 OOS 원장은 변경하지 않았습니다.</span>
-</section>
-</main><script type="module" src="/strategy-data-quality-ui.js"></script></body></html>
+<body>
+    <header class="bar">
+      <a class="brand" href="/">주식 레이더</a>
+      <nav class="tabs" aria-label="메뉴">
+        <a href="/"><svg aria-hidden="true"><use href="/icons.svg#picks"/></svg>후보</a>
+        <a href="/leader.html"><svg aria-hidden="true"><use href="/icons.svg#leader"/></svg>주도주</a>
+        <a href="/scout.html"><svg aria-hidden="true"><use href="/icons.svg#rebound"/></svg>반등</a>
+        <a href="/strategies.html"><svg aria-hidden="true"><use href="/icons.svg#strategy"/></svg>전략</a>
+        <a href="/simulator.html"><svg aria-hidden="true"><use href="/icons.svg#paper"/></svg>모의투자</a>
+        <a href="/ranking-validation.html" aria-current="true"><svg aria-hidden="true"><use href="/icons.svg#check"/></svg>검증</a>
+      </nav>
+      <div class="bar-tools">
+        <button id="refreshBtn" class="icon-btn" type="button" title="새로고침" aria-label="새로고침"><svg aria-hidden="true"><use href="/icons.svg#refresh"/></svg></button>
+        <button id="themeBtn" class="icon-btn" type="button" title="밝은 화면과 어두운 화면 바꾸기" aria-label="밝은 화면과 어두운 화면 바꾸기"><svg aria-hidden="true"><use href="/icons.svg#theme"/></svg></button>
+      </div>
+    </header>
+    <main class="shell">
+      <nav class="subtabs" aria-label="하위 메뉴">
+        <a href="/ranking-validation.html">순위</a>
+        <a href="/strategy-validation.html">전략</a>
+        <a href="/historical-backtest-107.html">과거</a>
+        <a href="/strategy-experiments.html">실험</a>
+        <a href="/strategy-data-quality.html" aria-current="page">자료</a>
+      </nav>
+      <header class="page-head"><div>
+        <h1>검증에 쓴 자료를 믿어도 되나</h1>
+        <p class="lead">가격과 기록에 빠지거나 틀린 곳이 있는지 점검한 결과입니다.</p>
+      </div></header>
+      <section class="panel verdict">
+        <h2 id="auditVerdict" data-none="확인될 때까지 실제 자동매매는 차단합니다.">점검 결과를 불러오는 중입니다. 확인될 때까지 차단합니다.</h2>
+        <p class="failure" id="loadFailure" role="alert" hidden></p>
+        <dl class="facts" id="auditMetrics">
+          <div><dt>수익률이 지나치게 큰 기록</dt><dd>-</dd></div>
+          <div><dt>실전 기록이 빠진 거래일</dt><dd>-</dd></div>
+          <div><dt>수익이 부풀려진 비교</dt><dd>-</dd></div>
+        </dl>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><div><h2>점검한 5가지</h2><p id="auditDate" role="status" data-none>불러오는 중입니다.</p></div></div>
+        <div class="tbl-wrap core-rows" style="--rows-h:261px;--rows-h-mid:639px;--rows-h-phone:639px">
+          <table class="tbl stack">
+            <thead><tr><th class="l">점검한 것</th><th class="l">결과</th><th class="l">확인한 내용</th></tr></thead>
+            <tbody id="auditChecks"><tr><td class="empty" colspan="3">불러오는 중입니다.</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+      <details class="panel fold" id="pitCorrectionSummary">
+        <summary><div><h2>살아남은 종목만 계산하면 얼마나 달라지나</h2><p id="pitCorrectionStatus" data-none>불러오는 중입니다.</p></div></summary>
+        <div class="panel-body">
+          <p>날마다 코스피와 코스닥에서 각각 그날의 시가총액 상위 100종목을 새로 뽑아 상대강도 전략을 계산하고, 나중에 정한 200종목으로 계산한 값과 비교했습니다.</p>
+          <dl class="facts" id="pitCorrectionMetrics">
+          <div><dt>과거 거래일</dt><dd>-</dd></div>
+          <div><dt>그때 실제로 있던 종목</dt><dd>-</dd></div>
+          <div><dt>고정 명단에 없는 종목</dt><dd>-</dd></div>
+          <div><dt>종목과 날짜를 짝지은 자료</dt><dd>-</dd></div>
+        </dl>
+        </div>
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead><tr><th class="l">조건</th><th>당시 명단</th><th>고정 명단</th><th>차이</th></tr></thead>
+            <tbody id="pitCorrectionRows"><tr><td class="empty" colspan="4">불러오는 중입니다.</td></tr></tbody>
+          </table>
+        </div>
+        <div class="panel-body"><p class="note" id="pitCorrectionDisclaimer">가격으로 정하는 상대강도 전략만 다시 계산한 거래 평균입니다. 107개 전략 전체나 실제 계좌의 순수익을 검증한 것이 아닙니다.</p></div>
+      </details>
+      <details class="panel fold">
+        <summary><div><h2>실전 기록이 빠진 거래일</h2><p id="auditDatesStatus" data-none>불러오는 중입니다.</p></div></summary>
+        <div class="panel-body">
+          <p id="auditLastDate"></p>
+          <ul class="dates" id="auditMissingDates"></ul>
+          <ul class="points" id="auditGapCauses"></ul>
+          <p class="note">주말과 휴장일은 빠진 날로 세지 않습니다. 새 기록이 생기면 다시 계산합니다. 기록하지 못한 지난 신호를 나중 가격으로 만들어 넣는 일은 허용하지 않습니다.</p>
+        </div>
+      </details>
+      <details class="panel fold">
+        <summary><div><h2>가격이 의심되는 종목</h2><p id="auditPriceStatus" data-none>불러오는 중입니다.</p></div></summary>
+        <div class="tbl-wrap">
+          <table class="tbl stack halves">
+            <thead><tr><th class="l">종목</th><th>의심 기록</th><th>우리 자료 안에서 계산이 맞는 것</th></tr></thead>
+            <tbody id="auditTopCodes"><tr><td class="empty" colspan="3">불러오는 중입니다.</td></tr></tbody>
+          </table>
+        </div>
+        <div class="panel-body">
+          <p class="note"><span id="auditPriceEvidence">다른 곳의 가격이나 회사 사정과 맞춰 보기 전까지는 임시 점검입니다.</span> 그 회사의 공시, 액면분할, 권리락, 수정주가를 맞춰 보기 전까지는 검증이 끝난 것으로 보지 않습니다.</p>
+        </div>
+      </details>
+      <details class="panel fold">
+        <summary><div><h2>한국거래소 원본과 맞춰 보기</h2><p id="auditPitSummary" data-none>불러오는 중입니다.</p></div></summary>
+        <div class="panel-body">
+          <ul class="points" id="auditPitStatus"></ul>
+          <p class="note">거래소가 직접 주는 자료(Open API의 stk_bydd_trd, ksq_bydd_trd)를 받아 추가로 확인하려는 준비 상황입니다. 날짜별 상장주식수와 시가총액을 함께 저장하며, 정식 인증과 활용 승인이 필요합니다. 받은 자료가 없으면 지금의 200종목을 전체 시장인 것처럼 쓰지 않습니다. 앞의 상대강도 비교는 이 원본 없이 공개 자료로 했습니다. <a href="https://openapi.krx.co.kr/contents/OPP/INFO/OPPINFO003.jsp" target="_blank" rel="noopener noreferrer">한국거래소 Open API 안내</a></p>
+        </div>
+      </details>
+      <section class="panel method" id="method">
+        <div class="panel-head"><h2>방법과 한계</h2></div>
+        <div class="panel-body">
+          <div class="grid-2">
+            <div><h3>한계</h3><ul class="points">
+            <li><b>실제 자동매매.</b> <span id="auditGate" data-none="점검 결과를 불러오지 못해 차단합니다.">허용 여부를 확인하는 중입니다.</span></li>
+            <li><b>실제 돈으로 자동매매를 허용하려면 네 가지가 더 필요합니다.</b> 과거 그 시점의 전체 종목 명단, 수정주가와 회사 사정 검증, 모든 장 마감 수집 기록, 새로 쌓은 정상 실전 기록입니다.</li>
+            <li><b>일부만 빼서 수익률을 높이지 않습니다.</b> 불리한 기록만 지워 과거 수익률을 좋게 만들지 않습니다.</li>
+            <li><b>나중에 만든 기록은 실전 기록이 아닙니다.</b> 지난 날짜로 거슬러 만든 기록을 진짜 앞날 검증으로 다루지 않습니다.</li>
+            </ul></div>
+            <div><h3>방법</h3><ul class="points">
+            <li><b>있는 문제와 끼친 영향을 나눠 봅니다.</b> 문제가 있다는 것과 그 문제가 결과를 얼마나 바꿨는지를 따로 적습니다.</li>
+            <li><b>점검한 양.</b> <span id="auditScale" data-none>불러오는 중입니다.</span></li>
+            <li><b>의심 거래를 고치지 않습니다.</b> 의심스러운 값을 그럴듯한 가격으로 자동으로 바꾸지 않습니다.</li>
+            <li><b>확인이 안 되면 차단합니다.</b> 점검 자료를 읽지 못하거나 한 가지라도 통과하지 못하면 실제 자동매매는 차단입니다.</li>
+            <li><b>그대로 두는 것.</b> 107개 전략의 계산 방식과 실전 기록 원본은 바꾸지 않았습니다.</li>
+            </ul></div>
+          </div>
+          <details class="help"><summary>용어 풀이</summary><dl>
+            <dt>실전 기록</dt><dd>신호가 나온 그날 장 마감 뒤에 남긴 기록입니다. 지난 자료로 다시 계산한 값과 달리 결과를 모르는 상태에서 적었습니다.</dd>
+            <dt>고정 명단</dt><dd>2026년에 정해 둔 200종목입니다. 그 뒤로도 살아남은 종목이라 과거 수익이 실제보다 좋게 나올 수 있습니다.</dd>
+            <dt>권리락, 액면분할</dt><dd>회사가 주식 수를 바꾸면서 가격이 한 번에 크게 달라지는 일입니다. 실제 손익과는 다릅니다.</dd>
+            <dt>주도력, 상대강도</dt><dd>주도력은 시장을 이끄는 힘을 매긴 점수이고, 상대강도는 최근 20일 수익률이 같은 시장에서 몇 번째인지를 100점으로 바꾼 값입니다.</dd>
+          </dl></details>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/strategy-data-quality-ui.js"></script>
+    <script type="module" src="/lib/shell.js"></script>
+  </body>
+</html>

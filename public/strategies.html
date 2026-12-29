@@ -3,69 +3,109 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>전략후보 · 주식 레이더</title>
-    <link rel="stylesheet" href="/styles.css">
-    <link rel="stylesheet" href="/mobile-top-nav.css">
+    <title>전략 후보 | 주식 레이더</title>
+    <script>try{const t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch{}</script>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="preload" href="/fonts/radar-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/ui.css">
+    <link rel="stylesheet" href="/css/leader.css">
   </head>
   <body>
+    <header class="bar">
+      <a class="brand" href="/">주식 레이더</a>
+      <nav class="tabs" aria-label="메뉴">
+        <a href="/"><svg aria-hidden="true"><use href="/icons.svg#picks"/></svg>후보</a>
+        <a href="/leader.html"><svg aria-hidden="true"><use href="/icons.svg#leader"/></svg>주도주</a>
+        <a href="/scout.html"><svg aria-hidden="true"><use href="/icons.svg#rebound"/></svg>반등</a>
+        <a href="/strategies.html" aria-current="page"><svg aria-hidden="true"><use href="/icons.svg#strategy"/></svg>전략</a>
+        <a href="/simulator.html"><svg aria-hidden="true"><use href="/icons.svg#paper"/></svg>모의투자</a>
+        <a href="/ranking-validation.html"><svg aria-hidden="true"><use href="/icons.svg#check"/></svg>검증</a>
+      </nav>
+      <div class="bar-tools">
+        <button id="refreshBtn" class="icon-btn" type="button" title="새로고침" aria-label="새로고침"><svg aria-hidden="true"><use href="/icons.svg#refresh"/></svg></button>
+        <button id="themeBtn" class="icon-btn" type="button" title="밝은 화면·어두운 화면 바꾸기" aria-label="밝은 화면·어두운 화면 바꾸기"><svg aria-hidden="true"><use href="/icons.svg#theme"/></svg></button>
+      </div>
+    </header>
     <main class="shell">
-      <header class="topbar">
-        <div><p class="eyebrow">Strategy Confirmation</p><h1>전략후보</h1></div>
-        <nav class="top-actions" aria-label="대시보드 메뉴">
-          <a class="ghost-btn nav-btn" href="/"><i class="nav-full">종합순위</i><i class="nav-short">종합</i></a>
-          <a class="ghost-btn nav-btn" href="/leader.html"><i class="nav-full">주도주</i><i class="nav-short">주도</i></a>
-          <a class="ghost-btn nav-btn" href="/scout.html"><i class="nav-full">반등후보</i><i class="nav-short">반등</i></a>
-          <a class="ghost-btn nav-btn active-nav" href="/strategies.html"><i class="nav-full">전략후보</i><i class="nav-short">전략</i></a>
-          <a class="ghost-btn nav-btn" href="/simulator.html"><i class="nav-full">시뮬레이터</i><i class="nav-short">시뮬</i></a>
-          <a class="ghost-btn nav-btn" href="/ranking-validation.html"><i class="nav-full">실전검증</i><i class="nav-short">검증</i></a>
-          <button id="refreshBtn" class="icon-btn" title="새로고침" aria-label="새로고침">↻</button>
-        </nav>
-      </header>
+      <header class="page-head"><div>
+        <h1>전략 조건을 통과한 종목</h1>
+        <p class="lead">통과한 조건이 많은 순서이며 수익률 순위가 아닙니다. 조건은 종합 점수에 더하지 않습니다.</p>
+      </div></header>
 
-      <section class="notice">
-        <strong>독립 확인</strong>
-        <span>CAFE·MTT·Leader반등은 종합점수에 가산하지 않습니다. 각각의 전략 조건을 통과했는지만 보여줍니다.</span>
-      </section>
-      <section class="score-guide">
-        <strong>전략 의미</strong>
-        <span><b>CAFE</b> Leader A의 기술+수급 눌림 프록시</span>
-        <span><b>MTT</b> Minervini 장기 추세 템플릿</span>
-        <span><b>Leader반등</b> Leader A + 하락정지 + 저위험</span>
-        <span><b>실험: 낙주</b> 당일 급락 후 반등·수급 실험 신호</span>
-      </section>
-
-      <section class="metrics" id="strategyMetrics"></section>
-      <section class="screener-strip">
-        <div class="section-title screener-title">
-          <div><h2>전략 통과 종목</h2><p id="strategyStatus">KOSPI·KOSDAQ 후보를 불러오는 중입니다.</p></div>
-        </div>
-        <div class="screener-tools strategy-tools">
-          <div class="tabs" id="strategyFilters">
-            <button class="active" data-strategy-filter="all">전체</button>
-            <button data-strategy-filter="cafe">카페 눌림</button>
-            <button data-strategy-filter="mtt">Minervini MTT</button>
-            <button data-strategy-filter="leader-rebound">Leader A + 하락정지</button>
-            <button data-strategy-filter="cafe-mtt">CAFE + MTT</button>
-            <button data-strategy-filter="nakju">실험: 낙주</button>
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>조건을 통과한 종목</h2>
+            <p id="rankingStatus" role="status">불러오는 중입니다.</p>
           </div>
-          <div class="tabs" id="strategyMarkets">
-            <button class="active" data-strategy-market="ALL">전체 시장</button>
-            <button data-strategy-market="KOSPI">KOSPI</button>
-            <button data-strategy-market="KOSDAQ">KOSDAQ</button>
-          </div>
-          <input id="strategySearch" type="search" placeholder="종목명/종목코드">
+          <details class="help">
+            <summary>용어 풀이</summary>
+            <dl>
+              <dt>늘어놓은 순서</dt><dd>통과한 조건이 많은 순, 주도주 반등, 눌림목과 장기추세 둘 다, 위험이 낮은 순, 하락 멈춤이 높은 순, 진입 타이밍이 높은 순입니다. 순번은 전체를 볼 때는 두 시장을 합쳐서, 시장 하나를 고르면 그 시장 안에서 매깁니다. 수익률 순위가 아닙니다.</dd>
+              <dt>깊은 하락 뒤 회복</dt><dd>2년 고점보다 35% 이상 내려왔고, 하락 멈춤 45점 이상, 위험 39점 이하인 종목입니다.</dd>
+              <dt>장기추세(MTT)</dt><dd>주가와 50일, 150일, 200일 평균선의 순서로 장기 상승을 확인하는 전략입니다. 52주 고점에서 25% 넘게 내려온 종목은 뺍니다.</dd>
+              <dt>눌림목(CAFE)</dt><dd>주도력 A 등급이 52주 고점에서 5~20% 쉬어 갈 때 외국인이나 기관이 사는지 보는 전략입니다.</dd>
+              <dt>주도주 반등</dt><dd>주도력 A 등급이면서 2년 고점보다 20% 이상 내려왔고, 하락 멈춤 45점 이상, 위험 39점 이하인 종목입니다.</dd>
+              <dt>급락 뒤 반등(실험)</dt><dd>하루에 크게 떨어진 뒤 반등과 순매수가 함께 나온 종목입니다. 아직 시험 중인 조건입니다.</dd>
+              <dt>진입 타이밍</dt><dd>지금 들어가기 좋은지를 100점 만점으로 나타낸 점수와 그 판정입니다. 높을수록 좋습니다.</dd>
+              <dt>위험</dt><dd>시장보다 심한 약세, 큰 변동성, 계속되는 신저가, 자료 부족을 봅니다. 낮을수록 좋습니다.</dd>
+              <dt>하락 멈춤</dt><dd>하락이 멈췄는지를 나타낸 점수입니다. 높을수록 좋습니다.</dd>
+              <dt>2년 고점 대비</dt><dd>최근 2년 고점보다 얼마나 내려왔는지입니다. 고점은 날마다의 종가로 봅니다. 주도주 화면의 52주 고점 대비는 장중 고가로 보므로 두 값이 다를 수 있습니다.</dd>
+              <dt>주도력</dt><dd>주도주 화면의 점수와 등급입니다. A가 가장 강하고 D가 가장 약합니다.</dd>
+              <dt>거래강도</dt><dd>지금 거래가 얼마나 활발한지 나타낸 점수입니다.</dd>
+              <dt>반등 상태</dt><dd>반등 화면의 판정입니다.</dd>
+            </dl>
+          </details>
         </div>
-        <div id="strategyCards" class="strategy-card-list"></div>
-        <div class="table-wrap strategy-table-wrap">
-          <table class="strategy-table">
-            <thead><tr>
-              <th>종목</th><th>시장</th><th>현재가/등락</th><th>종합</th><th>Leader</th><th>낙폭</th><th>하락정지</th><th>Risk</th><th>거래강도</th><th>전략</th><th>판정</th>
-            </tr></thead>
-            <tbody id="strategyRows"><tr><td colspan="11" class="loading">전략후보 계산 중...</td></tr></tbody>
+        <p id="rankingFailure" class="failure" role="alert" hidden></p>
+        <div class="panel-tools">
+          <div id="marketPick" class="seg" role="group" aria-label="시장">
+            <button type="button" data-market="ALL" aria-pressed="true">전체<span class="count"></span></button>
+            <button type="button" data-market="KOSPI" aria-pressed="false">코스피<span class="count"></span></button>
+            <button type="button" data-market="KOSDAQ" aria-pressed="false">코스닥<span class="count"></span></button>
+          </div>
+          <input id="rankingSearch" class="field" type="search" placeholder="종목명이나 코드" aria-label="종목명이나 코드로 찾기">
+          <div class="sort-pick">
+            <select id="sortPick" class="field" aria-label="정렬 기준"></select>
+            <button id="sortDirection" class="btn" type="button" data-direction="asc"></button>
+          </div>
+          <div id="filterPick" class="seg" role="group" aria-label="조건">
+            <button type="button" data-filter="all" aria-pressed="true">모두<span class="count"></span></button>
+            <button type="button" data-filter="deep" aria-pressed="false">깊은 하락 뒤 회복<span class="count"></span></button>
+            <button type="button" data-filter="mtt" aria-pressed="false">장기추세(MTT)<span class="count"></span></button>
+            <button type="button" data-filter="cafe" aria-pressed="false">눌림목(CAFE)<span class="count"></span></button>
+            <button type="button" data-filter="cafe-mtt" aria-pressed="false">눌림목과 장기추세 둘 다<span class="count"></span></button>
+            <button type="button" data-filter="leader-rebound" aria-pressed="false">주도주 반등<span class="count"></span></button>
+            <button type="button" data-filter="nakju" aria-pressed="false">급락 뒤 반등(실험)<span class="count"></span></button>
+          </div>
+        </div>
+        <div class="tbl-wrap ranking-wrap">
+          <table class="tbl stack ranking">
+            <thead>
+              <tr>
+                <th class="l rank" aria-sort="ascending"><button class="sort" type="button" data-sort="rank">순번</button></th>
+                <th class="l" aria-sort="none"><button class="sort" type="button" data-sort="name">종목</button></th>
+                <th>현재가</th>
+                <th class="l">통과한 조건</th>
+                <th aria-sort="none"><button class="sort" type="button" data-sort="timing">진입 타이밍</button></th>
+                <th aria-sort="none"><button class="sort" type="button" data-sort="risk">위험</button></th>
+                <th aria-sort="none"><button class="sort" type="button" data-sort="stabilize">하락 멈춤</button></th>
+                <th aria-sort="none"><button class="sort" type="button" data-sort="drawdown">2년 고점 대비</button></th>
+                <th aria-sort="none"><button class="sort" type="button" data-sort="leader">주도력</button></th>
+                <th class="extra" aria-sort="none"><button class="sort" type="button" data-sort="days">3일 등락</button></th>
+                <th class="extra" aria-sort="none"><button class="sort" type="button" data-sort="liquidity">거래강도</button></th>
+                <th class="l extra">반등 상태</th>
+                <th class="act"><span class="sr-only">자세히</span></th>
+              </tr>
+            </thead>
+            <tbody id="rankingRows">
+              <tr><td class="empty loading" colspan="13">불러오는 중입니다.</td></tr>
+            </tbody>
           </table>
         </div>
       </section>
     </main>
     <script type="module" src="/strategies.js"></script>
+    <script type="module" src="/lib/shell.js"></script>
   </body>
 </html>

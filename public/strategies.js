@@ -1,100 +1,105 @@
-import { fetchJson } from "./lib/api.js";
-import { confirmationBadges, escapeHtml, leaderTone, pct, price, stockLink } from "./lib/format.js";
+import { price } from "./lib/format.js";
+import { cell, fromHigh, graded, pairs, points, rankingPage, risk, signed, stateText, strategyNames, timingLabel } from "./lib/ranking-page.js";
 
-const state = { data: null, filter: "all", market: "ALL", query: "" };
+const filters = {
+  all: () => true,
+  deep: (row) => row.confirmation.deepRecoveryPass,
+  mtt: (row) => row.confirmation.minerviniPass,
+  cafe: (row) => row.confirmation.cafePass,
+  "cafe-mtt": (row) => row.confirmation.cafeAndMtt,
+  "leader-rebound": (row) => row.confirmation.leaderReboundPass,
+  nakju: (row) => row.confirmation.experimentalNakjuPass
+};
+
+const SORT_VALUES = {
+  rank: (row) => row.reviewRank,
+  timing: (row) => row.combined?.score,
+  leader: (row) => row.leader?.score,
+  stabilize: (row) => row.scout?.stabilizeScore,
+  risk: (row) => row.scout?.riskScore,
+  drawdown: (row) => row.scout?.drawdownFromHighPct,
+  days: (row) => row.changeRate3d,
+  liquidity: (row) => row.supply?.liquidityScore ?? 0
+};
 
 function strategyCount(row) {
   return row.confirmation?.badges?.length ?? 0;
 }
 
-function matches(row) {
-  const signal = row.confirmation ?? {};
-  const query = state.query.trim().toLowerCase();
-  if (state.market !== "ALL" && row.market !== state.market) return false;
-  if (query && !row.name.toLowerCase().includes(query) && !row.code.includes(query)) return false;
-  if (state.filter === "cafe") return signal.cafePass;
-  if (state.filter === "mtt") return signal.minerviniPass;
-  if (state.filter === "leader-rebound") return signal.leaderReboundPass;
-  if (state.filter === "cafe-mtt") return signal.cafeAndMtt;
-  if (state.filter === "nakju") return signal.experimentalNakjuPass;
-  return signal.badges?.length > 0;
-}
-
-function rows() {
-  const all = [...(state.data?.rows?.KOSPI ?? []), ...(state.data?.rows?.KOSDAQ ?? [])];
-  return all.filter(matches).sort((a, b) => strategyCount(b) - strategyCount(a)
+function reviewOrder(a, b) {
+  return strategyCount(b) - strategyCount(a)
     || Number(b.confirmation?.leaderReboundPass) - Number(a.confirmation?.leaderReboundPass)
     || Number(b.confirmation?.cafeAndMtt) - Number(a.confirmation?.cafeAndMtt)
     || Number(a.scout?.riskScore ?? 100) - Number(b.scout?.riskScore ?? 100)
     || Number(b.scout?.stabilizeScore ?? 0) - Number(a.scout?.stabilizeScore ?? 0)
-    || Number(b.combined?.score ?? 0) - Number(a.combined?.score ?? 0));
+    || Number(b.combined?.score ?? 0) - Number(a.combined?.score ?? 0);
 }
 
-function renderMetrics() {
-  const summary = state.data?.strategySummary?.all ?? {};
-  const cards = [
-    ["카페 눌림", summary.cafe ?? 0, "기술+수급 프록시"],
-    ["MTT", summary.mtt ?? 0, "장기 추세 템플릿"],
-    ["Leader반등", summary.leaderRebound ?? 0, "A + 하락정지 + 저위험"],
-    ["CAFE+MTT", summary.cafeMtt ?? 0, "두 전략 동시 통과"]
+function checkedRows(data, market) {
+  if (market === "ALL") return ["KOSPI", "KOSDAQ"].flatMap((key) => checkedRows(data, key));
+  return data?.rows?.[market] ?? [];
+}
+
+// Only stocks that passed something are listed.
+function rowsOf(data, market) {
+  return checkedRows(data, market).filter(strategyCount).sort(reviewOrder)
+    .map((row, index) => ({ ...row, reviewRank: index + 1 }));
+}
+
+function statusText(data, markets) {
+  const count = (pick) => markets.reduce((sum, market) => sum + pick(data, market).length, 0);
+  return `. ${count(checkedRows)}종목을 확인해 ${count(rowsOf)}종목이 하나 이상 통과했습니다.`;
+}
+
+function renderCells(row) {
+  return [
+    cell(`통과한 조건 ${strategyCount(row)}개`, strategyNames(row, "-"), { sub: `${strategyCount(row)}개 통과`, cls: "l strategies", core: true }),
+    cell("진입 타이밍", `<b class="score">${points(row.combined?.score)}</b>`, { sub: timingLabel(row), core: true, sort: "timing" }),
+    cell("위험", risk(row.scout), { core: true, sort: "risk" }),
+    cell("하락 멈춤", points(row.scout?.stabilizeScore), { sort: "stabilize" }),
+    cell("2년 고점 대비", fromHigh(row.scout?.drawdownFromHighPct), { sort: "drawdown" }),
+    cell("주도력", graded(row.leader), { sort: "leader" }),
+    cell("3일 등락", signed(row.changeRate3d), { cls: "extra", sort: "days" }),
+    cell("거래강도", row.supply?.liquidityScore ?? 0, { cls: "extra", sort: "liquidity" }),
+    cell("반등 상태", stateText(row), { cls: "l extra" })
   ];
-  document.querySelector("#strategyMetrics").innerHTML = cards.map(([label, value, sub]) => `<article class="metric"><div class="label">${label}</div><div class="value">${value}개</div><div class="sub">${sub}</div></article>`).join("");
 }
 
-function render() {
-  const visible = rows();
-  const total = state.data?.strategySummary?.all?.count ?? 0;
-  document.querySelector("#strategyStatus").textContent = `검토순 ${visible.length}개 · 전략겹침↓ → Leader반등 → CAFE+MTT → Risk↓ → 하락정지↑ → 종합↑ · 성과순위 아님`;
-  renderMetrics();
-  document.querySelector("#strategyCards").innerHTML = visible.map((row, index) => `
-    <article class="strategy-card">
-      <div><b class="strategy-review-rank">#${index + 1} · ${strategyCount(row)}전략</b><span class="market-chip ${row.market.toLowerCase()}">${row.market}</span>${stockLink(row)}</div>
-      <div class="strategy-card-values"><span>${price(row.price)} <b>${pct(row.changeRate)}</b></span><span>종합 <b>${row.combined?.score ?? "-"}</b></span><span>Leader <b>${row.leader?.grade ?? "-"}</b></span><span>정지 <b>${row.scout?.stabilizeScore ?? "-"}</b></span><span>Risk <b>${row.scout?.riskScore ?? "-"}</b></span><span>거래 <b>${row.supply?.liquidityScore ?? 0}</b></span></div>
-      <div class="strategy-badges">${confirmationBadges(row)}</div>
-    </article>
-  `).join("") || `<div class="loading">선택한 조건을 통과한 종목이 없습니다.</div>`;
-  document.querySelector("#strategyRows").innerHTML = visible.map((row, index) => {
-    const rebound = row.confirmation?.reboundState ?? {};
-    return `<tr>
-      <td><b class="strategy-review-rank">#${index + 1} · ${strategyCount(row)}전략</b>${stockLink(row)}<div class="cell-sub">${row.code}</div></td>
-      <td><span class="market-chip ${row.market.toLowerCase()}">${row.market}</span></td>
-      <td><b>${price(row.price)}</b><div class="cell-sub">전일 ${pct(row.changeRate)} · 3일 ${pct(row.changeRate3d)}</div></td>
-      <td><b>${row.combined?.score ?? "-"}</b><div class="cell-sub">${row.combined?.label ?? "관망"}</div></td>
-      <td><span class="leader-badge ${leaderTone(row.leader?.grade)}">${row.leader?.grade ?? "-"}</span></td>
-      <td><b>${pct(row.scout?.drawdownFromHighPct)}</b></td>
-      <td><b>${row.scout?.stabilizeScore ?? "-"}</b></td>
-      <td><b>${row.scout?.riskScore ?? "-"}</b></td>
-      <td><b>${row.supply?.liquidityScore ?? 0}</b></td>
-      <td><div class="strategy-badges">${confirmationBadges(row)}</div></td>
-      <td><span class="badge ${rebound.tone ?? "hold"}">${rebound.label ?? "관찰"}</span></td>
-    </tr>`;
-  }).join("") || `<tr><td colspan="11" class="loading">선택한 조건을 통과한 종목이 없습니다.</td></tr>`;
+function renderDetail(row) {
+  const scout = row.scout ?? {};
+  return `
+    <div class="detail-grid">
+      ${pairs("통과한 조건과 진입", [
+        ["통과한 조건", `${strategyNames(row, "없음")}<span class="sub">${strategyCount(row)}개 통과</span>`],
+        ["진입 타이밍", `${points(row.combined?.score)}, ${timingLabel(row)}`],
+        ["거래강도", row.supply?.liquidityScore ?? 0]
+      ])}
+      ${pairs("반등 판단", [
+        ["반등 상태", stateText(row)],
+        ["하락 멈춤", points(scout.stabilizeScore)],
+        ["위험", risk(scout)]
+      ])}
+      ${pairs("가격과 종목의 힘", [
+        ["2년 고점", price(scout.high2y)],
+        ["2년 고점 대비", fromHigh(scout.drawdownFromHighPct)],
+        ["3일 등락", signed(row.changeRate3d)],
+        ["주도력", graded(row.leader)]
+      ])}
+    </div>`;
 }
 
-async function load(force = false) {
-  document.querySelector("#strategyStatus").textContent = "KOSPI·KOSDAQ 전략 조건 계산 중입니다.";
-  state.data = await fetchJson(`/api/strategies?market=ALL&limit=100${force ? `&t=${Date.now()}` : ""}`, { timeoutMs: 300000 });
-  render();
-}
-
-document.querySelector("#strategyFilters").addEventListener("click", (event) => {
-  const button = event.target.closest("[data-strategy-filter]");
-  if (!button) return;
-  state.filter = button.dataset.strategyFilter;
-  document.querySelectorAll("#strategyFilters button").forEach((item) => item.classList.toggle("active", item === button));
-  render();
-});
-document.querySelector("#strategyMarkets").addEventListener("click", (event) => {
-  const button = event.target.closest("[data-strategy-market]");
-  if (!button) return;
-  state.market = button.dataset.strategyMarket;
-  document.querySelectorAll("#strategyMarkets button").forEach((item) => item.classList.toggle("active", item === button));
-  render();
-});
-document.querySelector("#strategySearch").addEventListener("input", (event) => { state.query = event.target.value; render(); });
-document.querySelector("#refreshBtn").addEventListener("click", () => load(true).catch((error) => document.querySelector("#strategyStatus").textContent = error.message));
-
-load().catch((error) => {
-  document.querySelector("#strategyStatus").textContent = error.message;
-  document.querySelector("#strategyRows").innerHTML = `<tr><td colspan="11" class="loading">${escapeHtml(error.message)}</td></tr>`;
+rankingPage({
+  what: "전략 조건을",
+  url: "/api/strategies?market=ALL&limit=100",
+  initialSort: { sortKey: "rank", sortDirection: "asc" },
+  ascendingFirst: ["name", "rank", "risk", "drawdown"],
+  mergeMarkets: true,
+  filters,
+  rowsOf,
+  rankOf: (row) => row.reviewRank,
+  sortValue: (row, key) => SORT_VALUES[key]?.(row),
+  tieBreak: (a, b) => a.reviewRank - b.reviewRank,
+  statusText,
+  renderCells,
+  renderDetail
 });

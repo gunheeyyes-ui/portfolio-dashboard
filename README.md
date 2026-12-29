@@ -51,13 +51,16 @@ npm start
 
 ## 화면 역할
 
-- `종목 탐색`: KOSPI와 KOSDAQ을 한 번에 계산한 뒤, 한 화면에서 시장별 독립 순위를 표시합니다.
-- `반등후보`: 기본 보기입니다. 매수보류·고위험·하락 중 종목을 뒤로 보내고, 하락정지 상태 안에서 Leader, 조정폭, Stabilize, Risk, 거래강도·수급 순으로 정렬합니다.
-- `타이밍`: 기존 Main 70점 + Scout 30점을 유지한 현재 진입 타이밍 비교입니다.
-- `주도주`: 장기 가격·추세 품질을 A/B/C/D로 확인합니다. 타이밍 점수에는 다시 가산하지 않습니다.
-- `CAFE`, `MTT`: 기존 전략 정의를 통과한 종목만 동일한 표에서 필터링합니다.
-- `시뮬레이터`: 신규 가상 진입부터 Leader·반등·CAFE·MTT 메타데이터를 함께 기록합니다.
-- `Ranking V2 실전검증`: 실제 주문 없이 당시 순위 snapshot과 이후 3·5·10거래일 성과를 누적 검증합니다.
+| 화면 | 보는 것 |
+| --- | --- |
+| 후보 (`/`) | 먼저 볼 종목 목록과 이유. 종목을 누르면 자세한 수치와 AI 검토. 아래에서 시장 전체를 찾고, 보유 종목을 봅니다 |
+| 주도주 (`leader.html`) | 장기 가격과 추세로 매긴 주도력 A~D. 진입 타이밍 점수에는 더하지 않습니다 |
+| 반등 (`scout.html`) | 많이 내린 종목의 위험, 하락 멈춤, 반등 상태 |
+| 전략 (`strategies.html`) | 눌림목(CAFE), 장기추세(MTT) 등 조건을 통과한 종목 |
+| 모의투자 (`simulator.html`, `strategy-paper-lab.html`) | 실제 주문 없이 후보를 사고판 계좌의 성적 |
+| 검증 (`ranking-validation.html` 외) | 기록해 둔 순위와 전략의 그 뒤 수익률, 과거 백테스트, 자료 점검 |
+
+코드의 이름과 화면의 이름은 다릅니다(Leader는 주도력, Scout는 반등, Risk는 위험, Stabilize는 하락 멈춤, Ranking V2 Tier는 반등 우선 단계). 바꾸는 곳은 `public/lib/words.js`이고, 화면 규칙은 [docs/ui.md](docs/ui.md)에 있습니다.
 
 새로고침 한 번으로 두 시장을 함께 계산해 30분 공용 캐시에 저장합니다. 시장 탭, 보기 모드, 컬럼 정렬은 메모리의 같은 행을 사용하므로 KIS 전체 계산을 다시 호출하지 않습니다. 첫 전체 계산은 KIS 호출 제한 때문에 수 분 걸릴 수 있습니다.
 
@@ -134,7 +137,7 @@ KIS_ACNT_PRDT_CD=01
 
 ## 시장 상위 100 스크리너
 
-메인 화면에 `시장 종목 탐색` 영역을 제공합니다.
+첫 화면에 `시장 전체에서 찾기` 영역이 있습니다.
 
 - 네이버 증권 시총 상위 화면에서 KOSPI 100개, KOSDAQ 100개 기업 후보를 가져오고, 부족하면 KIS 거래대금 랭킹 후보로 보충합니다.
 - ETF, ETN, 레버리지, 인버스, 스팩, 우선주는 기본 보정/제외합니다.
@@ -204,7 +207,7 @@ Start-Process "http://localhost:5177"
 - 전략 정의: `strategy-oos-registry.js` (중앙 registry, 94개 · 순위형 21 / 조건형 73)
 - 기록·평가: `strategy-oos-tracker.js`
 - 진입판정 공용 모듈: `simulation-category.js` (시뮬레이터가 쓰던 함수를 그대로 분리한 것)
-- 화면: `/strategy-validation.html` (실전검증 페이지 상단 `Ranking V2 검증` / `전략 비교` 탭)
+- 화면: `/strategy-validation.html` (`검증` 메뉴의 `전략`)
 - API: `GET /api/strategy-validation?market=ALL|KOSPI|KOSDAQ`, `GET /api/strategy-validation/detail?id=<전략ID>&market=&limit=`
 
 ### 저장 위치

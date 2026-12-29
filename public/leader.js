@@ -1,159 +1,112 @@
-import { fetchJson } from "./lib/api.js";
-import { confirmationBadges, escapeHtml, leaderTone, pct, price, stockLink } from "./lib/format.js";
+import { escapeHtml, price } from "./lib/format.js";
+import { cell, fillFacts, fromHigh, pairs, points, rankingPage, risk, signed, stateText, strategyNames, timingLabel } from "./lib/ranking-page.js";
+import { plainWords } from "./lib/words.js";
 
-const state = {
-  data: null,
-  query: "",
-  sortKey: "score",
-  sortDirection: "desc"
+const GRADES = { A: "A 핵심", B: "B 준주도", C: "C 중립", D: "D 약세" };
+
+function gradeName(leader) {
+  return GRADES[leader.grade] ?? "계산 못 함";
+}
+
+// Without a score the server leaves the market cap rank in this field.
+function leaderRank({ leader }) {
+  return Number.isFinite(leader?.score) ? leader.rank : null;
+}
+
+function timingRank({ combined }) {
+  return combined?.rank ? `시장에서 ${combined.rank}위` : "순위 없음";
+}
+
+function monthlyTrend(leader) {
+  if (!Number.isFinite(leader.monthMa5)) return "-";
+  return `${leader.monthAboveMa5 ? "위에 있음" : "아래에 있음"}, ${leader.monthMa5Rising ? "선이 오르는 중" : "선이 오르지 않음"}`;
+}
+
+// The parts have no column: the one the list is sorted by shows under the total.
+const PARTS = {
+  trendScore: ["장기추세", 30],
+  relativeStrengthScore: ["상대강도 점수", 30],
+  highRetentionScore: ["고점 유지", 20],
+  persistenceScore: ["추세 지속", 20]
 };
 
-const MARKETS = ["KOSPI", "KOSDAQ"];
-
-function reboundLabel(row) {
-  return row.confirmation?.reboundState?.label ?? row.scout?.status ?? "계산불가";
+function partText(leader, key) {
+  const [label, max] = PARTS[key] ?? [];
+  return label ? `<span class="sub part">${label} ${points(leader[key], max)}</span>` : "";
 }
 
-function marketRows(market) {
-  const query = state.query.trim().toLowerCase();
-  const rows = [...(state.data?.rows?.[market] ?? [])].filter((row) => !query || row.name.toLowerCase().includes(query) || row.code.includes(query));
-  const direction = state.sortDirection === "asc" ? 1 : -1;
-  return rows.sort((a, b) => {
-    if (state.sortKey === "name") return String(a.name).localeCompare(String(b.name), "ko") * direction;
-    const value = (row) => {
-      if (state.sortKey === "rank") return row.leader?.rank ?? Number.POSITIVE_INFINITY;
-      return Number(row.leader?.[state.sortKey]);
-    };
-    const av = value(a);
-    const bv = value(b);
-    const safeA = Number.isFinite(av) ? av : (direction === 1 ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY);
-    const safeB = Number.isFinite(bv) ? bv : (direction === 1 ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY);
-    return (safeA - safeB) * direction || (b.leader?.score ?? -1) - (a.leader?.score ?? -1);
-  });
-}
-
-function aggregateSummary() {
-  const kospi = state.data?.summary?.kospi ?? {};
-  const kosdaq = state.data?.summary?.kosdaq ?? {};
-  const sum = (key) => Number(kospi[key] ?? 0) + Number(kosdaq[key] ?? 0);
-  return {
-    count: sum("count"),
-    calculable: sum("calculable"),
-    a: sum("a"),
-    b: sum("b"),
-    c: sum("c"),
-    d: sum("d"),
-    unavailable: sum("unavailable")
-  };
-}
-
-function renderMetrics() {
-  const data = aggregateSummary();
-  const cards = [
-    ["A 핵심 주도주", `${data.a}개`, "KOSPI+KOSDAQ · 85~100점", "positive"],
-    ["B 준주도주", `${data.b}개`, "KOSPI+KOSDAQ · 70~84점", "watch-text"],
-    ["C 중립", `${data.c}개`, "KOSPI+KOSDAQ · 50~69점", ""],
-    ["D 약세", `${data.d}개`, `계산불가 ${data.unavailable}개`, "negative"]
+function renderCells(row, sortKey) {
+  const leader = row.leader ?? {};
+  return [
+    cell("주도력", `<b class="score">${points(leader.score)}</b>`, { sub: gradeName(leader) + partText(leader, sortKey), core: true, sort: "score" }),
+    cell("상대강도", points(row.scout?.rs20), { core: true, sort: "rs20" }),
+    cell("52주 고점 대비", fromHigh(leader.drawdown52wPct), { core: true, sort: "drawdown52wPct" }),
+    cell("60일 등락", signed(leader.ret60), { sort: "ret60" }),
+    cell("120일 등락", signed(leader.ret120), { cls: "extra" }),
+    cell("진입 타이밍", points(row.combined?.score), { sub: timingLabel(row) }),
+    cell("반등 상태", stateText(row), { cls: "l" }),
+    cell("통과한 전략", strategyNames(row, "-"), { cls: "l extra strategies" })
   ];
-  document.querySelector("#leaderMetrics").innerHTML = cards.map(([label, value, sub, cls]) => `
-    <article class="metric"><div class="label">${label}</div><div class="value ${cls}">${value}</div><div class="sub">${sub}</div></article>
-  `).join("");
 }
 
-function renderSummary() {
-  const data = aggregateSummary();
-  const cards = [
-    ["전체", data.count, "KOSPI+KOSDAQ"],
-    ["계산 가능", data.calculable, "252거래일 이상"],
-    ["A+B", data.a + data.b, "주도주 우선군"],
-    ["계산불가", data.unavailable, "가격 이력 부족"]
-  ];
-  document.querySelector("#leaderSummary").innerHTML = cards.map(([label, value, sub]) => `
-    <div class="mini-metric"><span>${label}</span><b>${value}개</b><small>${sub}</small></div>
-  `).join("");
-}
-
-function renderSortState() {
-  document.querySelectorAll("[data-leader-sort]").forEach((button) => button.classList.toggle("active", button.dataset.leaderSort === state.sortKey));
-  document.querySelectorAll("[data-leader-sort-icon]").forEach((icon) => {
-    icon.textContent = icon.dataset.leaderSortIcon === state.sortKey ? (state.sortDirection === "desc" ? "↓" : "↑") : "↕";
-  });
-}
-
-function renderRow(row) {
+function renderDetail(row) {
   const leader = row.leader ?? {};
   const scout = row.scout ?? {};
-  const combined = row.combined ?? {};
-  const leaderText = Number.isFinite(leader.score) ? `${leader.score} ${leader.grade}` : "계산불가";
   return `
-    <tr>
-      <td><b class="rank-main">${leader.rank ?? "–"}</b><div class="cell-sub">${leader.total ? `${leader.total}개 중` : "순위 없음"}</div></td>
-      <td>${stockLink(row, "stock-link stock-name")}<div class="cell-sub">${row.code} · ${price(row.price)}</div></td>
-      <td><span class="leader-badge ${leaderTone(leader.grade)}">${leaderText}</span></td>
-      <td><b>${leader.trendScore ?? "-"}/30</b><div class="cell-sub">MA20·60·120</div></td>
-      <td><b>${leader.relativeStrengthScore ?? "-"}/30</b><div class="cell-sub">20·60·120일 백분위</div></td>
-      <td><b>${leader.highRetentionScore ?? "-"}/20</b><div class="cell-sub">고점 ${price(leader.high52w)}</div></td>
-      <td><b>${leader.persistenceScore ?? "-"}/20</b><div class="cell-sub">월5선 ${leader.monthAboveMa5 ? "위" : "아래"} · ${leader.monthMa5Rising ? "상승" : "비상승"}</div></td>
-      <td><b>${pct(leader.drawdown52wPct)}</b></td>
-      <td><b>${pct(leader.ret60)}</b><div class="cell-sub">120일 ${pct(leader.ret120)}</div></td>
-      <td><span class="badge ${combined.tone === "buy" ? "buy" : combined.tone === "danger" ? "danger" : "hold"}">${combined.label ?? "관망"}</span><div class="cell-sub">${combined.rank ? `종합 ${combined.rank}위 · ${combined.score}점` : "종합 순위권 밖"}</div></td>
-      <td><span class="badge ${row.confirmation?.reboundState?.tone ?? "hold"}">${reboundLabel(row)}</span><div class="cell-sub">멈춤 ${scout.stabilizeScore ?? "-"} · 위험 ${scout.riskScore ?? "-"}</div></td>
-      <td><div class="judgement-line">거래강도 ${row.supply?.liquidityScore ?? 0}</div><div class="strategy-badges">${confirmationBadges(row)}</div><div class="cell-sub">${leader.decision ?? "가격 이력 확인 필요"}</div></td>
-    </tr>
-  `;
+    <p>${escapeHtml(plainWords(leader.decision ?? "가격 이력을 확인해야 합니다."))}</p>
+    <div class="detail-grid">
+      ${pairs("주도력 구성", [
+        ["장기추세 점수", points(leader.trendScore, 30)],
+        ["상대강도 점수", points(leader.relativeStrengthScore, 30)],
+        ["고점 유지 점수", points(leader.highRetentionScore, 20)],
+        ["추세 지속 점수", points(leader.persistenceScore, 20)],
+        ["주도 순위", leaderRank(row) ? `${leader.total}종목 중 ${leaderRank(row)}위` : "순위 없음"]
+      ])}
+      ${pairs("가격 흐름", [
+        ["상대강도", points(scout.rs20)],
+        ["52주 고점", price(leader.high52w)],
+        ["52주 고점 대비", fromHigh(leader.drawdown52wPct)],
+        ["60일 등락", signed(leader.ret60)],
+        ["120일 등락", signed(leader.ret120)],
+        ["월봉 5개월선", monthlyTrend(leader)]
+      ])}
+      ${pairs("다른 화면의 판정", [
+        ["진입 타이밍", `${points(row.combined?.score)}, ${timingLabel(row)}<span class="sub">${timingRank(row)}</span>`],
+        ["반등 상태", stateText(row)],
+        ["하락 멈춤", points(scout.stabilizeScore)],
+        ["위험", risk(scout)],
+        ["거래강도", row.supply?.liquidityScore ?? 0],
+        ["통과한 전략", strategyNames(row, "없음")]
+      ])}
+    </div>`;
 }
 
-function marketDivider(market, count) {
-  return `<tr class="market-table-divider ${market.toLowerCase()}"><td colspan="12"><b>${market}</b><span> · ${count}종목 · 각 시장 안에서 현재 정렬 기준 적용</span></td></tr>`;
+function renderFacts(data, markets) {
+  const sum = (key) => markets.reduce((total, market) => total + Number(data.summary?.[market.toLowerCase()]?.[key] ?? 0), 0);
+  fillFacts({
+    leaders: `${sum("a") + sum("b")}종목`,
+    leadersSub: `A ${sum("a")}, B ${sum("b")}`,
+    neutral: `${sum("c")}종목`,
+    weak: `${sum("d")}종목`,
+    total: `${sum("count")}종목`,
+    totalSub: `계산 가능 ${sum("calculable")}, 계산 못 함 ${sum("unavailable")}`
+  });
 }
 
-function renderRows() {
-  const sections = MARKETS.map((market) => ({ market, rows: marketRows(market) }));
-  const allRows = sections.flatMap((section) => section.rows);
-  document.querySelector("#leaderCards").innerHTML = "";
-  document.querySelector("#leaderRows").innerHTML = allRows.length
-    ? sections.map(({ market, rows }) => `${marketDivider(market, rows.length)}${rows.map(renderRow).join("")}`).join("")
-    : `<tr><td colspan="12" class="loading">표시할 종목이 없습니다.</td></tr>`;
-}
-
-function render() {
-  const asOf = state.data?.asOf ? new Date(state.data.asOf).toLocaleString("ko-KR") : "-";
-  const errors = state.data?.errors?.length ? ` · 일부 실패 ${state.data.errors.length}건` : "";
-  const kospiCount = state.data?.rows?.KOSPI?.length ?? 0;
-  const kosdaqCount = state.data?.rows?.KOSDAQ?.length ?? 0;
-  document.querySelector("#leaderStatus").textContent = `KOSPI ${kospiCount} · KOSDAQ ${kosdaqCount} 연속 표시 · ${asOf}${errors}`;
-  renderMetrics();
-  renderSummary();
-  renderSortState();
-  renderRows();
-}
-
-async function loadLeader(force = false) {
-  document.querySelector("#leaderStatus").textContent = "KOSPI·KOSDAQ 주도주를 한 번에 불러오는 중입니다.";
-  state.data = await fetchJson(`/api/leader?market=ALL&limit=100${force ? `&t=${Date.now()}` : ""}`, { timeoutMs: 300000 });
-  render();
-}
-
-document.querySelectorAll("[data-leader-sort]").forEach((button) => button.addEventListener("click", () => {
-  const key = button.dataset.leaderSort;
-  if (state.sortKey === key) state.sortDirection = state.sortDirection === "desc" ? "asc" : "desc";
-  else {
-    state.sortKey = key;
-    state.sortDirection = key === "name" || key === "rank" ? "asc" : "desc";
-  }
-  renderSortState();
-  renderRows();
-}));
-
-document.querySelector("#leaderSearch").addEventListener("input", (event) => {
-  state.query = event.target.value;
-  renderRows();
-});
-
-document.querySelector("#refreshBtn").addEventListener("click", () => loadLeader(true).catch((error) => document.querySelector("#leaderStatus").textContent = error.message));
-document.querySelector("#refreshLeader").addEventListener("click", () => loadLeader(true).catch((error) => document.querySelector("#leaderStatus").textContent = error.message));
-
-loadLeader(false).catch((error) => {
-  document.querySelector("#leaderStatus").textContent = error.message;
-  document.querySelector("#leaderRows").innerHTML = `<tr><td colspan="12" class="loading">${escapeHtml(error.message)}</td></tr>`;
+rankingPage({
+  what: "주도 순위를",
+  url: "/api/leader?market=ALL&limit=100",
+  initialSort: { sortKey: "score", sortDirection: "desc" },
+  ascendingFirst: ["name", "rank"],
+  rowsOf: (data, market) => data?.rows?.[market] ?? [],
+  rankOf: leaderRank,
+  sortValue: (row, key) => {
+    if (key === "rank") return leaderRank(row);
+    return key === "rs20" ? row.scout?.rs20 : row.leader?.[key];
+  },
+  // The rank already orders by score and settles equal scores.
+  tieBreak: (a, b) => (leaderRank(a) ?? 9999) - (leaderRank(b) ?? 9999),
+  renderCells,
+  renderDetail,
+  renderFacts
 });
