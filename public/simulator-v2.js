@@ -1,62 +1,39 @@
 import { fetchJson } from "./lib/api.js";
-import { finite, pct, price, stockLink, toneClass } from "./lib/format.js";
+import { momentText, escapeHtml, finite, fmtInt, pct, pctTone, plainPct, price, stockLink } from "./lib/format.js";
+import { clearFailure, day, emptyRow, factList, fillRows, pctPoint, showFailure, updateMore, whenOpened } from "./simulator-view.js";
+import { COHORTS, agreementText, marketName, plainWords } from "./lib/words.js";
 
-const COHORTS = [
-  { id: "actual", label: "✅ 진입판정" },
-  { id: "core", label: "🔥 핵심후보" },
-  { id: "strong", label: "⭐ 강한후보" }
-];
+const UNIVERSES = {
+  "screener-v1-mcap100-vol30": "시장마다 시가총액 상위 100종목과 거래량 상위 30종목",
+  "legacy-unversioned": "범위를 적지 않은 예전 기록"
+};
 const HORIZONS = [0, 1, 3, 5, 10, 20];
 const PORTFOLIO_HORIZONS = [5, 10, 20];
 const PAGE_SIZE = 100;
+const SHOW_ROWS = 20;
 
 const state = {
   model: null,
   rows: [],
+  shown: SHOW_ROWS,
+  requested: false,
   loading: false
 };
 
-function cohortBadges(row) {
-  return COHORTS.filter((cohort) => row[cohort.id])
-    .map((cohort) => `<span class="strategy-badge buy">${cohort.label}</span>`)
-    .join("");
-}
-
 function horizonLabel(horizon) {
-  return horizon === 0 ? "0D" : `${horizon}D`;
+  return horizon === 0 ? "산 날" : `${horizon}일 뒤`;
 }
 
-function ensureEnhancedPanels() {
-  const metrics = document.querySelector("#simV2Metrics");
-  if (!metrics || document.querySelector("#simV2Health")) return;
-  metrics.insertAdjacentHTML("afterend", `
-    <section class="notice" id="simV2Health"></section>
-    <section class="sim-panel">
-      <div class="section-title"><div><h2>실제운용 포트폴리오 시뮬레이션</h2><p>동일 종목 중복진입 금지 · 최대 10종목 · 1억원 기준. ✅ 진입판정은 ACTIONABLE_ALL 규칙 전체이며 아래 V1 실제체결 장부와는 별도입니다. 실현손익 기준 MDD입니다.</p></div></div>
-      <div class="table-wrap"><table class="sim-table"><thead><tr><th>후보군</th><th>5D</th><th>10D</th><th>20D</th></tr></thead><tbody id="simV2Portfolio"></tbody></table></div>
-    </section>
-    <section class="sim-panel">
-      <div class="section-title"><div><h2>체결·비용 강건성</h2><p>다음날 시가 갭과 기존 순수익에 추가 비용 +0.2%/+0.5%를 가정한 스트레스 결과입니다.</p></div></div>
-      <div class="table-wrap"><table class="sim-table"><thead><tr><th>후보군</th><th>진입갭</th><th>5D 기본</th><th>+0.2%</th><th>+0.5%</th><th>지수대비</th><th>일별 바스켓</th></tr></thead><tbody id="simV2Robustness"></tbody></table></div>
-    </section>
-    <section class="sim-panel">
-      <div class="section-title"><div><h2>시장국면별 성과</h2><p>KOSPI/KOSDAQ 지수의 신호일 이전 20거래일 흐름과 변동성으로 상승·중립·하락·고변동을 나눕니다.</p></div></div>
-      <div class="table-wrap"><table class="sim-table"><thead><tr><th>후보군 / 국면</th><th>신호일</th><th>5D</th><th>10D</th><th>20D</th></tr></thead><tbody id="simV2Regimes"></tbody></table></div>
-    </section>
-  `);
+function toned(value) {
+  return `<b class="${pctTone(value)}">${pct(value)}</b>`;
+}
 
-  const cohortHead = document.querySelector("#simV2Cohorts")?.closest("table")?.querySelector("thead tr");
-  if (cohortHead) cohortHead.innerHTML = `<th>후보군</th>${HORIZONS.map((horizon) => `<th>${horizonLabel(horizon)}</th>`).join("")}`;
+function tonedPoint(value) {
+  return `<b class="${pctTone(value)}">${pctPoint(value)}</b>`;
+}
 
-  const rowHead = document.querySelector("#simV2Rows")?.closest("table")?.querySelector("thead tr");
-  if (rowHead) rowHead.innerHTML = `
-    <th>신호일</th><th>종목/후보군</th><th>신호→진입/갭</th><th>당시 전략·계열</th><th>시장국면</th>
-    ${HORIZONS.map((horizon) => `<th>${horizonLabel(horizon)}</th>`).join("")}
-    <th>진행</th><th>MFE/MAE</th><th>5D 지수대비</th>`;
-
-  const recentPanel = document.querySelector("#simV2Rows")?.closest(".sim-panel");
-  recentPanel?.insertAdjacentHTML("beforeend", `<div class="top-actions" style="justify-content:center;margin-top:12px"><button id="simV2More" class="ghost-btn" type="button">이전 기록 더 보기</button></div>`);
-  document.querySelector("#simV2More")?.addEventListener("click", () => loadV2({ append: true }).catch(renderFailure));
+function cohortName(cohort, sub = "") {
+  return `<td class="l"><b>${cohort.label}</b>${sub ? `<span class="sub">${sub}</span>` : ""}</td>`;
 }
 
 function fetchV2(offset = 0) {
@@ -66,116 +43,117 @@ function fetchV2(offset = 0) {
 
 async function loadV2({ append = false } = {}) {
   if (state.loading) return;
+  state.requested = true;
   state.loading = true;
-  const status = document.querySelector("#simV2Status");
-  if (status) status.textContent = append ? "이전 OOS 기록을 더 불러오는 중입니다." : "전체 OOS 원자료에서 시뮬레이션 통계를 계산 중입니다.";
   try {
-    const offset = append ? state.rows.length : 0;
-    const model = await fetchV2(offset);
+    const model = await fetchV2(append ? state.rows.length : 0);
     state.model = model;
     state.rows = append ? [...state.rows, ...(model.rows ?? [])] : [...(model.rows ?? [])];
-    renderV2(model);
+    clearFailure("#evidenceFailure");
+    clearFailure("#healthFailure");
+    clearFailure("#recordsFailure");
+    renderV2(model, append);
   } finally {
     state.loading = false;
   }
 }
 
+function healthText(health) {
+  if (health.status === "good") return "정상";
+  return health.status === "warn" ? "확인 필요" : "기록 대기";
+}
+
 function renderMetrics(model) {
   const health = model.health ?? {};
-  const metrics = [
-    ["V2 전체 누적 신호", `${model.meta?.totalCandidateRows ?? 0}건`, `전체 OOS 통계 · 화면 ${state.rows.length}건`, "watch-text"],
-    ["🔥 핵심", `${model.cohorts?.core?.trades ?? 0}건`, `독립 신호일 ${model.cohorts?.core?.signalDays ?? 0} · 5D ${pct(model.cohorts?.core?.horizons?.["5"]?.trades?.avgReturnPct)}`, toneClass(model.cohorts?.core?.horizons?.["5"]?.trades?.avgReturnPct)],
-    ["⭐ 강한", `${model.cohorts?.strong?.trades ?? 0}건`, `독립 신호일 ${model.cohorts?.strong?.signalDays ?? 0} · 5D ${pct(model.cohorts?.strong?.horizons?.["5"]?.trades?.avgReturnPct)}`, toneClass(model.cohorts?.strong?.horizons?.["5"]?.trades?.avgReturnPct)],
-    ["데이터 건강", health.status === "good" ? "정상" : health.status === "warn" ? "확인필요" : "대기", `확정누락 ${health.missingSnapshotDates?.length ?? 0}일 · 미검증 ${health.unverifiedNoRecordDates?.length ?? 0}일 · 동결 ${pct(health.frozenConsensusCoveragePct)}`, health.status === "good" ? "positive" : "watch-text"]
-  ];
-  document.querySelector("#simV2Metrics").innerHTML = metrics.map(([label, value, sub, cls = ""]) => `
-    <article class="metric"><div class="label">${label}</div><div class="value ${cls}">${value}</div><div class="sub">${sub}</div></article>
-  `).join("");
+  const cohortFact = (id, label) => {
+    const stat = model.cohorts?.[id] ?? {};
+    return [label, `${fmtInt.format(stat.trades ?? 0)}건`, `신호가 나온 날 ${stat.signalDays ?? 0}일, 5일 뒤 ${toned(stat.horizons?.["5"]?.trades?.avgReturnPct)}`];
+  };
+  const box = document.querySelector("#simV2Metrics");
+  box.classList.remove("loading");
+  box.innerHTML = factList([
+    ["쌓인 신호", `${fmtInt.format(model.meta?.totalCandidateRows ?? 0)}건`, `최근 신호 ${day(model.meta?.latestSignalDate)}`],
+    cohortFact("core", "핵심 후보"),
+    cohortFact("strong", "강한 후보"),
+    ["자료 상태", healthText(health), `기록이 빠진 거래일 ${health.missingSnapshotDates?.length ?? 0}일`, health.status === "warn" ? "warn-text" : ""]
+  ]);
+}
+
+function dayList(dates) {
+  if (!dates.length) return "없음";
+  const recent = dates.slice(-5);
+  return `${dates.length}일 (${recent.length < dates.length ? "최근 5일은 " : ""}${recent.map(day).join(", ")})`;
 }
 
 function renderHealth(model) {
   const health = model.health ?? {};
-  const missing = health.missingSnapshotDates ?? [];
-  const unverified = health.unverifiedNoRecordDates ?? [];
   const indexDates = health.indexLastDate ?? {};
-  const node = document.querySelector("#simV2Health");
-  if (!node) return;
-  const ok = health.status === "good";
-  node.innerHTML = `
-    <strong>${ok ? "🟢 자동수집 상태 정상" : health.status === "empty" ? "⚪ OOS 기록 대기" : "🟠 자동수집 상태 확인 필요"}</strong>
-    <span>최근 신호 ${health.lastSignalDate ?? "-"} · 마지막 스냅샷 ${health.lastSnapshotAt ? new Date(health.lastSnapshotAt).toLocaleString("ko-KR") : "-"} · 마지막 성과평가 ${health.lastEvaluatedAt ? new Date(health.lastEvaluatedAt).toLocaleString("ko-KR") : "-"}</span>
-    <span>스냅샷 확정누락 ${missing.length}일${missing.length ? ` (${missing.slice(-5).join(", ")})` : ""} · 미검증 ${unverified.length}일${unverified.length ? ` (${unverified.slice(-5).join(", ")})` : ""} · 오류라인 ${health.invalidLines ?? 0} · 전략/계열 동결 ${pct(health.frozenConsensusCoveragePct)} · 0D 보강 ${pct(health.entryDayCoveragePct)}</span>
-    <span>실제지수 저장 KOSPI ${indexDates.KOSPI ?? "-"} · KOSDAQ ${indexDates.KOSDAQ ?? "-"} · 지수검증 ${health.indexBenchmarkReady ? "정상" : "대기/불완전"} · 유니버스 ${Object.keys(model.meta?.universeVersions ?? {}).join(" / ") || "legacy"}</span>`;
+  document.querySelector("#simV2Health").innerHTML = [
+    ["자동 기록 상태", healthText(health)],
+    ["최근 신호", day(health.lastSignalDate)],
+    ["마지막으로 신호를 저장한 때", momentText(health.lastSnapshotAt)],
+    ["마지막으로 성과를 계산한 때", momentText(health.lastEvaluatedAt)],
+    ["기록이 빠진 거래일", dayList(health.missingSnapshotDates ?? [])],
+    ["거래일인지 확인하지 못한 날", dayList(health.unverifiedNoRecordDates ?? [])],
+    ["읽지 못한 줄", `${health.invalidLines ?? 0}줄`],
+    ["신호 당시 조건을 저장한 비율", plainPct(health.frozenConsensusCoveragePct)],
+    ["산 날 결과가 있는 비율", plainPct(health.entryDayCoveragePct)],
+    ["지수 자료", `코스피 ${day(indexDates.KOSPI)}, 코스닥 ${day(indexDates.KOSDAQ)}까지 저장, 비교 ${health.indexBenchmarkReady ? "가능" : "아직 불완전"}`],
+    ["살펴본 종목 범위", Object.entries(model.meta?.universeVersions ?? {}).map(([id, count]) => `${UNIVERSES[id] ?? id} ${fmtInt.format(count)}건`).join(", ") || "예전 방식"]
+  ].map(([term, text]) => `<dt>${term}</dt><dd>${escapeHtml(text)}</dd>`).join("");
 }
 
 function renderCohortSummary(model) {
   document.querySelector("#simV2Cohorts").innerHTML = COHORTS.map((cohort) => {
     const stat = model.cohorts?.[cohort.id] ?? {};
     const cells = HORIZONS.map((horizon) => {
-      const block = stat.horizons?.[String(horizon)] ?? {};
-      const trades = block.trades ?? {};
-      const days = block.signalDays ?? {};
-      return `<td><b class="${toneClass(trades.avgReturnPct)}">${pct(trades.avgReturnPct)}</b><div class="cell-sub">종목 승 ${pct(trades.winRatePct)} · n=${trades.n ?? 0}</div><div class="cell-sub">일별 ${pct(days.avgReturnPct)} · d=${days.n ?? 0}</div></td>`;
+      const { trades = {}, signalDays = {} } = stat.horizons?.[String(horizon)] ?? {};
+      return `<td data-label="${horizonLabel(horizon)}">${toned(trades.avgReturnPct)}<span class="sub">승률 ${plainPct(trades.winRatePct)}, ${fmtInt.format(trades.n ?? 0)}건</span><span class="sub">신호일 평균 ${pct(signalDays.avgReturnPct)}, ${signalDays.n ?? 0}일</span></td>`;
     }).join("");
-    return `<tr><td><b>${cohort.label}</b><div class="cell-sub">누적 ${stat.trades ?? 0} · 신호일 ${stat.signalDays ?? 0} · 진행 ${stat.pending ?? 0}</div></td>${cells}</tr>`;
+    return `<tr>${cohortName(cohort, `쌓인 신호 ${fmtInt.format(stat.trades ?? 0)}건, 신호가 나온 날 ${stat.signalDays ?? 0}일, 진행 중 ${fmtInt.format(stat.pending ?? 0)}건`)}${cells}</tr>`;
   }).join("");
 }
 
 function renderPortfolio(model) {
-  const body = document.querySelector("#simV2Portfolio");
-  if (!body) return;
-  body.innerHTML = COHORTS.map((cohort) => {
+  document.querySelector("#simV2Portfolio").innerHTML = COHORTS.map((cohort) => {
     const cells = PORTFOLIO_HORIZONS.map((horizon) => {
       const p = model.portfolio?.[cohort.id]?.[String(horizon)] ?? {};
-      return `<td><b class="${toneClass(p.totalReturnPct)}">${pct(p.totalReturnPct)}</b><div class="cell-sub">MDD ${pct(p.realizedMaxDrawdownPct)} · ${p.completedTrades ?? 0}건</div><div class="cell-sub">중복skip ${p.skippedDuplicate ?? 0} · 용량skip ${p.skippedCapacity ?? 0} · 현금skip ${p.skippedCash ?? 0}</div><div class="cell-sub">최대 동시 ${p.peakPositions ?? 0}종목</div></td>`;
+      return `<td class="wide" data-label="${horizon}일 보유">${toned(p.totalReturnPct)}<span class="sub">최대 하락폭 ${pct(p.realizedMaxDrawdownPct)}, 끝난 거래 ${p.completedTrades ?? 0}건, 동시에 최대 ${p.peakPositions ?? 0}종목</span><span class="sub">사지 못한 신호: 이미 보유 ${p.skippedDuplicate ?? 0}, 자리 없음 ${p.skippedCapacity ?? 0}, 현금 부족 ${p.skippedCash ?? 0}</span></td>`;
     }).join("");
-    return `<tr><td><b>${cohort.label}</b><div class="cell-sub">초기 1억원 · 최대 10종목</div></td>${cells}</tr>`;
+    return `<tr>${cohortName(cohort)}${cells}</tr>`;
   }).join("");
 }
 
 function renderRobustness(model) {
-  const body = document.querySelector("#simV2Robustness");
-  if (!body) return;
-  body.innerHTML = COHORTS.map((cohort) => {
+  document.querySelector("#simV2Robustness").innerHTML = COHORTS.map((cohort) => {
     const stat = model.cohorts?.[cohort.id] ?? {};
-    const five = stat.horizons?.["5"] ?? {};
-    const trade = five.trades ?? {};
-    const days = five.signalDays ?? {};
+    const { trades = {}, signalDays = {} } = stat.horizons?.["5"] ?? {};
+    const stressed = (extra) => {
+      const block = trades.stress?.[extra] ?? {};
+      return `<td data-label="비용 ${extra}% 더">${toned(block.avgReturnPct)}<span class="sub">승률 ${plainPct(block.winRatePct)}</span></td>`;
+    };
     return `<tr>
-      <td><b>${cohort.label}</b><div class="cell-sub">갭 표본 ${stat.gap?.n ?? 0}</div></td>
-      <td><b>${pct(stat.gap?.avgPct)}</b><div class="cell-sub">+5%↑ ${pct(stat.gap?.gapUp5Pct)} · -5%↓ ${pct(stat.gap?.gapDown5Pct)}</div></td>
-      <td><b class="${toneClass(trade.avgReturnPct)}">${pct(trade.avgReturnPct)}</b><div class="cell-sub">승 ${pct(trade.winRatePct)}</div></td>
-      <td><b class="${toneClass(trade.stress?.["0.2"]?.avgReturnPct)}">${pct(trade.stress?.["0.2"]?.avgReturnPct)}</b><div class="cell-sub">승 ${pct(trade.stress?.["0.2"]?.winRatePct)}</div></td>
-      <td><b class="${toneClass(trade.stress?.["0.5"]?.avgReturnPct)}">${pct(trade.stress?.["0.5"]?.avgReturnPct)}</b><div class="cell-sub">승 ${pct(trade.stress?.["0.5"]?.winRatePct)}</div></td>
-      <td><b class="${toneClass(trade.avgIndexExcessReturnPct)}">${pct(trade.avgIndexExcessReturnPct)}</b><div class="cell-sub">KOSPI/KOSDAQ 실제지수</div></td>
-      <td><b class="${toneClass(days.avgReturnPct)}">${pct(days.avgReturnPct)}</b><div class="cell-sub">신호일 d=${days.n ?? 0} · ${days.confidenceLabel ?? "-"}</div><div class="cell-sub">95% CI ${pct(days.ci95LowPct)} ~ ${pct(days.ci95HighPct)}</div></td>
+      ${cohortName(cohort, `시가 차이를 잰 신호 ${fmtInt.format(stat.gap?.n ?? 0)}건`)}
+      <td class="wide" data-label="시가 차이"><b>${pct(stat.gap?.avgPct)}</b><span class="sub">5% 넘게 오른 비율 ${plainPct(stat.gap?.gapUp5Pct)}, 내린 비율 ${plainPct(stat.gap?.gapDown5Pct)}</span></td>
+      <td data-label="5일 뒤">${toned(trades.avgReturnPct)}<span class="sub">승률 ${plainPct(trades.winRatePct)}</span></td>
+      ${stressed("0.2")}
+      ${stressed("0.5")}
+      <td data-label="지수 대비">${tonedPoint(trades.avgIndexExcessReturnPct)}<span class="sub">같은 시장 지수</span></td>
+      <td class="pair" data-label="신호일 평균">${toned(signalDays.avgReturnPct)}<span class="sub">${signalDays.n ?? 0}일, ${escapeHtml(signalDays.confidenceLabel ?? "-")}</span><span class="sub">95% 범위 ${pct(signalDays.ci95LowPct)} ~ ${pct(signalDays.ci95HighPct)}</span></td>
     </tr>`;
   }).join("");
 }
 
 function renderRegimes(model) {
-  const body = document.querySelector("#simV2Regimes");
-  if (!body) return;
-  const rows = [];
-  for (const cohort of COHORTS) {
-    for (const regime of model.cohorts?.[cohort.id]?.regimes ?? []) {
-      rows.push(`<tr>
-        <td><b>${cohort.label}</b><div class="cell-sub">${regime.label}</div></td>
-        <td>${regime.signalDays ?? 0}일<div class="cell-sub">${regime.trades ?? 0}건</div></td>
-        ${[5, 10, 20].map((horizon) => {
-          const block = regime.horizons?.[String(horizon)] ?? {};
-          return `<td><b class="${toneClass(block.avgReturnPct)}">${pct(block.avgReturnPct)}</b><div class="cell-sub">승 ${pct(block.winRatePct)} · n=${block.n ?? 0}</div></td>`;
-        }).join("")}
-      </tr>`);
-    }
-  }
-  body.innerHTML = rows.join("") || `<tr><td colspan="5" class="loading">지수 이력이 쌓이면 시장국면별 성과가 표시됩니다.</td></tr>`;
-}
-
-function horizonCell(row, horizon) {
-  const outcome = row.outcomesV2?.[String(horizon)];
-  if (!outcome) return "-";
-  return `<b class="${toneClass(outcome.netReturnPct)}">${pct(outcome.netReturnPct)}</b>`;
+  const rows = COHORTS.flatMap((cohort) => (model.cohorts?.[cohort.id]?.regimes ?? []).map((regime) => `<tr>
+    ${cohortName(cohort, escapeHtml(regime.label))}
+    <td data-label="신호일" class="wide">${regime.signalDays ?? 0}일<span class="sub">${fmtInt.format(regime.trades ?? 0)}건</span></td>
+    ${PORTFOLIO_HORIZONS.map((horizon) => {
+      const block = regime.horizons?.[String(horizon)] ?? {};
+      return `<td data-label="${horizonLabel(horizon)}">${toned(block.avgReturnPct)}<span class="sub">승률 ${plainPct(block.winRatePct)}, ${fmtInt.format(block.n ?? 0)}건</span></td>`;
+    }).join("")}
+  </tr>`));
+  document.querySelector("#simV2Regimes").innerHTML = rows.join("") || emptyRow(5, "지수 기록이 쌓이면 시장 상황별 결과를 보여 줍니다.");
 }
 
 function latestExcursion(row) {
@@ -187,61 +165,109 @@ function latestExcursion(row) {
   return { horizon: null, mfePct: null, maePct: null };
 }
 
-function renderRecentRows(model) {
-  const rows = state.rows;
-  const body = document.querySelector("#simV2Rows");
-  if (!body) return;
-  body.innerHTML = rows.length ? rows.map((row) => {
-    const excursion = latestExcursion(row);
-    const strategyText = row.strategyCount || row.axisCount ? `${row.strategyCount}전략 · ${row.axisCount}계열` : "전략 계산 없음";
-    const axes = row.axisLabels?.length ? row.axisLabels.join(" · ") : "-";
-    const matched = row.strategyNames?.length ? row.strategyNames.slice(0, 6).join(" · ") : "-";
-    const live = row.status !== "COMPLETE" && row.live ? pct(row.live.currentReturnPct) : "완료";
-    const fiveIndex = row.outcomesV2?.["5"]?.indexExcessReturnPct;
-    return `<tr>
-      <td>${row.signalDate}<div class="cell-sub">${row.market}</div></td>
-      <td>${stockLink(row)}<div class="cell-sub">${row.code}</div><div class="strategy-badges">${cohortBadges(row)}</div></td>
-      <td>${price(row.signalPrice)}<div class="cell-sub">→ ${price(row.entryOpen)} · 갭 ${pct(row.entryGapPct)}</div></td>
-      <td><b>${strategyText}</b><div class="cell-sub">${axes}</div><div class="cell-sub" title="${matched}">${matched}</div><div class="cell-sub">정의 ${row.frozenConsensus?.source === "frozen" ? "당시 동결" : "legacy 재구성"}</div></td>
-      <td><b>${row.regime?.label ?? "-"}</b><div class="cell-sub">20D ${pct(row.regime?.ret20)} · 변동 ${pct(row.regime?.vol20)}</div></td>
-      ${HORIZONS.map((horizon) => `<td>${horizonCell(row, horizon)}</td>`).join("")}
-      <td><b class="${toneClass(row.live?.currentReturnPct)}">${live}</b><div class="cell-sub">${row.entryDate ?? "진입 대기"}</div></td>
-      <td><b>${excursion.horizon === null ? "-" : horizonLabel(excursion.horizon)}</b><div class="cell-sub">MFE ${pct(excursion.mfePct)} · MAE ${pct(excursion.maePct)}</div></td>
-      <td><b class="${toneClass(fiveIndex)}">${pct(fiveIndex)}</b><div class="cell-sub">유니버스대비 ${pct(row.outcomesV2?.["5"]?.excessReturnPct)}</div></td>
-    </tr>`;
-  }).join("") : `<tr><td colspan="14" class="loading">아직 OOS 기반 Simulation V2 기록이 없습니다.</td></tr>`;
-
-  const more = document.querySelector("#simV2More");
-  if (more) {
-    const total = model.meta?.filteredRows ?? model.meta?.totalCandidateRows ?? 0;
-    more.hidden = state.rows.length >= total;
-    more.textContent = `이전 기록 더 보기 (${state.rows.length}/${total})`;
-  }
+function agreementCell(row) {
+  if (!row.strategyCount && !row.axisCount) return "계산한 전략 없음";
+  const axes = (row.axisLabels ?? []).map(plainWords).join(", ") || "-";
+  const names = (row.strategyNames ?? []).map(plainWords).join(", ") || "-";
+  const source = row.frozenConsensus?.source === "frozen" ? "신호 당시에 저장한 조건" : "예전 기록이라 다시 계산한 조건";
+  return `${agreementText(row)}<details class="lot-fold"><summary>조건 보기</summary><p class="sub">${escapeHtml(`계열: ${axes}`)}</p><p class="sub">${escapeHtml(`전략: ${names}`)}</p><p class="sub">${source}</p></details>`;
 }
 
-function renderV2(model) {
-  ensureEnhancedPanels();
+function notBoughtText(row) {
+  return row.signalDate === state.model.meta?.latestSignalDate ? "다음 거래일 시가에 삽니다" : "산 기록이 없습니다";
+}
+
+function boughtCells(row) {
+  const excursion = latestExcursion(row);
+  const running = row.status !== "COMPLETE" && row.live;
+  const fiveDays = row.outcomesV2?.["5"] ?? {};
+  const horizons = HORIZONS.map((horizon) => `<td data-label="${horizonLabel(horizon)}">${toned(row.outcomesV2?.[String(horizon)]?.netReturnPct)}</td>`).join("");
+  return `${horizons}
+    <td data-label="진행 중">${running ? toned(row.live.currentReturnPct) : row.status === "COMPLETE" ? "끝남" : "-"}<span class="sub">산 날 ${day(row.entryDate)}</span></td>
+    <td data-label="도중 최고와 최저">${excursion.horizon === null ? "-" : `${pct(excursion.mfePct)}, ${pct(excursion.maePct)}<span class="sub">${horizonLabel(excursion.horizon)}까지</span>`}</td>
+    <td data-label="5일 지수 대비">${tonedPoint(fiveDays.indexExcessReturnPct)}${finite(fiveDays.excessReturnPct) ? `<span class="sub">전체 종목 대비 ${pctPoint(fiveDays.excessReturnPct)}</span>` : ""}</td>`;
+}
+
+function recordRow(row) {
+  const chips = COHORTS.filter((cohort) => row[cohort.id]).map((cohort) => `<span class="chip">${cohort.label}</span>`).join(" ");
+  const prices = row.entryDate
+    ? `${price(row.signalPrice)} → ${price(row.entryOpen)}<span class="sub">시가 차이 ${pct(row.entryGapPct)}</span>`
+    : price(row.signalPrice);
+  return `<tr>
+    <td class="l">${stockLink(row, "name")}<span class="sub">${marketName(row.market)} ${escapeHtml(row.code)}</span>${chips}</td>
+    <td class="l day" data-label="신호일과 시장 상황">${day(row.signalDate)}, ${escapeHtml(row.regime?.label ?? "-")}<span class="sub">지수 20일 ${pct(row.regime?.ret20)}</span><span class="sub">흔들림 ${plainPct(row.regime?.vol20)}</span></td>
+    <td class="pair" data-label="${row.entryDate ? "신호가와 산 값" : "신호가"}">${prices}</td>
+    <td class="l wide" data-label="당시 겹친 조건">${agreementCell(row)}</td>
+    ${row.entryDate ? boughtCells(row) : `<td class="l wide muted" colspan="9">${notBoughtText(row)}</td>`}
+  </tr>`;
+}
+
+function totalRows() {
+  return state.model?.meta?.filteredRows ?? state.model?.meta?.totalCandidateRows ?? 0;
+}
+
+function renderRecords(append = false) {
+  fillRows(document.querySelector("#simV2Rows"), state.rows, {
+    shown: state.shown,
+    draw: recordRow,
+    empty: emptyRow(13, "아직 쌓인 기록이 없습니다. 장 마감 뒤 자동으로 쌓입니다."),
+    append
+  });
+  updateMore(document.querySelector("#simV2More"), Math.min(state.shown, state.rows.length), totalRows());
+}
+
+async function showMoreRecords() {
+  const more = document.querySelector("#simV2More");
+  const wanted = state.shown + SHOW_ROWS;
+  if (wanted > state.rows.length && state.rows.length < totalRows()) {
+    more.disabled = true;
+    try {
+      await loadV2({ append: true });
+    } catch (error) {
+      console.error(error);
+      const box = document.querySelector("#recordsFailure");
+      box.textContent = "다음 기록을 불러오지 못했습니다. 더 보기를 다시 눌러 주세요.";
+      box.hidden = false;
+      return;
+    } finally {
+      more.disabled = false;
+    }
+  }
+  state.shown = wanted;
+  renderRecords(true);
+}
+
+function renderV2(model, append = false) {
+  document.querySelector("#simV2Status").textContent = model.meta?.latestSignalDate
+    ? "신호가 나온 다음 거래일 시가에 샀을 때의 평균 수익률입니다. 비용을 뺀 값입니다."
+    : "아직 쌓인 신호가 없습니다. 장 마감 뒤 자동으로 쌓입니다.";
   renderMetrics(model);
   renderHealth(model);
   renderCohortSummary(model);
   renderPortfolio(model);
   renderRobustness(model);
   renderRegimes(model);
-  renderRecentRows(model);
-  const status = document.querySelector("#simV2Status");
-  if (status) {
-    status.textContent = model.meta?.latestSignalDate
-      ? `전체 OOS ${model.meta.totalCandidateRows}건 · 최근 신호 ${model.meta.latestSignalDate} · 다음 거래일 시가 진입 · 0/1/3/5/10/20D · 실제지수·비용·포트폴리오 검증`
-      : "아직 기록된 OOS 신호가 없습니다. 서버 EOD 스케줄이 자동으로 쌓습니다.";
-  }
+  renderRecords(append);
 }
 
 function renderFailure(error) {
-  const status = document.querySelector("#simV2Status");
-  if (status) status.textContent = `Simulation V2 불러오기 실패: ${error.message}`;
-  const body = document.querySelector("#simV2Rows");
-  if (body) body.innerHTML = `<tr><td colspan="14" class="loading">${error.message}</td></tr>`;
+  console.error(error);
+  showFailure("#evidenceFailure", "신호 기록을", Boolean(state.model));
+  showFailure("#healthFailure", "자동 기록 상태를", Boolean(state.model));
+  if (state.model) return;
+  document.querySelector("#simV2Status").textContent = "";
+  document.querySelector("#simV2Metrics").classList.remove("loading");
+  for (const [id, columns] of [["#simV2Cohorts", 7], ["#simV2Portfolio", 4], ["#simV2Robustness", 7], ["#simV2Regimes", 5], ["#simV2Rows", 13]]) {
+    document.querySelector(id).innerHTML = emptyRow(columns, "신호 기록을 불러오지 못했습니다.");
+  }
 }
 
-document.querySelector("#refreshBtn")?.addEventListener("click", () => loadV2().catch(renderFailure));
-loadV2().catch(renderFailure);
+document.querySelector("#simV2More").addEventListener("click", showMoreRecords);
+document.querySelector("#refreshBtn").addEventListener("click", () => {
+  if (state.requested) loadV2().catch(renderFailure);
+});
+for (const id of ["#evidence", "#rules"]) {
+  whenOpened(document.querySelector(id), () => {
+    if (!state.requested) loadV2().catch(renderFailure);
+  });
+}

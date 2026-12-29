@@ -1,0 +1,131 @@
+/* simulator.html only. Shared parts are in /ui.css. */
+.tbl .name { text-decoration: none; }
+.tbl .name:hover { text-decoration: underline; }
+.tbl tbody tr:first-child td { border-top: 0; }
+.tbl thead th { border-bottom: 1px solid var(--line); }
+.panel > .tbl-wrap:last-child { padding-bottom: var(--s-3); }
+.panel .failure { margin-bottom: var(--s-3); }
+@media (min-width: 761px) { .panel .failure { margin-inline: var(--s-5); } }
+.more { padding: var(--s-3) var(--s-5) var(--s-4); text-align: center; }
+.more:not(:has(.btn:not([hidden]))) { display: none; }
+
+/* ---------- folded parts ---------- */
+.fold > summary:hover { background: var(--sunken); }
+.fold > summary:focus-visible { outline-offset: -2px; }
+.fold > summary p { color: var(--ink-2); font-size: var(--t-sm); }
+.panel.fold > summary { border-radius: var(--r-panel); }
+.panel.fold > .panel-tools { justify-content: space-between; }
+.panel.fold > .panel-tools p { max-width: 78ch; color: var(--ink-2); font-size: var(--t-sm); }
+.panel .fold { border-top: 1px solid var(--line); }
+.panel .fold > summary small { display: block; color: var(--ink-2); }
+.panel .fold:last-child > summary { border-radius: 0 0 var(--r-panel) var(--r-panel); }
+.fold-note { padding: 0 var(--s-5) var(--s-3); color: var(--ink-2); font-size: var(--t-sm); max-width: 90ch; }
+.fold-title { padding: var(--s-4) var(--s-5) var(--s-2); font-size: var(--t-md); }
+.health { max-width: 720px; font-size: var(--t-sm); }
+
+/* Holds the space the rows will take, so nothing below jumps. */
+.account-table td.loading { height: 996px; }
+.trade-table td.loading { height: 628px; }
+.trade-table td.loading.short { height: 314px; }
+.figure-table td.loading { height: 235px; }
+#todayWrap.loading { min-height: 960px; }
+#simV2Metrics.loading { min-height: 72px; }
+
+/* ---------- accounts, best first ---------- */
+/* Baseline: a second line in one cell must not lift that cell's figures. */
+.account-table td { padding-block: 7px; vertical-align: baseline; white-space: nowrap; }
+.account-table .total { width: 32%; }
+.account-table .total b { display: inline-block; width: 72px; text-align: right; font-size: var(--t-md); }
+.pick-account { min-height: 32px; padding: 0; background: none; border: 0; font-size: var(--t-md); font-weight: 600; text-align: left; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
+.pick-account:hover { text-decoration-color: currentcolor; }
+.accounts-more { display: none; }
+
+/* The bar grows left or right from one shared zero line. */
+.diverge { position: relative; display: inline-block; width: calc(100% - 84px); height: 14px; margin-right: var(--s-3); vertical-align: middle; }
+.diverge::before { content: ""; position: absolute; left: var(--zero); top: -5px; bottom: -5px; width: 1px; background: var(--line-strong); }
+.diverge i { position: absolute; left: var(--from); width: max(var(--len), 1px); top: 4px; height: 6px; background: currentcolor; }
+
+/* ---------- trades ---------- */
+.account-pick { display: flex; align-items: center; gap: var(--s-2); color: var(--ink-2); font-size: var(--t-sm); }
+.account-pick select { max-width: 320px; color: var(--ink); }
+.lots li + li { margin-top: var(--s-2); }
+.lots { color: var(--ink-2); font-size: var(--t-xs); }
+.lots b { color: var(--ink); }
+.lots b.up { color: var(--up); }
+.lots b.down { color: var(--down); }
+.lots li > span { display: block; }
+.lot-fold > summary { display: inline-flex; align-items: center; min-height: 32px; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; list-style: none; }
+.lot-fold > summary::-webkit-details-marker { display: none; }
+.lot-fold[open] > summary { margin-bottom: var(--s-1); }
+.lot-fold p + p { margin-top: var(--s-1); }
+.trade-table td:not(.empty):first-child, .candidate-table td:not(.empty):first-child { min-width: 130px; }
+.trade-table td.wide { width: 24%; }
+
+/* ---------- rules, evidence ---------- */
+.rules-help { margin-top: var(--s-3); }
+.figure-table td { vertical-align: top; }
+.record-table { font-size: var(--t-xs); }
+.record-table th, .record-table td { padding-inline: 6px; vertical-align: top; }
+.record-table td:first-child { min-width: 130px; }
+.record-table .day { white-space: nowrap; }
+.record-table .wide { min-width: 130px; }
+
+/* ---------- today ---------- */
+.candidate-tools .seg { flex-wrap: wrap; }
+.candidate-table .chips { display: flex; flex-wrap: wrap; gap: var(--s-1); max-width: 460px; }
+.candidate-table .chip { white-space: normal; }
+@media (min-width: 1240px) { .candidate-table td:not(.empty):first-child { white-space: nowrap; } }
+.candidate-table td.wide { max-width: 420px; }
+.today-help { padding-top: var(--s-3); border-top: 1px solid var(--line); }
+
+@media (max-width: 1240px) {
+  .account-table th, .account-table td { padding-inline: 8px; }
+  .account-table .total { width: 26%; }
+  .trade-table th, .trade-table td, .candidate-table th, .candidate-table td { padding-inline: 8px; }
+  .trade-table td.wide { width: 18%; }
+  .record-table th, .record-table td { padding-inline: 4px; }
+  .record-table td:first-child { min-width: 128px; }
+  .record-table .wide { min-width: 110px; }
+}
+
+@media (max-width: 1080px) {
+  .tbl thead th { border-bottom: 0; }
+  .account-table.tbl.stack td:not(.empty):first-child { grid-column: 1 / 3; }
+  .account-table.tbl.stack td.rule { grid-column: 3 / -1; align-self: center; text-align: right; color: var(--ink-2); }
+  .account-table.tbl.stack td.total { grid-column: 1 / -1; width: auto; }
+  .accounts-more { display: flex; width: calc(100% - 2 * var(--gutter)); margin: var(--s-2) var(--gutter) var(--s-4); }
+  #accounts:not(.accounts-all) .account-table.tbl.stack tr:nth-child(n + 6) { display: none; }
+  .account-table td.loading { height: 909px; }
+  .trade-table td.loading { height: 1753px; }
+  .trade-table td.loading.short { height: 768px; }
+  #todayWrap.loading { min-height: 2524px; }
+  .trade-table td.wide { width: auto; }
+  /* The result shares the first line with the name. */
+  .tbl.stack tr:has(> .return) > td:first-child { grid-column: 1 / -2; }
+  .tbl.stack .sub { white-space: normal; }
+  .tbl.stack td.return { text-align: right; font-size: var(--t-lg); }
+  .tbl.stack td.return::before { display: none; }
+  .trade-table.tbl.stack td.dates, .trade-table.tbl.stack td.prices, .record-table.tbl.stack td.day,
+  .figure-table.tbl.stack td.pair, .record-table.tbl.stack td.pair { grid-column: span 2; }
+  .record-table { font-size: var(--t-sm); }
+  .candidate-table td.wide { max-width: none; }
+  .candidate-table.tbl.stack td.why { grid-column: span 2; }
+}
+
+@media (max-width: 760px) {
+  .more, .fold-note, .fold-title { padding-inline: var(--gutter); }
+  .panel.fold > summary, .panel .fold:last-child > summary { border-radius: 0; }
+  .health { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .health dd { margin-bottom: var(--s-2); text-align: left; }
+  .lot-fold > summary { min-height: 40px; }
+  .account-pick, .account-pick select { width: 100%; max-width: none; }
+  .account-pick span { flex: none; }
+  .panel-tools > .btn { width: 100%; }
+  .account-table.tbl.stack tbody tr { grid-template-columns: 1fr 1fr 1fr 1.6fr; column-gap: var(--s-2); }
+  .pick-account { min-height: 40px; }
+  .trade-table td.loading { height: 2420px; }
+  .trade-table td.loading.short { height: 892px; }
+  .figure-table td.loading { height: 800px; }
+  #todayWrap.loading { min-height: 3500px; }
+  #simV2Metrics.loading { min-height: 196px; }
+}

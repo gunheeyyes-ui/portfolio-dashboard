@@ -1,86 +1,148 @@
+import { fetchJson } from "./lib/api.js";
+import { dayText, escapeHtml, finite } from "./lib/format.js";
+import { byId, cell, count, emptyRow, fillFacts, fullDay, gap2, gateMissingDays, gateReasons, pct2, runPage } from "./research-view.js";
 import { evaluateResearchQualityGate } from "./strategy-quality-gate.js";
 import { classifyOosGaps } from "./strategy-oos-gap-reasons.js";
-import { escapeHtml as esc } from "./lib/format.js";
-const $=(id)=>document.getElementById(id);
-const num=(v)=>Number(v||0).toLocaleString("ko-KR");
-const badge=(s)=>s==="PASS"?"통과":s==="WARN"?"주의":s==="UNKNOWN"?"미확인":"검증 차단";
+
+// The audit file is written for engineers. Same findings, said plainly; a check
+// this map does not know falls back to the text in the file.
+const CHECKS = {
+  SURVIVORSHIP: ["살아남은 종목만 계산하지 않았나", "2026년에 고른 200종목 명단을 2024년까지 거꾸로 적용했습니다. 그때 상장돼 있던 종목과 사라진 종목을 모두 담은 명단이 없습니다."],
+  CORPORATE_ACTION: ["값이 크게 튄 가격을 확인했나", "액면분할이나 권리락 같은 회사 사정을 원본과 맞춰 보기 전에는, 급하게 변한 가격을 자동으로 고치면 안 됩니다."],
+  MISSING_OOS: ["실전 기록이 빠진 날이 없나", "2026년 휴장일은 빼고, 실제로 기록이 없는 거래일만 셉니다. 나중에 채워 넣어도 그날 남긴 실전 기록이 되지는 않습니다."],
+  FUTURE_LABEL: ["매수와 매도 날짜 순서가 맞나", "신호가 나온 뒤 시가에 사고 그 뒤에 파는 순서를 확인했습니다. 매매 조건끼리 비교할 때는 기간 사이를 21거래일 띄워야 합니다."],
+  PIT_FEATURES: ["그때 알 수 없던 정보가 섞이지 않았나", "가격 지표는 그날까지의 자료로 계산했습니다. 그러나 상장주식수는 당시 값이 아니고, 종목도 나중에 고른 명단입니다."]
+};
+const RESULTS = { PASS: "통과", WARN: "주의", UNKNOWN: "미확인" };
+
+function checkRow(check) {
+  const [label, message] = CHECKS[check.id] ?? [check.label, check.message];
+  return `<tr>
+    <td class="l"><span class="name">${escapeHtml(label)}</span></td>
+    <td class="l wide"><span class="chip${check.status === "PASS" ? "" : " caution"}">${RESULTS[check.status] ?? "통과 못 함"}</span></td>
+    <td class="l wide text">${escapeHtml(message)}</td>
+  </tr>`;
+}
+
+function renderChecks(audit, gate) {
+  const failed = audit.checks.filter((check) => check.status !== "PASS").length;
+  byId("auditVerdict").textContent = `점검 ${audit.checks.length}가지 중 ${failed}가지를 통과하지 못해, 어떤 전략도 실제 자동매매에 쓸 수 없습니다.`;
+  byId("auditGate").textContent = `지금 판정은 ${gate.status === "BLOCKED" ? "차단" : "직접 검토 필요"}입니다. ${
+    gate.reasons.length ? `이유: ${gateReasons(gate.reasons).join(", ")}. ` : ""}잘못됐을 수 있는 수익이나 빠진 실전 기록이 있는 동안에는, 과거 수익률이 높아도 실제 주문의 근거가 될 수 없습니다.`;
+  byId("auditScale").textContent = `미리 정해 둔 ${count(audit.input.matrixUniverse)}종목의 종목과 날짜 자료 ${count(audit.input.matrixRows)}건, 가격을 읽은 일봉 ${count(audit.rawPrices.totals.quoteBarCount)}개입니다.`;
+  byId("auditDate").textContent = `점검한 날 ${dayText(audit.generatedAt?.slice(0, 10)) || "확인 불가"}. 원본 가격과 수익은 고치지 않았습니다.`;
+  byId("auditChecks").innerHTML = audit.checks.map(checkRow).join("");
+}
+
 function renderPitCorrection(report) {
- const target=$("pitCorrectionMetrics");
- const rows=$("pitCorrectionRows");
- if(!target||!rows)return;
- if(report?.schema!=="pit-price-only-rs20-v1" || report.realMoneyApproved!==false || !report.coverage || !Array.isArray(report.experiments)){
-  target.textContent="과거 전체시장 RS20 백테스트 결과를 읽을 수 없습니다. 실전 전략 검증은 차단 상태입니다.";
-  rows.innerHTML='<tr><td colspan="5">검증 가능한 결과 없음</td></tr>';
-  return;
- }
- const cov=report.coverage;
- const metrics=[["과거 거래일",num(cov.tradingSessions)+"일"],
-   ["실제 편입된 종목",num(cov.historicalDistinctStocks)+"개"],
-   ["미래 고정명단에서 누락",num(cov.historicalStocksAbsentFromFutureSample)+"개"],
-   ["실제 종목-일자",num(cov.historicalMembershipRows)+"건"]];
- target.innerHTML=metrics.map(([label,value])=>`<article class="metric-card"><span>${esc(label)}</span><strong>${esc(value)}</strong></article>`).join("");
- const by=(universe,n,h)=>report.experiments.find(x=>x.universe===universe&&x.topN===n&&x.holdingSessions===h);
- const p=(v)=>Number.isFinite(Number(v))?(Number(v)>=0?"+":"")+Number(v).toFixed(2)+"%":"—";
- const out=[];
- for(const h of [5,10,20])for(const n of [3,5,10]){
-  const a=by("HISTORICAL_AS_OF",n,h), b=by("FUTURE_FIXED_CONTROL",n,h);
-  if(!a||!b)continue;
-  const diff=Number(b.averageCompletedTradePct)-Number(a.averageCompletedTradePct);
-  out.push(`<tr><td>TOP${n}</td><td>${h}거래일</td><td><b>${p(a.averageCompletedTradePct)}</b></td><td>${p(b.averageCompletedTradePct)}</td><td>${Number.isFinite(diff)?(diff>0?"+":"")+diff.toFixed(2)+"%p":"—"}</td></tr>`);
- }
- rows.innerHTML=out.join("")||'<tr><td colspan="5">비교할 완결 거래 부족</td></tr>';
- $("pitCorrectionDisclaimer").textContent=`자료: FinanceData/marcap, 과거 ${cov.from}~${cov.through}, ${num(cov.tradingSessions)}거래일. 동일한 RS20 상위 전략을 그날 실제 상장 종목 명단과 나중에 고정한 200종목으로 각각 비교했습니다. 위 수익은 왕복비용 0.23% 차감 후 완료 거래 평균이며, 복리 계좌수익이나 107개 전체 전략 OOS가 아닙니다. 시장충격·상장폐지 정산·기업행사·추가 매매비용 검증이 남아 있으므로 실전 자동매매 승인은 여전히 차단입니다.`;
+  const rows = byId("pitCorrectionRows");
+  if (report?.schema !== "pit-price-only-rs20-v1" || report.realMoneyApproved !== false || !report.coverage || !Array.isArray(report.experiments)) {
+    byId("pitCorrectionStatus").textContent = "비교 결과를 불러오지 못했습니다. 위쪽 새로고침을 눌러 주세요.";
+    rows.innerHTML = emptyRow(4, "확인할 수 있는 결과가 없습니다.");
+    return null;
+  }
+  const cov = report.coverage;
+  fillFacts("pitCorrectionMetrics", [
+    `${count(cov.tradingSessions)}일`,
+    `${count(cov.historicalDistinctStocks)}개`,
+    `${count(cov.historicalStocksAbsentFromFutureSample)}개`,
+    `${count(cov.historicalMembershipRows)}건`
+  ]);
+  const average = (universe, topN, hold) => report.experiments
+    .find((x) => x.universe === universe && x.topN === topN && x.holdingSessions === hold)?.averageCompletedTradePct;
+  const pairs = [5, 10, 20].flatMap((hold) => [3, 5, 10].map((topN) => ({
+    topN, hold, then: average("HISTORICAL_AS_OF", topN, hold), now: average("FUTURE_FIXED_CONTROL", topN, hold)
+  }))).filter((x) => finite(x.then) && finite(x.now)).map((x) => ({ ...x, gap: Number(x.now) - Number(x.then) }));
+  const inflated = pairs.filter((x) => x.gap > 0).length;
+  byId("pitCorrectionStatus").textContent = pairs.length
+    ? `${pairs.length}가지 비교 중 ${inflated}가지에서 지금 명단으로 계산한 수익이 더 높게 나옵니다`
+    : "비교할 만큼 끝난 거래가 없습니다";
+  rows.innerHTML = pairs.map((x) => `<tr>
+    <td class="l">상위 ${x.topN}종목, ${x.hold}거래일</td>
+    <td>${pct2(x.then)}</td><td>${pct2(x.now)}</td>
+    <td><b>${gap2(x.gap)}</b></td>
+  </tr>`).join("") || emptyRow(4, "비교할 만큼 끝난 거래가 없습니다.");
+  byId("pitCorrectionDisclaimer").textContent = `자료는 FinanceData/marcap의 ${fullDay(cov.from)}부터 ${fullDay(cov.through)}까지 ${count(cov.tradingSessions)}거래일입니다. 수익은 왕복 비용 0.23%를 뺀 완료 거래의 평균이며, 복리 계좌 수익이나 107개 전략의 실전 기록이 아닙니다. 큰 주문이 가격을 움직이는 영향, 상장폐지 정산, 액면분할 같은 회사 사정, 추가 매매 비용은 아직 검증하지 못했습니다. 그래서 실제 자동매매는 계속 차단합니다.`;
+  return pairs.length ? `${pairs.length}가지 중 ${inflated}가지` : null;
 }
-function show(data,live,evidence,pit,pitCorrection) {
- renderPitCorrection(pitCorrection);
- const gate=evaluateResearchQualityGate(data,live?.meta?.signalDates);
- $("auditGate").innerHTML=`<strong>실전 자동매매 데이터 게이트: ${gate.status==="BLOCKED"?"차단":"수동 검토 필요"}</strong>
- <span>오류 의심 수익·누락 OOS가 있는 상태에서는 과거 전략의 높은 수익률이 실전 주문 근거가 될 수 없습니다.
- 원본 가격·수익은 수정하지 않았습니다. 데이터 감사 파일 생성일 ${esc(data.generatedAt?.slice(0,10))}.</span>`;
- const rows=[
-   ["고정 종목 우주",`${num(data.input.matrixUniverse)}종목`],
-   ["과거 관측치",`${num(data.input.matrixRows)}건`],
-   ["원시 OHLC 일봉",`${num(data.rawPrices.totals.quoteBarCount)}개`],
-   ["극단 수익률 라벨",`${num(data.futureReturnExtremes.count)}건`],
-   ["미기록 OOS 거래일",`${num(gate.missingDates.length)}일`],
-   ["실전 자동주문", "차단"]
- ];
- $("auditMetrics").innerHTML=rows.map(([name,value])=>`<article class="metric-card"><span>${esc(name)}</span><strong>${esc(value)}</strong></article>`).join("");
- $("auditPitStatus").innerHTML=pit?`<p><b>${num(pit.validatedDailyFiles)} / ${num(pit.expectedDailyFiles)}개 시장·일자별 원천 파일 검증 완료</b></p>
- <p>과거 ${num(pit.requiredDays)} 거래일 × KOSPI/KOSDAQ 2개 시장 · 미수집 ${num(pit.missingFileCount)}개 · 검증 미통과 ${num(pit.invalidFileCount)}개</p>
- <p>${pit.readyForPitRebuild?"일별 전종목 스냅샷 완비 — 다음 주가조정 검증 필요":"KRX 공식 API 직접 원본은 미수집 · 위 공개 전체시장 자료로 가격 기반 RS20 종목선정 편향을 따로 교정했지만 기존 107개 전략은 재검증 필요"}</p>
- <p class="candidate-guide-disclaimer">자동 수집기 환경의 인증키 설정: ${pit.credentialConfigured?"설정 확인":"미설정"}. 키 값은 대시보드나 저장소에 기록되지 않습니다.</p>`
-  :'<p>KRX 원천 데이터 준비상태를 조회하지 못했습니다. 실전 사용 불가.</p>';
- $("auditChecks").innerHTML=data.checks.map(c=>`<article class="candidate-group"><h3>${esc(c.label)}</h3>
-  <p><b>${esc(badge(c.status))}</b></p>
-  <p class="candidate-group-intro">${esc(c.message)}</p></article>`).join("");
- $("auditDatesStatus").textContent=`기록기간 ${gate.lastSignalDate?"최신 신호 "+gate.lastSignalDate:"확인 중"} · 휴장일 제외 · 정상 거래일 ${gate.missingDates.length}일 기록 부재`;
- $("auditMissingDates").innerHTML=gate.missingDates.length?
-  `<p>${gate.missingDates.map(x=>`<code>${esc(x)}</code>`).join(" · ")}</p>`:
-  "<p>현재 검사한 거래일 구간에서 새 누락 없음. 과거 200종목 편향과 가격검사는 별도 해결이 필요합니다.</p>";
- const diagnoses=classifyOosGaps(gate.missingDates,live?.meta?.skipped||[]);
- const known=diagnoses.rows.filter(x=>x.status==="CONFIRMED_QUARANTINED");
- $("auditGapCauses").innerHTML=`<article class="candidate-group"><h3>원인 확인: ${num(diagnoses.confirmedQuarantine)}일</h3>
-  ${known.map(x=>`<p class="candidate-group-intro"><b>${esc(x.date)}</b> · 시장 데이터 부족으로 격리.
-  당시 KOSPI ${num(x.marketCounts?.KOSPI)} / KOSDAQ ${num(x.marketCounts?.KOSDAQ)}종목,
-  전략기록 ${num(x.removed?.strategyRecords)}건 · 선택 ${num(x.removed?.strategySelections)}건은 백업 후 제외됨</p>`).join("")||'<p class="candidate-group-intro">노출된 기록에 원인 확인 없음</p>'}
- </article><article class="candidate-group"><h3>추가 원인 확인 필요: ${num(diagnoses.unresolved)}일</h3>
- <p class="candidate-group-intro">당일 실행 기록 또는 EOD 수집 서버 로그와 대조하지 않은 날짜입니다. 다른 날과 동일한 장애였다고 추정하지 않습니다.</p></article>`;
- $("auditTopCodes").innerHTML=(evidence?.priorityStocks||data.futureReturnExtremes.topCodes.map(x=>({...x,suspiciousLabels:x.n})))
-   .map(x=>`<tr><td><b>${esc(x.name?x.name+" · ":"")}${esc(x.code)}</b></td>
-   <td>${num(x.suspiciousLabels)}건</td>
-   <td>${evidence?num(x.internallyConsistent)+"/"+num(x.suspiciousLabels)+"건 산술 일치":"독립 자료 필요"}</td></tr>`).join("");
- $("auditPriceEvidence").textContent=evidence
-   ? `검토 대상 ${num(evidence.summary.extremeLabels)}건 / 내부 매수·매도 가격 산술 일치 ${num(evidence.summary.internalPriceMatches)}건 / 외부 시세 검증 완료 ${num(evidence.summary.thirdPartyValidatedCount)}건. 내부 일봉 자료를 다시 확인한 것만으로 실제 시장가격이나 기업행사가 인증되지는 않습니다.`
-   : "원본 OHLC 재대조 파일을 조회할 수 없습니다. 검증 미완료 상태를 유지합니다.";
+
+function renderGaps(gate, skipped) {
+  const gaps = classifyOosGaps(gate.missingDates, skipped);
+  const missing = gateMissingDays(gate);
+  if (missing === null) {
+    byId("auditDatesStatus").textContent = "빠진 날을 확인하지 못했습니다";
+    byId("auditLastDate").textContent = "거래일 달력이나 기록한 날짜를 확인하지 못해, 빠진 날이 없다고 볼 수 없습니다.";
+    byId("auditMissingDates").replaceChildren();
+    byId("auditGapCauses").replaceChildren();
+    return;
+  }
+  const known = gaps.rows.filter((x) => x.status === "CONFIRMED_QUARANTINED");
+  byId("auditDatesStatus").textContent = `기록이 없는 거래일 ${count(missing)}일, 그중 원인을 확인한 날 ${count(gaps.confirmedQuarantine)}일`;
+  byId("auditLastDate").textContent = `마지막 신호일은 ${dayText(gate.lastSignalDate) || "확인 불가"}입니다. 휴장일은 빼고 셉니다.`;
+  byId("auditMissingDates").innerHTML = gate.missingDates.map((date) => `<li>${escapeHtml(dayText(date))}</li>`).join("")
+    || "<li>지금 검사한 기간에는 빠진 날이 없습니다. 200종목 명단의 치우침과 가격 검사는 따로 풀어야 합니다.</li>";
+  byId("auditGapCauses").innerHTML = `${known.map((x) => `<li><b>${escapeHtml(dayText(x.date))}: 원인 확인.</b> 시장 자료가 모자라 따로 뺐습니다.
+    당시 받은 종목은 코스피 ${count(x.marketCounts?.KOSPI)}개, 코스닥 ${count(x.marketCounts?.KOSDAQ)}개였고,
+    전략 기록 ${count(x.removed?.strategyRecords)}건과 선택 ${count(x.removed?.strategySelections)}건은 백업한 뒤 제외했습니다.</li>`).join("")
+      || "<li><b>원인을 확인한 날이 없습니다.</b></li>"}
+    <li><b>나머지 ${count(gaps.unresolved)}일: 원인을 아직 모릅니다.</b> 그날의 실행 기록이나 수집 서버 기록과 맞춰 보지 못했습니다. 다른 날과 같은 장애였다고 짐작하지 않습니다.</li>`;
 }
-Promise.all([
- fetch("/strategy-data-quality.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("audit HTTP "+r.status);return r.json();}),
- fetch("/api/strategy-validation",{cache:"no-cache"}).then(r=>{if(!r.ok)throw Error("OOS HTTP "+r.status);return r.json();}),
- fetch("/strategy-extreme-price-evidence.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).catch(()=>null),
- fetch("/strategy-pit-readiness.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).catch(()=>null),
- fetch("/strategy-pit-price-only.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).catch(()=>null)
-]).then(([data,live,evidence,pit,pitCorrection])=>show(data,live,evidence,pit,pitCorrection)).catch(e=>{
- $("auditGate").innerHTML=`<strong>실전 자동매매 데이터 게이트: 차단</strong><span>${esc(e.message)} · 검사결과 조회 불가, 실패 우선 적용</span>`;
- $("auditDatesStatus").textContent="누락 기간 미확인 — 차단";
+
+function renderSuspects(audit, evidence) {
+  const stocks = evidence?.priorityStocks
+    ?? audit.futureReturnExtremes.topCodes.map((x) => ({ ...x, suspiciousLabels: x.n }));
+  byId("auditPriceStatus").textContent = `수익률이 지나치게 큰 기록 ${count(audit.futureReturnExtremes.count)}건, ${count(stocks.length)}종목`;
+  byId("auditTopCodes").innerHTML = stocks.map((x) => `<tr>
+    <td class="l"><span class="name">${escapeHtml(x.name || x.code)}</span>${x.name ? `<span class="sub">${escapeHtml(x.code)}</span>` : ""}</td>
+    ${cell("의심 기록", `${count(x.suspiciousLabels)}건`)}
+    ${cell("우리 자료 안에서 계산이 맞는 것", evidence ? `${count(x.suspiciousLabels)}건 중 ${count(x.internallyConsistent)}건` : "다른 자료 필요")}
+  </tr>`).join("");
+  byId("auditPriceEvidence").textContent = evidence
+    ? `살펴본 ${count(evidence.summary.extremeLabels)}건 가운데 우리 자료 안에서 매수와 매도 가격 계산이 맞는 것은 ${count(evidence.summary.internalPriceMatches)}건, 다른 곳의 시세로 확인을 마친 것은 ${count(evidence.summary.thirdPartyValidatedCount)}건입니다. 우리 자료를 다시 계산해 본 것만으로는 실제 시장 가격이나 회사 사정이 확인된 것이 아닙니다.`
+    : "가격을 다시 맞춰 본 자료를 불러오지 못했습니다. 위쪽 새로고침을 눌러 주세요. 검증이 끝나지 않은 상태로 둡니다.";
+}
+
+function renderSource(pit) {
+  if (!pit) {
+    byId("auditPitSummary").textContent = "준비 상태를 불러오지 못했습니다. 위쪽 새로고침을 눌러 주세요.";
+    byId("auditPitStatus").innerHTML = "<li>거래소 원본을 확인하지 못했으니 실제 매매에 쓸 수 없습니다.</li>";
+    return;
+  }
+  byId("auditPitSummary").textContent = `필요한 파일 ${count(pit.expectedDailyFiles)}개 중 ${count(pit.validatedDailyFiles)}개 확인`;
+  byId("auditPitStatus").innerHTML = `
+    <li><b>필요한 양.</b> 과거 ${count(pit.requiredDays)}거래일의 코스피와 코스닥 파일입니다. 받지 못한 것 ${count(pit.missingFileCount)}개, 검사를 통과하지 못한 것 ${count(pit.invalidFileCount)}개입니다.</li>
+    <li><b>지금 상태.</b> ${pit.readyForPitRebuild
+      ? "날짜별 전체 종목 자료가 모두 있습니다. 다음으로 주가 조정을 검증해야 합니다."
+      : "거래소에서 직접 받은 원본이 아직 다 모이지 않았습니다. 공개된 전체 시장 자료로 상대강도 종목 고르기의 치우침은 따로 바로잡았지만, 107개 전략은 다시 검증해야 합니다."}</li>
+    <li><b>인증키.</b> 자동으로 받는 컴퓨터에 ${pit.credentialConfigured ? "설정되어 있습니다" : "아직 없습니다"}. 키 값은 화면이나 저장소에 남기지 않습니다.</li>`;
+}
+
+function render([audit, live, evidence, pit, pitCorrection]) {
+  const gate = evaluateResearchQualityGate(audit, live?.meta?.signalDates);
+  const missing = gateMissingDays(gate);
+  renderChecks(audit, gate);
+  fillFacts("auditMetrics", [
+    `${count(audit.futureReturnExtremes.count)}건`,
+    missing === null ? "확인 못 함" : `${count(missing)}일`,
+    renderPitCorrection(pitCorrection) ?? "확인 못 함"
+  ]);
+  renderGaps(gate, live?.meta?.skipped ?? []);
+  renderSuspects(audit, evidence);
+  renderSource(pit);
+}
+
+const requiredJson = (url) => fetchJson(url, { cache: "no-cache" });
+const optionalJson = (url) => requiredJson(url).catch(() => null);
+
+// Fails closed: without the audit nothing is approved.
+runPage({
+  what: "점검 결과를",
+  load: () => Promise.all([
+    requiredJson("/strategy-data-quality.json"),
+    requiredJson("/api/strategy-validation"),
+    optionalJson("/strategy-extreme-price-evidence.json"),
+    optionalJson("/strategy-pit-readiness.json"),
+    optionalJson("/strategy-pit-price-only.json")
+  ]),
+  render
 });

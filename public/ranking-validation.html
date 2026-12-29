@@ -3,82 +3,127 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>순위 실전검증 · 주식 레이더</title>
-    <link rel="stylesheet" href="/styles.css">
-    <link rel="stylesheet" href="/mobile-top-nav.css">
+    <title>순위 검증 | 주식 레이더</title>
+    <script>try{const t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch{}</script>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="preload" href="/fonts/radar-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/ui.css">
+    <link rel="stylesheet" href="/css/ranking-validation.css">
   </head>
   <body>
-    <main class="shell validation-shell">
-      <header class="topbar">
-        <div>
-          <p class="eyebrow">Paper Observation</p>
-          <h1>Ranking V2 실전검증</h1>
-        </div>
-        <nav class="top-actions" aria-label="대시보드 메뉴">
-          <a class="ghost-btn nav-btn" href="/"><i class="nav-full">종합순위</i><i class="nav-short">종합</i></a>
-          <a class="ghost-btn nav-btn" href="/leader.html"><i class="nav-full">주도주</i><i class="nav-short">주도</i></a>
-          <a class="ghost-btn nav-btn" href="/scout.html"><i class="nav-full">반등후보</i><i class="nav-short">반등</i></a>
-          <a class="ghost-btn nav-btn" href="/strategies.html"><i class="nav-full">전략후보</i><i class="nav-short">전략</i></a>
-          <a class="ghost-btn nav-btn" href="/simulator.html"><i class="nav-full">시뮬레이터</i><i class="nav-short">시뮬</i></a>
-          <a class="ghost-btn nav-btn active-nav" href="/ranking-validation.html"><i class="nav-full">실전검증</i><i class="nav-short">검증</i></a>
-          <button id="validationRefresh" class="icon-btn" title="새로고침" aria-label="새로고침">↻</button>
-        </nav>
-      </header>
+    <header class="bar">
+      <a class="brand" href="/">주식 레이더</a>
+      <nav class="tabs" aria-label="메뉴">
+        <a href="/"><svg aria-hidden="true"><use href="/icons.svg#picks"/></svg>후보</a>
+        <a href="/leader.html"><svg aria-hidden="true"><use href="/icons.svg#leader"/></svg>주도주</a>
+        <a href="/scout.html"><svg aria-hidden="true"><use href="/icons.svg#rebound"/></svg>반등</a>
+        <a href="/strategies.html"><svg aria-hidden="true"><use href="/icons.svg#strategy"/></svg>전략</a>
+        <a href="/simulator.html"><svg aria-hidden="true"><use href="/icons.svg#paper"/></svg>모의투자</a>
+        <a href="/ranking-validation.html" aria-current="page"><svg aria-hidden="true"><use href="/icons.svg#check"/></svg>검증</a>
+      </nav>
+      <div class="bar-tools">
+        <button id="refreshBtn" class="icon-btn" type="button" title="새로고침" aria-label="새로고침"><svg aria-hidden="true"><use href="/icons.svg#refresh"/></svg></button>
+        <button id="themeBtn" class="icon-btn" type="button" title="밝은 화면·어두운 화면 바꾸기" aria-label="밝은 화면·어두운 화면 바꾸기"><svg aria-hidden="true"><use href="/icons.svg#theme"/></svg></button>
+      </div>
+    </header>
+    <main class="shell">
+      <nav class="subtabs" aria-label="하위 메뉴">
+        <a href="/ranking-validation.html" aria-current="page">순위</a>
+        <a href="/strategy-validation.html">전략</a>
+        <a href="/historical-backtest-107.html">과거</a>
+        <a href="/strategy-experiments.html">실험</a>
+        <a href="/strategy-data-quality.html">자료</a>
+      </nav>
+      <header class="page-head"><div>
+        <h1>순위가 높으면 정말 더 올랐나</h1>
+        <p class="lead">후보 화면의 반등 우선 순위를 날마다 기록해 두고, 그 뒤의 실제 수익률과 비교합니다.</p>
+      </div></header>
 
-      <div class="tabs validation-switch" role="tablist">
-        <a href="/ranking-validation.html" class="active" role="tab" aria-selected="true">Ranking V2 검증</a>
-        <a href="/strategy-validation.html" role="tab">전략 비교</a>
+      <p class="failure" id="loadFailure" role="alert" hidden></p>
+      <section class="panel verdict" aria-busy="true" aria-labelledby="verdictHeadline">
+        <div class="panel-body">
+          <h2 id="verdictHeadline" aria-live="polite">기록을 불러오는 중입니다.</h2>
+          <ul id="verdictNotes"></ul>
+        </div>
+        <div class="panel-tools" aria-label="보는 조건">
+          <div class="seg" id="validationHorizons" role="group" aria-label="며칠 뒤 수익률">
+            <button data-horizon="3" type="button" aria-pressed="false">3일 뒤</button>
+            <button data-horizon="5" type="button" aria-pressed="true">5일 뒤</button>
+            <button data-horizon="10" type="button" aria-pressed="false">10일 뒤</button>
+          </div>
+          <div class="seg" id="validationMarkets" role="group" aria-label="시장">
+            <button data-market="ALL" type="button" aria-pressed="true">전체</button>
+            <button data-market="KOSPI" type="button" aria-pressed="false">코스피</button>
+            <button data-market="KOSDAQ" type="button" aria-pressed="false">코스닥</button>
+          </div>
+          <label class="date-pick"><span>기록일</span> <select id="validationDate" class="field"><option value="">전체 기간</option></select></label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><div><h2>순위 구간별 성과</h2><p>순위가 높은 구간일수록 평균이 높아야 순위가 제 역할을 한 것입니다.</p></div></div>
+        <div id="rankBucketTable" class="figures"><div class="skeleton table-wait"></div></div>
+        <div class="panel-body">
+          <details class="help">
+            <summary>용어 풀이</summary>
+            <dl>
+              <dt>반등 우선 순위</dt><dd>반등할 자리에 가까운 종목부터 1단계에서 6단계로 나누고, 같은 단계 안에서 다시 줄을 세운 순위입니다. 후보 화면에서 '반등 우선'을 골랐을 때의 순서입니다. 첫 화면에 먼저 보이는 후보의 순서나 주도 순위와는 다릅니다.</dd>
+              <dt>평균, 중앙값</dt><dd>신호가 나온 날 장 마감 뒤 확인하고, 다음 거래일 시가에 산 것으로 계산합니다. 사고파는 비용 0.23%를 뺀 수익률입니다.</dd>
+              <dt>승률</dt><dd>비용을 빼고도 이익이 난 기록의 비율입니다.</dd>
+              <dt>시장 대비</dt><dd>같은 날, 같은 시장에서 함께 기록한 종목들의 평균보다 얼마나 나았는지입니다. 수익률끼리 뺀 값이라 %p로 적습니다.</dd>
+              <dt>도중 최고, 최저</dt><dd>보유하는 동안 가장 많이 올랐을 때와 가장 많이 내렸을 때를 각각 평균한 값입니다.</dd>
+              <dt>반등 매수 단계</dt><dd>지금 사도 되는지를 다섯으로 나눈 것입니다. '1차 매수 검토', '하락 멈춤 확인', '1주만 시험 매수'는 2년 가격 범위의 아래쪽 30% 안이고 2년 고점보다 20% 이상 내린 종목입니다. 하락 멈춤 점수가 높고 위험이 낮을수록 앞 단계가 됩니다. '지켜보기'는 아직 그만큼 싸지 않거나 조건이 모자란 종목, '추가 매수 금지'는 위험이 65 이상인 종목입니다. 다른 화면의 '반등 상태'는 가격 위치를 보지 않아 이름이 같아도 종목이 다를 수 있습니다.</dd>
+              <dt>기록 대상</dt><dd>반등 우선 순위입니다. 레이더가 켜져 있어 순위를 정상으로 기록한 거래일만 셉니다. 시장을 전체로 보면 코스피와 코스닥의 순위를 함께 셉니다.</dd>
+            </dl>
+          </details>
+        </div>
+      </section>
+
+      <div class="grid-2 fold-grid figures" data-recorded>
+        <details class="panel fold">
+          <summary><h2>상위 몇 위까지 담았을 때</h2></summary>
+          <div id="cumulativeTable"><div class="skeleton table-wait"></div></div>
+        </details>
+        <details class="panel fold">
+          <summary><div><h2>시장 분위기별</h2><p>기록 당시 20일 평균 수익률로 나눈 강세, 중립, 약세입니다.</p></div></summary>
+          <div id="regimeTable"><div class="skeleton table-wait"></div></div>
+        </details>
+        <details class="panel fold">
+          <summary><h2>반등 우선 단계별</h2></summary>
+          <div id="tierTable"><div class="skeleton table-wait"></div></div>
+        </details>
+        <details class="panel fold">
+          <summary><h2>눌림목(CAFE)과 장기추세(MTT)</h2></summary>
+          <div id="strategyTable"><div class="skeleton table-wait"></div></div>
+        </details>
+        <details class="panel fold">
+          <summary><h2>반등 매수 단계별</h2></summary>
+          <div id="scoutTable"><div class="skeleton table-wait"></div></div>
+        </details>
+        <details class="panel fold">
+          <summary><h2>기록 현황</h2></summary>
+          <div id="validationFacts"><div class="skeleton table-wait"></div></div>
+        </details>
       </div>
 
-      <section class="notice">
-        <strong>관찰 기록</strong>
-        <span>대시보드가 실행되어 정상 snapshot을 기록한 거래일만 검증합니다. 신호일 장마감 확인 후 다음 거래일 시가 진입, 왕복비용 0.23% 기준입니다.</span>
-      </section>
-
-      <section class="validation-toolbar" aria-label="실전검증 필터">
-        <div class="tabs" id="validationMarkets">
-          <button class="active" data-market="ALL" type="button">전체</button>
-          <button data-market="KOSPI" type="button">KOSPI</button>
-          <button data-market="KOSDAQ" type="button">KOSDAQ</button>
+      <section class="recent figures" data-recorded aria-labelledby="recentTitle">
+        <div class="recent-head">
+          <h2 id="recentTitle">그날의 반등 우선 상위 10</h2>
+          <p id="validationStatus">기록을 확인하고 있습니다.</p>
         </div>
-        <label>기록일 <select id="validationDate"><option value="">전체 기간</option></select></label>
-        <div class="tabs" id="validationHorizons">
-          <button data-horizon="3" type="button">3일</button>
-          <button class="active" data-horizon="5" type="button">5일</button>
-          <button data-horizon="10" type="button">10일</button>
-        </div>
-      </section>
-
-      <section class="metrics" id="validationMetrics"></section>
-
-      <section class="validation-panel">
-        <div class="section-title"><div><h2>순위 구간별 성과</h2><p>독립 bucket으로 순위 단조성을 확인합니다.</p></div></div>
-        <div id="rankBucketTable"></div>
-      </section>
-
-      <section class="validation-grid">
-        <section class="validation-panel"><div class="section-title"><h2>누적 Top 성과</h2></div><div id="cumulativeTable"></div></section>
-        <section class="validation-panel"><div class="section-title"><h2>Tier별 성과</h2></div><div id="tierTable"></div></section>
-      </section>
-
-      <section class="validation-grid">
-        <section class="validation-panel"><div class="section-title"><h2>Scout 상태별</h2></div><div id="scoutTable"></div></section>
-        <section class="validation-panel"><div class="section-title"><h2>CAFE · MTT 비교</h2></div><div id="strategyTable"></div></section>
-      </section>
-
-      <section class="validation-panel">
-        <div class="section-title"><div><h2>시장국면별 성과</h2><p>기록 당시 universe의 20일 평균수익 기준 강세·중립·약세입니다.</p></div></div>
-        <div id="regimeTable"></div>
-      </section>
-
-      <section class="validation-panel">
-        <div class="section-title"><div><h2>날짜별 당시 Top 10</h2><p id="validationStatus">기록 확인 중</p></div></div>
-        <div class="validation-market-grid">
-          <div><h3 class="validation-market-title kospi">KOSPI</h3><div id="recentKospi"></div></div>
-          <div><h3 class="validation-market-title kosdaq">KOSDAQ</h3><div id="recentKosdaq"></div></div>
+        <div class="grid-2 fold-grid">
+          <details class="panel fold" data-recent="KOSPI">
+            <summary><h3>코스피</h3></summary>
+            <div id="recentKospi"><div class="skeleton table-wait"></div></div>
+          </details>
+          <details class="panel fold" data-recent="KOSDAQ">
+            <summary><h3>코스닥</h3></summary>
+            <div id="recentKosdaq"><div class="skeleton table-wait"></div></div>
+          </details>
         </div>
       </section>
     </main>
     <script type="module" src="/ranking-validation.js"></script>
+    <script type="module" src="/lib/shell.js"></script>
   </body>
 </html>

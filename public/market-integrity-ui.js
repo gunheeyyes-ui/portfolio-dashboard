@@ -1,13 +1,9 @@
 import { fetchJson, sharedJson } from "./lib/api.js";
-import { finite, toneClass } from "./lib/format.js";
+import { escapeHtml, fmtInt, pct, pctTone } from "./lib/format.js";
+import { clearFailure, day, emptyRow, factList, showFailure, whenOpened } from "./simulator-view.js";
+import { COHORTS, marketName } from "./lib/words.js";
 
-const fmt = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 2 });
-
-function pct(value) {
-  if (!finite(value)) return "—";
-  const n = Number(value);
-  return `${n > 0 ? "+" : ""}${fmt.format(n)}%`;
-}
+const state = { requested: false, loaded: false };
 
 function reasonText(reason) {
   const labels = {
@@ -15,103 +11,77 @@ function reasonText(reason) {
     LIQUIDATION_TRADING: "정리매매",
     MANAGED_ISSUE: "관리종목",
     INVESTMENT_CAUTION: "투자유의",
-    REFERENCE_PRICE_DISCONTINUITY: "기준가 단절",
-    ENTRY_REFERENCE_DISCONTINUITY: "진입가 단절",
-    HARD_PRICE_DISCONTINUITY: "가격단절 의심",
-    HARD_SHORT_HORIZON_DISCONTINUITY: "단기 가격단절 의심"
+    REFERENCE_PRICE_DISCONTINUITY: "기준가가 끊김",
+    ENTRY_REFERENCE_DISCONTINUITY: "산 값이 끊김",
+    HARD_PRICE_DISCONTINUITY: "가격이 끊긴 것으로 의심",
+    MARKET_STATUS_BLOCK: "특수 종목",
+    HARD_SHORT_HORIZON_DISCONTINUITY: "짧은 기간에 가격이 끊긴 것으로 의심",
+    EXTREME_RETURN_NEEDS_PRICE_REVIEW: "수익률이 지나치게 커서 가격 확인 필요"
   };
-  return labels[reason] ?? reason;
+  return labels[reason] ?? "가격 확인 필요";
 }
 
-function ensurePanel() {
-  if (document.querySelector("#marketIntegrityPanel")) return document.querySelector("#marketIntegrityPanel");
-  const anchor = document.querySelector("#simV2Metrics");
-  if (!anchor) return null;
-  anchor.insertAdjacentHTML("afterend", `
-    <section class="sim-panel" id="marketIntegrityPanel">
-      <div class="section-title">
-        <div>
-          <h2>데이터 정합성 · 특수종목 격리</h2>
-          <p id="marketIntegrityStatus">정리매매·관리종목·거래정지·가격단절을 점검 중입니다.</p>
-        </div>
-      </div>
-      <div class="metrics" id="marketIntegrityMetrics"></div>
-      <div class="table-wrap" style="margin-top:12px">
-        <table class="sim-table">
-          <thead><tr><th>후보군</th><th>3D 원본 → 정합성</th><th>5D 원본 → 정합성</th><th>5D 정합성 포트</th><th>격리</th></tr></thead>
-          <tbody id="marketIntegrityCohorts"><tr><td colspan="5" class="loading">불러오는 중...</td></tr></tbody>
-        </table>
-      </div>
-      <div class="table-wrap" style="margin-top:12px">
-        <table class="sim-table">
-          <thead><tr><th>신호일</th><th>종목</th><th>구간</th><th>원본수익</th><th>격리사유</th></tr></thead>
-          <tbody id="marketIntegrityRecent"><tr><td colspan="5" class="loading">불러오는 중...</td></tr></tbody>
-        </table>
-      </div>
-    </section>`);
-  return document.querySelector("#marketIntegrityPanel");
+function beforeAfter(block = {}) {
+  const raw = block.raw ?? {};
+  const comparable = block.comparable ?? {};
+  return `<span class="${pctTone(raw.avgReturnPct)}">${pct(raw.avgReturnPct)}</span> → <b class="${pctTone(comparable.avgReturnPct)}">${pct(comparable.avgReturnPct)}</b><span class="sub">${fmtInt.format(raw.n ?? 0)}건 → ${fmtInt.format(comparable.n ?? 0)}건</span>`;
 }
 
 function renderIntegrity(integrity, paper) {
-  ensurePanel();
-  const baselineAccounts = paper?.accounts ?? [];
-  const blocked = baselineAccounts.flatMap((account) => (account.blocked ?? []).map((row) => ({ ...row, account: account.label })));
+  const blocked = (paper?.accounts ?? []).flatMap((account) => account.blocked ?? []);
   const uniqueBlocked = new Set(blocked.map((row) => `${row.signalDate}|${row.market}|${row.code}`));
-  const metrics = [
-    ["시장상태 스냅샷", `${integrity.marketStatusSnapshots ?? 0}건`],
-    ["정합성 격리", `${integrity.quarantineEvents ?? 0}건`],
-    ["가상주문 사전차단", `${uniqueBlocked.size}종목`],
-    ["원본 OOS", "보존"]
-  ];
-  document.querySelector("#marketIntegrityMetrics").innerHTML = metrics.map(([label, value]) => `
-    <article class="metric-card"><span>${label}</span><strong>${value}</strong></article>`).join("");
+  document.querySelector("#marketIntegrityMetrics").innerHTML = factList([
+    ["종목 상태를 확인한 횟수", `${fmtInt.format(integrity.marketStatusSnapshots ?? 0)}건`],
+    ["제외한 기록", `${integrity.quarantineEvents ?? 0}건`],
+    ["미리 막은 주문", `${uniqueBlocked.size}종목`],
+    ["원래 기록", "그대로 보관"]
+  ]);
+  document.querySelector("#marketIntegrityStatus").textContent = "원래 기록과 모의 계좌의 손익은 지우지 않습니다. 거래정지나 관리종목으로 알려진 종목은 다음 시가에 사기 전에 막고, 가격이 비정상으로 끊긴 과거 기록은 비교용 수익률에서만 뺍니다.";
 
-  const status = document.querySelector("#marketIntegrityStatus");
-  if (status) status.textContent = "원본 OOS·가상계좌 손익은 삭제하지 않습니다. 알려진 특수시장 상태는 다음 시가 주문 전에 차단하고, 과거의 강한 가격단절 의심은 비교용 정합성 성과에서만 별도 격리합니다.";
-
-  const cohorts = [
-    ["actual", "✅ 진입판정"],
-    ["core", "🔥 핵심후보"],
-    ["strong", "⭐ 강한후보"]
-  ];
-  document.querySelector("#marketIntegrityCohorts").innerHTML = cohorts.map(([id, label]) => {
-    const c = integrity.cohorts?.[id] ?? {};
-    const h3 = c.horizons?.["3"] ?? {};
-    const h5 = c.horizons?.["5"] ?? {};
-    const p5 = integrity.portfolio?.[id]?.["5"] ?? {};
-    const q = Number(h3.quarantined ?? 0) + Number(h5.quarantined ?? 0);
+  document.querySelector("#marketIntegrityCohorts").innerHTML = COHORTS.map(({ id, label }) => {
+    const horizons = integrity.cohorts?.[id]?.horizons ?? {};
+    const account = integrity.portfolio?.[id]?.["5"] ?? {};
+    const excluded = Number(horizons["3"]?.quarantined ?? 0) + Number(horizons["5"]?.quarantined ?? 0);
     return `<tr>
-      <td><b>${label}</b></td>
-      <td><span class="${toneClass(h3.raw?.avgReturnPct)}">${pct(h3.raw?.avgReturnPct)}</span> → <b class="${toneClass(h3.comparable?.avgReturnPct)}">${pct(h3.comparable?.avgReturnPct)}</b><div class="cell-sub">n ${h3.raw?.n ?? 0} → ${h3.comparable?.n ?? 0}</div></td>
-      <td><span class="${toneClass(h5.raw?.avgReturnPct)}">${pct(h5.raw?.avgReturnPct)}</span> → <b class="${toneClass(h5.comparable?.avgReturnPct)}">${pct(h5.comparable?.avgReturnPct)}</b><div class="cell-sub">n ${h5.raw?.n ?? 0} → ${h5.comparable?.n ?? 0}</div></td>
-      <td><b class="${toneClass(p5.totalReturnPct)}">${pct(p5.totalReturnPct)}</b><div class="cell-sub">${p5.completedTrades ?? 0}건 · MDD ${pct(p5.realizedMaxDrawdownPct)}</div></td>
-      <td>${q}건</td>
+      <td class="l"><b>${label}</b></td>
+      <td class="wide" data-label="3일 뒤, 제외 전과 후">${beforeAfter(horizons["3"])}</td>
+      <td class="wide" data-label="5일 뒤, 제외 전과 후">${beforeAfter(horizons["5"])}</td>
+      <td class="pair" data-label="5일씩 굴린 계좌"><b class="${pctTone(account.totalReturnPct)}">${pct(account.totalReturnPct)}</b><span class="sub">${account.completedTrades ?? 0}건, 최대 하락폭 ${pct(account.realizedMaxDrawdownPct)}</span></td>
+      <td data-label="제외한 기록">${excluded}건</td>
     </tr>`;
   }).join("");
 
-  const recent = integrity.quarantinedRecent ?? [];
-  document.querySelector("#marketIntegrityRecent").innerHTML = recent.length ? recent.slice(0, 30).map((row) => `
+  document.querySelector("#marketIntegrityRecent").innerHTML = (integrity.quarantinedRecent ?? []).slice(0, 30).map((row) => `
     <tr>
-      <td>${row.signalDate}<div class="cell-sub">${row.market}</div></td>
-      <td><b>${row.name || row.code}</b><div class="cell-sub">${row.code}</div></td>
-      <td>${row.horizon === 0 ? "0D" : `${row.horizon}D`}</td>
-      <td class="${toneClass(row.netReturnPct)}"><b>${pct(row.netReturnPct)}</b></td>
-      <td>${(row.reasons ?? []).map(reasonText).join(" · ")}</td>
-    </tr>`).join("") : `<tr><td colspan="5" class="loading">현재 격리된 가격단절/특수종목 결과가 없습니다.</td></tr>`;
+      <td class="l"><b>${escapeHtml(row.name || row.code)}</b><span class="sub">${marketName(row.market)} ${escapeHtml(row.code)}</span></td>
+      <td class="l" data-label="신호일">${day(row.signalDate)}</td>
+      <td data-label="기간">${row.horizon === 0 ? "산 날" : `${row.horizon}일 뒤`}</td>
+      <td data-label="원래 수익률" class="${pctTone(row.netReturnPct)}"><b>${pct(row.netReturnPct)}</b></td>
+      <td class="l wide" data-label="제외한 이유">${escapeHtml((row.reasons ?? []).map(reasonText).join(", "))}</td>
+    </tr>`).join("") || emptyRow(5, "지금은 제외한 기록이 없습니다.");
 }
 
 async function loadMarketIntegrity() {
-  ensurePanel();
+  state.requested = true;
   try {
     const [integrity, paper] = await Promise.all([
       fetchJson("/api/simulation-integrity"),
       sharedJson("/api/paper-auto").catch(() => null)
     ]);
     renderIntegrity(integrity, paper);
+    state.loaded = true;
+    clearFailure("#integrityFailure");
   } catch (error) {
-    const status = document.querySelector("#marketIntegrityStatus");
-    if (status) status.textContent = `데이터 정합성 결과를 불러오지 못했습니다: ${error.message}`;
+    console.error(error);
+    showFailure("#integrityFailure", "가격 이상과 거래정지 점검 결과를", state.loaded);
+    if (state.loaded) return;
+    document.querySelector("#marketIntegrityStatus").textContent = "";
+    document.querySelector("#marketIntegrityCohorts").innerHTML = emptyRow(5, "점검 결과를 불러오지 못했습니다.");
+    document.querySelector("#marketIntegrityRecent").innerHTML = emptyRow(5, "점검 결과를 불러오지 못했습니다.");
   }
 }
 
-loadMarketIntegrity();
+whenOpened(document.querySelector("#rules"), loadMarketIntegrity);
+document.querySelector("#refreshBtn").addEventListener("click", () => {
+  if (state.requested) loadMarketIntegrity();
+});

@@ -26,8 +26,25 @@ export function buildCandidateGuide(accounts=[], oosById=new Map()) {
   for(const a of historical)blocked.add(a.id);
   const caution = byIds(accounts,["DRAWDOWN_40_50","REBOUND_READY","DRAWDOWN_30_40"],blocked);
   return [
-    group("forward","① 모의매매 관찰 우선 · 실전 차단","최근 OOS 양수이며 과거 후반 수익·낙폭을 참고한 연구대상. 데이터 감사 미통과로 실전 주문 불가",ranked),
-    group("historic","② 과거 강세 · 최근 OOS 확인 필요","백테스트가 좋더라도 실제 OOS 손실이나 시장 초과수익 부진이 있으면 승격하지 않음",historical),
-    group("caution","③ 위험 · 자동매매 보류","최근 OOS가 일부 양수더라도 과거 계좌손실·큰 낙폭으로 실전 후보에서 제외",caution)
+    group("forward","모의 계좌로 먼저 지켜볼 전략","최근 실전 기록이 플러스이고, 과거 2026년 1~7월의 수익과 최대 하락폭도 살펴본 연구 대상입니다.",ranked),
+    group("historic","과거에는 강했지만 실전 기록을 더 봐야 하는 전략","과거 계산이 좋아도 실전 기록이 손실이거나 시장보다 못하면 위 단계로 올리지 않습니다.",historical),
+    group("caution","위험해서 자동매매를 보류한 전략","최근 실전 기록이 플러스인 때가 있어도, 과거 계좌의 손실이나 최대 하락폭이 커서 실전 후보에서 뺐습니다.",caution)
   ];
+}
+
+// Written by hand in October 2026. Each one shows only while the numbers still agree.
+const CAUTIONS = {
+  LEADER_AB_AND_REBOUND_READY: ["과거 최대 하락폭이 컸고, 가장 크게 번 5건을 빼면 손실이었습니다.", (recent, past) => past.drawdown < -30 && past.clean < 0],
+  LEADER_TOP5: ["과거 수익은 높지만 최근 실전 기록이 손실이라 보류했습니다.", (recent, past) => past.net > 0 && recent.net < 0],
+  LEADER_90_AND_RS90: ["과거에 강했던 모습이 최근 실전 기록에서는 되풀이되지 않았습니다.", (recent, past) => past.net > 0 && recent.excess < 0],
+  MTT: ["과거에는 강했지만 최근 실전 기록은 시장보다 못합니다.", (recent, past) => past.net > 0 && recent.excess < 0],
+  DRAWDOWN_40_50: ["최근 실전 기록이 플러스로 나와도, 과거에는 계좌 손실과 최대 하락폭이 컸습니다.", (recent, past) => past.net < 0 && past.drawdown < -30],
+  REBOUND_READY: ["과거 최대 하락폭이 매우 컸습니다.", (recent, past) => past.drawdown < -40],
+  DRAWDOWN_30_40: ["과거 계좌 손실과 최대 하락폭이 커서 연구용으로만 지켜봅니다.", (recent, past) => past.net < 0 && past.drawdown < -30]
+};
+
+export function cautionNote(account, recent) {
+  const [text, stillTrue] = CAUTIONS[account.id] ?? [];
+  const past = account.choice?.holdout;
+  return text && past && stillTrue(recent ?? {}, past) ? text : "";
 }

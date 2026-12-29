@@ -45,10 +45,18 @@ test("a failed load is shared, reports the reason and is retried by a refresh", 
   const { urls, loadMarketScreener } = await freshModule(t, (n) => n === 1
     ? new Response(JSON.stringify({ error: "SNAPSHOT_NOT_READY" }), { status: 503 })
     : json({ ok: true }));
-  await assert.rejects(loadMarketScreener(), /첫 정상 데이터를 준비 중/);
+  await assert.rejects(loadMarketScreener(), /첫 자료를 준비하고 있습니다/);
   await assert.rejects(loadMarketScreener());
   assert.equal(urls.length, 1);
   assert.equal((await loadMarketScreener({ refresh: true })).ok, true);
+});
+
+test("what the server or the browser says never becomes the message", async (t) => {
+  for (const reply of [() => new Response(JSON.stringify({ error: "raw words" }), { status: 500 }), () => { throw new TypeError("Failed to fetch"); }]) {
+    const { loadMarketScreener, marketFailureText } = await freshModule(t, reply);
+    await assert.rejects(loadMarketScreener(), { message: "시장 자료를 불러오지 못했습니다. 위쪽 새로고침을 눌러 주세요." });
+    assert.match(marketFailureText(new TypeError("x is undefined")), /^시장 자료를/);
+  }
 });
 
 test("force asks the server to recompute", async (t) => {

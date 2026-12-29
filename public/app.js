@@ -1,16 +1,21 @@
 // Home page: market explorer now, holdings when they come near the viewport,
-// and the refresh buttons for both.
+// and the refresh button for both.
 import { loadEntryHistory, showBackgroundRefresh, showScreener, showScreenerError } from "./home-explorer.js";
-import { loadMarketScreener } from "./lib/market-data.js";
+import { loadMarketScreener, marketFailureText } from "./lib/market-data.js";
 
 const POLL_MS = 5000;
 const POLL_LIMIT = 180;
 const RANK_MOVES_RETRY_MS = 10000;
 let holdings = null;
+let loadedOnce = false;
 let polling = false;
 // The refresh whose result the page is waiting for: always the latest one asked for.
 let watchedId = null;
 let rankMovesRequested = false;
+let clicksInProgress = 0;
+
+const refreshBtn = document.querySelector("#refreshBtn");
+const staleNote = document.querySelector("#picksStale");
 
 const nextPaint = () => new Promise((resolve) => {
   // Background tabs do not run animation frames.
@@ -22,6 +27,8 @@ async function loadExplorer(options) {
   const history = loadEntryHistory();
   try {
     const payload = await loadMarketScreener(options);
+    loadedOnce = true;
+    staleNote.hidden = true;
     // The shortlist renders inside the same load; let it reach the screen first.
     await nextPaint();
     if (payload.rankMovesPending && !rankMovesRequested) {
@@ -30,8 +37,17 @@ async function loadExplorer(options) {
     }
     await showScreener(payload, history);
   } catch (error) {
-    showScreenerError(error.message);
+    console.error("[home]", error);
+    // Without an earlier answer the shortlist says itself that it failed.
+    staleNote.hidden = !loadedOnce;
+    showScreenerError(marketFailureText(error));
   }
+}
+
+// Turning means the page still waits for something the button asked for, the
+// recalculation on the server included. It can be pressed again meanwhile.
+function showBusy() {
+  refreshBtn.setAttribute("aria-busy", String(polling || clicksInProgress > 0));
 }
 
 async function requestBackgroundRefresh() {
@@ -51,6 +67,7 @@ async function pollBackgroundRefresh(refreshId) {
   watchedId = refreshId;
   if (polling) return;
   polling = true;
+  showBusy();
   try {
     let id = watchedId;
     for (let attempt = 0; attempt < POLL_LIMIT; attempt += 1) {
@@ -75,21 +92,23 @@ async function pollBackgroundRefresh(refreshId) {
     showBackgroundRefresh(null);
   } finally {
     polling = false;
+    showBusy();
   }
 }
 
-async function refresh() {
-  const accepted = await requestBackgroundRefresh();
-  // An unchanged snapshot costs one 304; local mode recomputes instead.
-  await loadExplorer(accepted ? { refresh: true } : { force: true });
-  return accepted;
-}
-
-document.querySelector("#refreshBtn").addEventListener("click", async () => {
-  const accepted = await refresh();
-  await holdings?.loadHoldings(!accepted);
+refreshBtn.addEventListener("click", async () => {
+  clicksInProgress += 1;
+  showBusy();
+  try {
+    const accepted = await requestBackgroundRefresh();
+    // An unchanged snapshot costs one 304; local mode recomputes instead.
+    await loadExplorer(accepted ? { refresh: true } : { force: true });
+    await holdings?.loadHoldings(!accepted);
+  } finally {
+    clicksInProgress -= 1;
+    showBusy();
+  }
 });
-document.querySelector("#screenerRefresh").addEventListener("click", refresh);
 
 function watchPortfolioArea() {
   new IntersectionObserver(async (entries, observer) => {

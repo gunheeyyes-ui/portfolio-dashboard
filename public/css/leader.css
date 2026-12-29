@@ -1,0 +1,102 @@
+/* leader.html, scout.html and strategies.html: the three stock lists share one layout.
+   Shared parts are in /ui.css, the behaviour is in /lib/ranking-page.js. */
+.panel-head details.help[open] { flex-basis: 100%; }
+.panel > .failure { margin-bottom: var(--s-3); }
+.panel-tools .field[type="search"] { margin-left: auto; }
+/* Every condition stays in sight: a strip that scrolls sideways would hide half of them. */
+#filterPick { flex: 0 0 100%; flex-wrap: wrap; }
+.seg .count { min-width: 3ch; } /* room for the number before it arrives */
+.sort-pick { display: none; gap: var(--s-2); }
+.sort-pick.always { display: flex; } /* offers keys the headings do not have */
+.sort-pick .field { width: 150px; }
+#sortDirection { width: 44px; padding: 0; }
+#sortDirection::before { content: ""; width: 12px; height: 7px; background: currentcolor; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+#sortDirection[data-direction="asc"]::before { transform: rotate(180deg); }
+
+.score, .by-state .strong-text { font-weight: 600; }
+.of { color: var(--ink-2); font-size: var(--t-xs); }
+
+.ranking td.l, .ranking .strategy { white-space: nowrap; }
+.ranking td.who, .ranking td.strategies, .ranking .detail td { white-space: normal; }
+/* Holds the space the rows will take, so nothing below jumps. */
+.ranking .loading { height: 70vh; }
+
+.ranking .rank { width: 1%; }
+.ranking td.rank { color: var(--ink-2); font-size: var(--t-md); }
+.ranking .stock { font-size: var(--t-md); }
+.ranking .score { font-size: var(--t-md); }
+.ranking tr[data-code] { cursor: pointer; }
+.ranking .market-row th { padding-top: var(--s-5); font-size: var(--t-lg); font-weight: 600; }
+.ranking .market-row small { margin-left: var(--s-1); color: var(--ink-2); font-weight: 400; }
+.ranking .market-row:hover, .ranking .more-row:hover, .ranking .detail:hover { background: none; }
+.ranking .more-row td { padding-block: var(--s-3); }
+
+.ranking .act { width: 1%; }
+.more { display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; background: none; border: 0; border-radius: var(--r-control); color: var(--ink-2); }
+.more:hover { background: var(--line); color: var(--ink); }
+.more::before { content: ""; width: 8px; height: 8px; margin-top: -4px; border: solid currentcolor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.more[aria-expanded="true"]::before { margin-top: 4px; transform: rotate(225deg); }
+
+.ranking .detail td { padding-bottom: var(--s-5); border-top: 0; }
+.detail p { margin-bottom: var(--s-3); font-size: var(--t-md); }
+.detail h3 { margin-bottom: var(--s-2); font-size: var(--t-sm); }
+.detail .btn { margin-top: var(--s-4); }
+.detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--s-4) calc(var(--s-6) * 2); }
+
+@media (max-width: 1299px) {
+  .tbl.ranking .extra { display: none; }
+}
+
+@media (min-width: 761px) {
+  .panel > .failure { margin-inline: var(--s-5); }
+}
+
+@media (min-width: 1081px) {
+  /* Nothing scrolls sideways here, so the header can stay in view. */
+  .ranking-wrap { overflow: visible; }
+  .ranking thead th { position: sticky; top: var(--bar-h); z-index: 1; background: var(--surface); box-shadow: inset 0 -1px var(--line); }
+}
+
+/* Cards: rank, name, price and the open button on the title line, figures below. */
+@media (max-width: 1080px) {
+  .sort-pick { display: flex; }
+  .panel-tools .field[type="search"] { width: 144px; }
+  .sort-pick .field { width: 132px; }
+  .tbl.ranking tr { padding-inline: var(--s-5); }
+  .tbl.ranking tr[data-code] { grid-template-columns: 26px repeat(12, minmax(0, 1fr)); gap: var(--s-2); }
+  .tbl.ranking tr[data-code] td { grid-column: span 2; width: auto; }
+  .tbl.ranking tr[data-code] .rank { grid-area: 1 / 1; }
+  .tbl.ranking tr[data-code] .who { grid-area: 1 / 2 / auto / span 6; }
+  .tbl.ranking tr[data-code] .now { grid-area: 1 / 8 / auto / span 6; padding-right: 36px; text-align: right; font-size: var(--t-md); }
+  .tbl.ranking tr[data-code] .now .sub { font-size: var(--t-sm); }
+  .tbl.ranking tr[data-code] .act { grid-area: 1 / 12 / auto / span 2; justify-self: end; margin-right: -10px; }
+  .tbl.ranking tr[data-code] td:nth-child(4) { grid-column: 2 / span 2; }
+  /* Sorted by a figure that has no column here: it gets a line of its own. */
+  .tbl.ranking tr[data-code] .extra.core { display: block; grid-column: 2 / span 2; }
+  .ranking td[data-label] .sub { display: inline; margin-left: 4px; }
+  .ranking td[data-label] .part { display: block; margin-left: 0; }
+  .ranking td.strategies .sub { display: none; } /* the label has the count */
+  .tbl.ranking .market-row { display: block; padding-block: var(--s-4) var(--s-2); }
+  .tbl.ranking .market-row th { padding: 0; }
+  .tbl.ranking .more-row td { padding: 0; }
+  .tbl.ranking .detail { padding-top: 0; border-top: 0; }
+  .tbl.ranking .detail td { padding: 0 0 var(--s-2) 34px; }
+}
+
+@media (max-width: 760px) {
+  .panel-head > div { flex: 1 1 0; }
+  .panel-tools .field[type="search"], .sort-pick { flex: 1 1 0; min-width: 0; margin: 0; }
+  .sort-pick { flex-grow: 1.4; }
+  .sort-pick .field { flex: 1; min-width: 0; }
+  #marketPick { flex: 0 0 100%; }
+  .facts.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+  .tbl.ranking tr { padding-inline: var(--gutter); }
+  .tbl.ranking tr[data-code] { grid-template-columns: 26px repeat(6, minmax(0, 1fr)); }
+  .tbl.ranking tr[data-code] td[data-label]:not(.core) { display: none; }
+  .tbl.ranking tr[data-code] .extra.core { grid-column: span 2; }
+  .tbl.ranking tr[data-code] .who { grid-column-end: span 3; }
+  .tbl.ranking tr[data-code] .now { grid-column: 5 / span 3; }
+  .tbl.ranking tr[data-code] .act { grid-column: 6 / span 2; }
+  .tbl.ranking .detail td { padding-left: 0; }
+}

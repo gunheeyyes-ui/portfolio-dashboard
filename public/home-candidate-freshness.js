@@ -1,57 +1,56 @@
-// 신규 / 유지 / 재진입 and the Leader rank move for the home shortlist.
+// New / kept / returned, and the move of the leader rank, for the home shortlist.
 import { postJson } from "./lib/api.js";
-import { escapeHtml, finite } from "./lib/format.js";
+import { dayText, finite } from "./lib/format.js";
 import { allRows, signalDateOf } from "./lib/market-data.js";
+import { marketName } from "./lib/words.js";
 
-function rankTrend(item) {
-  if (!finite(item.previousLeaderRank) || !finite(item.currentLeaderRank) || !finite(item.leaderRankDelta)) return null;
-  const previous = Math.trunc(Number(item.previousLeaderRank));
-  const current = Math.trunc(Number(item.currentLeaderRank));
-  const delta = Math.trunc(Number(item.leaderRankDelta));
-  if (delta < 0) return { cls: "up", text: `${previous}→${current} ↑${Math.abs(delta)}` };
-  if (delta > 0) return { cls: "down", text: `${previous}→${current} ↓${Math.abs(delta)}` };
-  return { cls: "flat", text: `${previous}→${current} =` };
+// Without earlier records nobody can say whether a stock is new.
+function statusOf(item, meta) {
+  return item && meta?.earliestSignalDate ? item.status : null;
 }
 
-function presentation(item, meta) {
-  if (!meta.earliestSignalDate) {
-    return {
-      cls: "unknown",
-      label: "기록대기",
-      title: "후보 OOS 기록이 아직 없어 신규/유지/재진입을 구분하지 않습니다."
-    };
-  }
-  if (item.status === "MAINTAIN") {
-    return {
-      cls: "maintain",
-      label: `유지 ${item.streakTradingDays}일`,
-      title: `OOS 기준 ${item.streakTradingDays}거래일 연속 후보 · 직전 거래일 ${item.previousSignalDate || "-"}`
-    };
-  }
-  if (item.status === "REENTRY") {
-    return {
-      cls: "reentry",
-      label: "↩ 재진입",
-      title: `OOS 기준 마지막 후보 ${item.lastSeenBefore || "-"} 이후 ${Number(item.gapTradingDays || 0)}거래일 비포착 후 다시 진입`
-    };
-  }
-  return {
-    cls: "new",
-    label: "🆕 신규",
-    title: `OOS 기록 시작일 ${meta.earliestSignalDate} 이후 처음 포착된 후보`
-  };
+// Same words as the Telegram digest (server/alerts/radar-digest.mjs).
+export function rankText(row, item) {
+  if (!finite(row.leaderRank)) return marketName(row.market);
+  const previous = item?.previousLeaderRank;
+  const moved = finite(previous) && Number(previous) !== Number(row.leaderRank);
+  return `${marketName(row.market)} 주도 ${moved ? `${previous}위에서 ${row.leaderRank}위로` : `${row.leaderRank}위`}`;
 }
 
-export function freshnessBadgeHtml(item, meta) {
-  const view = presentation(item, meta);
-  return `<span class="home-freshness-badge ${view.cls}" title="${escapeHtml(view.title)}">${escapeHtml(view.label)}</span>`;
+export function rankDetail(row, item) {
+  if (!finite(row.leaderRank)) return "";
+  const text = `${marketName(row.market)} 주도 순위 ${row.leaderRank}위`;
+  const previous = item?.previousLeaderRank;
+  if (!finite(previous)) return text;
+  const day = dayText(item.previousSignalDate);
+  const change = Number(previous) - Number(row.leaderRank);
+  if (!change) return `${text}, ${day}과 같음`;
+  return `${text}, ${day} ${previous}위에서 ${change > 0 ? "오름" : "내려옴"}`;
 }
 
-export function leaderTrendHtml(item) {
-  const trend = rankTrend(item);
-  if (!trend) return "";
-  const title = `직전 OOS 거래일(${item.previousSignalDate || "-"}) Leader ${item.previousLeaderRank}위 → 현재 ${item.currentLeaderRank}위`;
-  return `<small class="home-leader-trend ${trend.cls}" title="${escapeHtml(title)}">${trend.text}</small>`;
+export function freshnessView(item, meta) {
+  if (meta?.failed) return { detail: "지난 기록을 받지 못해 새로 들어온 종목인지 알 수 없음" };
+  const status = statusOf(item, meta);
+  if (status === "MAINTAIN") {
+    return { text: `${item.streakTradingDays}일째 유지`, detail: `${item.streakTradingDays}거래일째 목록에 유지` };
+  }
+  if (status === "REENTRY") {
+    const gap = Number(item.gapTradingDays || 0);
+    const last = dayText(item.lastSeenBefore);
+    return { chip: "돌아옴", detail: `${last ? `${last} 뒤로 ` : ""}${gap}거래일 빠졌다가 돌아옴` };
+  }
+  if (status === "NEW") {
+    return { chip: "새로 들어옴", detail: `기록을 시작한 ${dayText(meta.earliestSignalDate)} 뒤로 처음 들어옴` };
+  }
+  return meta && !meta.earliestSignalDate
+    ? { detail: "후보 기록이 아직 없어 새로 들어온 종목인지 알 수 없음" }
+    : {};
+}
+
+export function freshnessCounts(result) {
+  if (!result?.earliestSignalDate) return null;
+  const count = (status) => (result.rows ?? []).filter((item) => item.status === status).length;
+  return { added: count("NEW"), returned: count("REENTRY") };
 }
 
 export function loadFreshness(rows, payload) {

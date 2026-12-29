@@ -3,88 +3,115 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>주도주 · 주식 레이더</title>
-    <link rel="stylesheet" href="/styles.css">
-    <link rel="stylesheet" href="/mobile-top-nav.css">
-    <link rel="stylesheet" href="/mobile-compact-ranking.css">
-    <link rel="stylesheet" href="/mobile-compact-ranking-tune.css">
+    <title>주도주 | 주식 레이더</title>
+    <script>try{const t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch{}</script>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="preload" href="/fonts/radar-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/ui.css">
+    <link rel="stylesheet" href="/css/leader.css">
   </head>
   <body>
+    <header class="bar">
+      <a class="brand" href="/">주식 레이더</a>
+      <nav class="tabs" aria-label="메뉴">
+        <a href="/"><svg aria-hidden="true"><use href="/icons.svg#picks"/></svg>후보</a>
+        <a href="/leader.html" aria-current="page"><svg aria-hidden="true"><use href="/icons.svg#leader"/></svg>주도주</a>
+        <a href="/scout.html"><svg aria-hidden="true"><use href="/icons.svg#rebound"/></svg>반등</a>
+        <a href="/strategies.html"><svg aria-hidden="true"><use href="/icons.svg#strategy"/></svg>전략</a>
+        <a href="/simulator.html"><svg aria-hidden="true"><use href="/icons.svg#paper"/></svg>모의투자</a>
+        <a href="/ranking-validation.html"><svg aria-hidden="true"><use href="/icons.svg#check"/></svg>검증</a>
+      </nav>
+      <div class="bar-tools">
+        <button id="refreshBtn" class="icon-btn" type="button" title="새로고침" aria-label="새로고침"><svg aria-hidden="true"><use href="/icons.svg#refresh"/></svg></button>
+        <button id="themeBtn" class="icon-btn" type="button" title="밝은 화면·어두운 화면 바꾸기" aria-label="밝은 화면·어두운 화면 바꾸기"><svg aria-hidden="true"><use href="/icons.svg#theme"/></svg></button>
+      </div>
+    </header>
     <main class="shell">
-      <header class="topbar">
-        <div>
-          <p class="eyebrow">Market Leader</p>
-          <h1>가격·추세 기반 주도주</h1>
-        </div>
-        <nav class="top-actions" aria-label="대시보드 메뉴">
-          <a class="ghost-btn nav-btn" href="/"><i class="nav-full">종합순위</i><i class="nav-short">종합</i></a>
-          <a class="ghost-btn nav-btn active-nav" href="/leader.html"><i class="nav-full">주도주</i><i class="nav-short">주도</i></a>
-          <a class="ghost-btn nav-btn" href="/scout.html"><i class="nav-full">반등후보</i><i class="nav-short">반등</i></a>
-          <a class="ghost-btn nav-btn" href="/strategies.html"><i class="nav-full">전략후보</i><i class="nav-short">전략</i></a>
-          <a class="ghost-btn nav-btn" href="/simulator.html"><i class="nav-full">시뮬레이터</i><i class="nav-short">시뮬</i></a>
-          <a class="ghost-btn nav-btn" href="/ranking-validation.html"><i class="nav-full">실전검증</i><i class="nav-short">검증</i></a>
-          <button id="refreshBtn" class="icon-btn" title="새로고침" aria-label="새로고침">↻</button>
-        </nav>
-      </header>
+      <header class="page-head"><div>
+        <h1>지금 시장을 이끄는 종목</h1>
+        <p class="lead">가격과 추세만으로 매긴 순위입니다. 재무 상태는 보지 않습니다.</p>
+      </div></header>
 
-      <section class="notice">
-        <strong>독립 지표</strong>
-        <span>주도주 등급은 재무등급이 아니라 가격·추세 등급입니다. 종합순위와 반등 점수에는 가산하지 않습니다.</span>
-      </section>
-
-      <section class="score-guide" aria-label="주도주 기준">
-        <strong>주도주 100점</strong>
-        <span><b>30점</b> 장기추세</span>
-        <span><b>30점</b> 시장 상대강도</span>
-        <span><b>20점</b> 52주 고점 유지</span>
-        <span><b>20점</b> 추세 지속</span>
-        <small>A 85+ 핵심 · B 70+ 준주도 · C 50+ 중립 · D 50 미만 약세</small>
-      </section>
-
-      <section class="metrics" id="leaderMetrics"></section>
-
-      <section class="screener-strip">
-        <div class="section-title screener-title">
+      <section class="panel">
+        <div class="panel-head">
           <div>
-            <h2>시장 주도주 순위</h2>
-            <p id="leaderStatus">시총 상위 100의 2년 가격 추세를 계산합니다.</p>
+            <h2>주도 순위</h2>
+            <p id="rankingStatus" role="status">불러오는 중입니다.</p>
           </div>
-          <button id="refreshLeader" class="ghost-btn">주도주 새로고침</button>
+          <details class="help">
+            <summary>용어 풀이</summary>
+            <dl>
+              <dt>주도력</dt><dd>100점 만점. 장기추세 30점, 상대강도 점수 30점, 고점 유지 20점, 추세 지속 20점을 더합니다. 재무 상태가 아니라 가격과 추세만 보며, 종합 순위와 반등 점수에는 더하지 않습니다.</dd>
+              <dt>등급</dt><dd>A 85점 이상 핵심 주도주, B 70점 이상 준주도주, C 50점 이상 중립, D 50점 미만 약세.</dd>
+              <dt>주도 순위</dt><dd>코스피와 코스닥에서 따로 매깁니다. 정렬도 시장마다 따로 적용됩니다. 주도력을 이루는 네 점수로 줄 세우려면 정렬 기준에서 고르세요.</dd>
+              <dt>상대강도</dt><dd>최근 20일 등락이 같은 시장 종목들 가운데 어느 자리인지 0~99로 나타냅니다. 높을수록 시장보다 강합니다. 시가총액 순위 밖이거나 가격 이력이 모자라면 비워 둡니다.</dd>
+              <dt>장기추세 점수</dt><dd>20일, 60일, 120일 이동평균선이 위쪽으로 늘어서 있고 60일선과 120일선이 오르는지 봅니다.</dd>
+              <dt>상대강도 점수</dt><dd>최근 20일, 60일, 120일 등락을 함께 본 30점 만점의 부분 점수입니다. 줄을 펼치면 주도력 구성에 나옵니다.</dd>
+              <dt>고점 유지 점수</dt><dd>최근 52주 고점에서 5% 안쪽이면 20점, 30% 이상 내려오면 0점입니다.</dd>
+              <dt>추세 지속 점수</dt><dd>60일과 120일 등락이 플러스인지, 월봉 5개월 평균선 위에 있고 그 선이 오르는지 봅니다.</dd>
+              <dt>52주 고점 대비</dt><dd>최근 52주 고점보다 얼마나 내려왔는지입니다. 고점은 장중 고가로 봅니다. 다른 화면의 2년 고점 대비는 종가로 보므로 두 값이 다를 수 있습니다.</dd>
+              <dt>진입 타이밍</dt><dd>지금 들어가기 좋은지를 100점 만점으로 나타낸 점수와 그 판정입니다. 높을수록 좋습니다.</dd>
+              <dt>반등 상태</dt><dd>반등 화면의 판정입니다. 하락 멈춤은 높을수록, 위험은 낮을수록 좋습니다.</dd>
+              <dt>거래강도</dt><dd>지금 거래가 얼마나 활발한지 나타낸 점수입니다.</dd>
+              <dt>장기추세(MTT)</dt><dd>주가와 50일, 150일, 200일 평균선의 순서로 장기 상승을 확인하는 전략입니다. 52주 고점에서 25% 넘게 내려온 종목은 뺍니다.</dd>
+              <dt>눌림목(CAFE)</dt><dd>주도력 A 등급이 52주 고점에서 5~20% 쉬어 갈 때 외국인이나 기관이 사는지 보는 전략입니다.</dd>
+            </dl>
+          </details>
         </div>
-        <div class="screener-tools">
-          <div class="tabs" id="marketTabs">
-            <button class="active" data-market="KOSPI">KOSPI</button>
-            <button data-market="KOSDAQ">KOSDAQ</button>
+        <p id="rankingFailure" class="failure" role="alert" hidden></p>
+        <div class="panel-body">
+          <dl class="facts">
+            <div><dt>주도주(A, B)</dt><dd><span data-fact="leaders">-</span><small data-fact="leadersSub">A -, B -</small></dd></div>
+            <div><dt>중립(C)</dt><dd><span data-fact="neutral">-</span><small>50~69점</small></dd></div>
+            <div><dt>약세(D)</dt><dd><span data-fact="weak">-</span><small>50점 미만</small></dd></div>
+            <div><dt>전체</dt><dd><span data-fact="total">-</span><small data-fact="totalSub">계산 가능 -, 계산 못 함 -</small></dd></div>
+          </dl>
+        </div>
+        <div class="panel-tools">
+          <div id="marketPick" class="seg" role="group" aria-label="시장">
+            <button type="button" data-market="ALL" aria-pressed="true">전체<span class="count"></span></button>
+            <button type="button" data-market="KOSPI" aria-pressed="false">코스피<span class="count"></span></button>
+            <button type="button" data-market="KOSDAQ" aria-pressed="false">코스닥<span class="count"></span></button>
           </div>
-          <input id="leaderSearch" type="search" placeholder="주도주 검색">
+          <input id="rankingSearch" class="field" type="search" placeholder="종목명이나 코드" aria-label="종목명이나 코드로 찾기">
+          <div class="sort-pick always">
+            <select id="sortPick" class="field" aria-label="정렬 기준">
+              <optgroup label="주도력을 이루는 점수">
+                <option value="trendScore">장기추세 점수</option>
+                <option value="relativeStrengthScore">상대강도 점수</option>
+                <option value="highRetentionScore">고점 유지 점수</option>
+                <option value="persistenceScore">추세 지속 점수</option>
+              </optgroup>
+            </select>
+            <button id="sortDirection" class="btn" type="button" data-direction="desc"></button>
+          </div>
         </div>
-        <div class="screener-summary" id="leaderSummary"></div>
-        <div id="leaderCards" class="leader-card-list"></div>
-        <div class="table-wrap leader-wrap">
-          <table class="leader-table">
+        <div class="tbl-wrap ranking-wrap">
+          <table class="tbl stack ranking">
             <thead>
               <tr>
-                <th><button class="sort-btn" data-leader-sort="rank" type="button">순위 <span data-leader-sort-icon="rank">↕</span></button></th>
-                <th><button class="sort-btn" data-leader-sort="name" type="button">종목 <span data-leader-sort-icon="name">↕</span></button></th>
-                <th><button class="sort-btn" data-leader-sort="score" type="button">주도주 <span data-leader-sort-icon="score">↓</span></button></th>
-                <th><button class="sort-btn" data-leader-sort="trendScore" type="button">장기추세 <span data-leader-sort-icon="trendScore">↕</span></button></th>
-                <th><button class="sort-btn" data-leader-sort="relativeStrengthScore" type="button">상대강도 <span data-leader-sort-icon="relativeStrengthScore">↕</span></button></th>
-                <th><button class="sort-btn" data-leader-sort="highRetentionScore" type="button">고점유지 <span data-leader-sort-icon="highRetentionScore">↕</span></button></th>
-                <th><button class="sort-btn" data-leader-sort="persistenceScore" type="button">추세지속 <span data-leader-sort-icon="persistenceScore">↕</span></button></th>
-                <th><button class="sort-btn" data-leader-sort="drawdown52wPct" type="button">52주 고점대비 <span data-leader-sort-icon="drawdown52wPct">↕</span></button></th>
-                <th><button class="sort-btn" data-leader-sort="ret60" type="button">60일/120일 <span data-leader-sort-icon="ret60">↕</span></button></th>
-                <th>현재 종합판정</th>
-                <th>반등후보</th>
-                <th>거래강도·전략</th>
+                <th class="l rank" aria-sort="none"><button class="sort" type="button" data-sort="rank">순위</button></th>
+                <th class="l" aria-sort="none"><button class="sort" type="button" data-sort="name">종목</button></th>
+                <th>현재가</th>
+                <th aria-sort="descending"><button class="sort" type="button" data-sort="score">주도력</button></th>
+                <th aria-sort="none"><button class="sort" type="button" data-sort="rs20">상대강도</button></th>
+                <th aria-sort="none"><button class="sort" type="button" data-sort="drawdown52wPct">52주 고점 대비</button></th>
+                <th aria-sort="none"><button class="sort" type="button" data-sort="ret60">60일 등락</button></th>
+                <th class="extra">120일 등락</th>
+                <th>진입 타이밍</th>
+                <th class="l">반등 상태</th>
+                <th class="l extra">통과한 전략</th>
+                <th class="act"><span class="sr-only">자세히</span></th>
               </tr>
             </thead>
-            <tbody id="leaderRows">
-              <tr><td colspan="12" class="loading">주도주 계산 중...</td></tr>
+            <tbody id="rankingRows">
+              <tr><td class="empty loading" colspan="12">불러오는 중입니다.</td></tr>
             </tbody>
           </table>
         </div>
       </section>
     </main>
     <script type="module" src="/leader.js"></script>
+    <script type="module" src="/lib/shell.js"></script>
   </body>
 </html>

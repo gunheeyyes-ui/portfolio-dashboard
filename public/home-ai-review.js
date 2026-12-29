@@ -5,38 +5,70 @@ import { escapeHtml, numberOrNull as num } from "./lib/format.js";
 import { allRows, signalDateOf } from "./lib/market-data.js";
 
 const VERDICT_LABELS = {
-  STRONG_POSITIVE: ["강한긍정", "strong-positive"],
-  POSITIVE: ["긍정", "positive"],
-  NEUTRAL: ["중립", "neutral"],
-  NEGATIVE: ["부정", "negative"],
-  REJECT: ["제외", "reject"]
+  STRONG_POSITIVE: "강한 긍정",
+  POSITIVE: "긍정",
+  NEUTRAL: "중립",
+  NEGATIVE: "부정",
+  REJECT: "제외"
 };
+const CAUTION_VERDICTS = new Set(["NEGATIVE", "REJECT"]);
 
 const state = {
   status: null,
   requestedKey: null,
   reviews: new Map(),
-  names: new Map(),
   meta: null,
   inFlight: false,
   // Arguments of the newest call that came in while a review was running.
   queued: null,
-  error: null
+  failed: false
 };
 
 export function aiReviewDisabled() {
   return state.status !== null && !state.status.enabled;
 }
 
+function reviewedCount() {
+  return state.status?.maxCandidates ?? 5;
+}
+
+function verdictLabel(review) {
+  return escapeHtml(VERDICT_LABELS[review.verdict] ?? review.verdict);
+}
+
+export function aiReviewModel() {
+  return state.meta?.model ?? "";
+}
+
 export function reviewBadgeHtml(code, index) {
-  if (aiReviewDisabled() || index >= (state.status?.maxCandidates ?? 5)) return "";
+  if (aiReviewDisabled() || index >= reviewedCount()) return "";
   const review = state.reviews.get(code);
-  if (review) {
-    const [label, cls] = VERDICT_LABELS[review.verdict] ?? [review.verdict, "neutral"];
-    return `<button class="ai-review-btn ${cls}" type="button" data-ai-review-code="${escapeHtml(code)}" title="${escapeHtml(review.summary)}">AI ${escapeHtml(label)} ${escapeHtml(review.confidence)}</button>`;
-  }
-  const text = state.inFlight ? "AI 분석중" : state.error ? "AI 확인필요" : "AI 대기";
-  return `<span class="ai-review-muted" title="${escapeHtml(state.error ?? "GPT-5.6 Luna 독립 검토 상태")}">${text}</span>`;
+  if (review) return `AI ${verdictLabel(review)}`;
+  return state.inFlight ? "AI 검토 중" : state.failed ? "AI 검토 실패" : "AI 대기";
+}
+
+function missingReviewText(index) {
+  if (aiReviewDisabled()) return "AI 검토가 꺼져 있습니다. 서버에 API 키를 넣으면 켜집니다.";
+  if (index >= reviewedCount()) return `AI는 위에서 ${reviewedCount()}번째 종목까지만 검토합니다.`;
+  if (state.inFlight) return "AI가 검토하고 있습니다. 1분쯤 걸릴 수 있습니다.";
+  if (state.failed) return "AI 검토를 받지 못했습니다. 화면을 다시 열면 한 번 더 요청합니다.";
+  return "AI 검토를 기다리고 있습니다.";
+}
+
+export function reviewDetailHtml(code, index) {
+  const review = state.reviews.get(code);
+  if (!review) return `<h3>AI 검토</h3><p class="muted">${missingReviewText(index)}</p>`;
+  const risks = (review.key_risks ?? []).map(escapeHtml).join(", ") || "따로 짚은 위험이 없습니다.";
+  return `
+    <h3>AI 검토 <span class="chip ${CAUTION_VERDICTS.has(review.verdict) ? "caution" : ""}">${verdictLabel(review)}</span> <small>확신 ${escapeHtml(review.confidence)}</small></h3>
+    <p>${escapeHtml(review.summary)}</p>
+    <dl class="detail-ai">
+      <dt>좋게 보는 이유</dt><dd>${escapeHtml(review.bull_case)}</dd>
+      <dt>나쁘게 보는 이유</dt><dd>${escapeHtml(review.bear_case)}</dd>
+      <dt>위험</dt><dd>${risks}</dd>
+      <dt>이러면 틀린 판단</dt><dd>${escapeHtml(review.invalidation)}</dd>
+    </dl>
+    <p class="muted"><small>AI의 별도 의견입니다. 확신은 0~100이고, 순위와 점수에는 반영되지 않습니다.</small></p>`;
 }
 
 function candidateFromSource(source, row) {
@@ -83,7 +115,6 @@ function candidateFromSource(source, row) {
 
 // onUpdate runs whenever the badges need repainting.
 export async function reviewCandidates(rows, payload, onUpdate) {
-  state.names = new Map(rows.map((row) => [row.code, row.name]));
   let status;
   try {
     status = state.status ??= await fetchJson("/api/ai-review/status", { timeoutMs: 8000 });
@@ -104,7 +135,7 @@ export async function reviewCandidates(rows, payload, onUpdate) {
 
   state.requestedKey = requestedKey;
   state.inFlight = true;
-  state.error = null;
+  state.failed = false;
   state.reviews = new Map();
   onUpdate();
   try {
@@ -123,7 +154,7 @@ export async function reviewCandidates(rows, payload, onUpdate) {
     state.meta = result;
   } catch (error) {
     console.warn("[home-ai-review]", error);
-    state.error = error.message;
+    state.failed = true;
   } finally {
     state.inFlight = false;
     onUpdate();
@@ -131,36 +162,4 @@ export async function reviewCandidates(rows, payload, onUpdate) {
   const { queued } = state;
   state.queued = null;
   if (queued) await reviewCandidates(...queued);
-}
-
-function ensureDialog() {
-  let dialog = document.querySelector("#aiReviewDialog");
-  if (dialog) return dialog;
-  dialog = document.createElement("dialog");
-  dialog.id = "aiReviewDialog";
-  dialog.className = "ai-review-dialog";
-  dialog.innerHTML = '<div class="ai-review-dialog-card"></div>';
-  document.body.appendChild(dialog);
-  dialog.addEventListener("click", (event) => {
-    if (event.target === dialog || event.target.closest("[data-ai-review-close]")) dialog.close();
-  });
-  return dialog;
-}
-
-export function openReview(code) {
-  const review = state.reviews.get(code);
-  if (!review) return;
-  const [label] = VERDICT_LABELS[review.verdict] ?? [review.verdict];
-  const dialog = ensureDialog();
-  dialog.querySelector(".ai-review-dialog-card").innerHTML = `
-    <div class="ai-review-dialog-header">
-      <div><h3>${escapeHtml(state.names.get(code) ?? code)} · ${escapeHtml(label)} ${escapeHtml(review.confidence)}</h3><p class="ai-review-kicker">${escapeHtml(state.meta?.model ?? "GPT-5.6 Luna")} · 기존 순위/산식 비개입 독립검토</p></div>
-      <button class="ai-review-dialog-close" type="button" data-ai-review-close aria-label="닫기">×</button>
-    </div>
-    <div class="ai-review-block"><b>BULL</b><p>${escapeHtml(review.bull_case)}</p></div>
-    <div class="ai-review-block"><b>BEAR</b><p>${escapeHtml(review.bear_case)}</p></div>
-    <div class="ai-review-block"><b>핵심 리스크</b><ul class="ai-review-risk-list">${(review.key_risks ?? []).map((risk) => `<li>${escapeHtml(risk)}</li>`).join("") || "<li>별도 핵심 리스크 없음</li>"}</ul></div>
-    <div class="ai-review-block"><b>무효화 조건</b><p>${escapeHtml(review.invalidation)}</p></div>
-    <div class="ai-review-block"><b>요약</b><p>${escapeHtml(review.summary)}</p></div>`;
-  dialog.showModal();
 }

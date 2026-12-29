@@ -2,11 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { buildHomeEntryCandidates } from "./public/home-candidates.js";
-import { renderShortlistRow, shortlistStatus } from "./public/index-entry-review-core.js";
+import { freshnessView } from "./public/home-candidate-freshness.js";
+import { basisText, marketFacts, noteWords, reasonHtml, renderDetail, renderShortlist, renderShortlistRow, summaryHtml, whyHtml } from "./public/index-entry-review-core.js";
 
 const read = (path) => readFileSync(new URL(`./public/${path}`, import.meta.url), "utf8");
 const html = read("index.html");
-const css = read("home-entry-compact.css");
+const css = read("css/index.css");
 
 const candidate = {
   code: "000001", name: "테스트<전자>", market: "KOSPI", coreCandidate: true, strongCandidate: false,
@@ -17,18 +18,21 @@ const candidate = {
   minerviniPass: true, cafePass: true, seMomentum: true, sePeak: true, seValue: true
 };
 
-test("the shortlist stands before the market explorer and keeps its table and mode buttons", () => {
-  assert.match(html, /<h2>오늘 진입후보<\/h2>/);
-  assert.match(html, /<table class="holdings-table home-entry-table">/);
-  assert.match(html, /<tbody id="homeEntryCandidates">/);
-  assert.ok(html.indexOf("homeEntryCandidates") < html.indexOf("screenerMarkets"));
-  for (const label of ["종목 · 가격/등락", "낙폭(2년)", "Leader", "타이밍", "RS", "반등"]) {
-    assert.ok(html.includes(`>${label}</th>`), label);
-  }
-  assert.doesNotMatch(html, />기존진입<\/th>/);
-  assert.match(html, /직전 확정 거래일과 비교해 ‘신규·유지·재진입’/);
-  for (const mode of ["entry-new", "entry-reentry", "entry-maintain", "entry-all"]) {
-    assert.ok(html.includes(`data-explorer-mode="${mode}"`), mode);
+const text = (markup) => markup.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+const source = (tone, label, simCategory = {}) => ({ combined: { tone, label }, simCategory, scout: { status: "관찰 목록" }, confirmation: { reboundState: { key: "ready", label: "반등 1차후보" } } });
+const kept = { status: "MAINTAIN", streakTradingDays: 18, previousLeaderRank: 5, previousSignalDate: "2026-12-28" };
+const meta = { earliestSignalDate: "2026-08-24" };
+
+test("the shortlist stands before the market explorer, with one detail view and one glossary", () => {
+  assert.match(html, /<h1 id="picksTitle">먼저 볼 종목<\/h1>/);
+  assert.match(html, /<ol id="homeEntryCandidates"/);
+  assert.equal(html.match(/id="pickDetail"/g).length, 1);
+  assert.ok(html.indexOf("homeEntryCandidates") < html.indexOf('<section id="explorer"'));
+  assert.ok(html.indexOf('<section id="explorer"') < html.indexOf('id="portfolioArea"'));
+  const help = html.slice(html.indexOf("picks-help"), html.indexOf('<section id="explorer"'));
+  for (const words of ["10위 안이면서 전략 5개 이상, 계열 3개 이상", "상대강도 80 이상이고 계열 3개 이상", "최근 2년의 가장 높은 종가",
+    "기본 70점", "반등 30점", "위험 65 이상", "40점 이상만 순위", "직전 확정 거래일과 비교"]) {
+    assert.ok(help.includes(words), words);
   }
 });
 
@@ -38,31 +42,91 @@ test("every asset index.html names exists", () => {
   }
 });
 
-test("a row shows price moves beside the stock and drawdown in its own column", () => {
-  const row = renderShortlistRow(candidate);
-  assert.equal(row.match(/<td/g).length, 9);
-  assert.match(row, /전 \+1\.2%/);
-  assert.match(row, /3일 -3%/);
-  assert.match(row, /home-entry-drawdown[^>]*최근 2년 고점 대비 현재가 하락률"><b>-7\.5%/);
+test("a row says what, how much and why", () => {
+  const row = renderShortlistRow({ ...candidate, ...marketFacts(source("hold", "관망", { label: "관심 관찰" })) }, 3);
+  assert.match(row, /<button class="pick" type="button" aria-expanded="false" aria-controls="pickDetail">/);
   assert.match(row, /테스트&lt;전자&gt;/);
+  assert.match(text(row), /^4 테스트&lt;전자&gt; 진입판정 관심 관찰 코스피 주도 3위, 전략 7개 통과 10,000원 오늘 \+1\.2% 3일 -3\.0%$/);
+  assert.match(row, /pick-change up/);
+  assert.match(row, /<span class="down">-3\.0%/);
+  assert.match(renderShortlistRow({ ...candidate, changeRate: 0 }), /pick-change flat"><span class="sr-only">오늘 <\/span>0%/);
 });
 
-test("a row shows the Leader grade and score, with the market rank only in the tooltip", () => {
-  const row = renderShortlistRow(candidate);
-  assert.match(row, /<b>A91<\/b>/);
-  assert.match(row, /KOSPI Leader 3위 · 화면에는 등급\/점수만 표시/);
+test("a row warns when buying should wait, whatever else it passed", () => {
+  const verdict = (row) => marketFacts(row).verdict;
+  const highRisk = marketFacts(source("danger", "매수보류", { actionable: true, label: "분할 후보" }));
+  assert.deepEqual(highRisk.verdict, { label: "분할 후보", tone: "strong" }, "진입판정 is the simulator's verdict");
+  assert.match(reasonHtml({ ...candidate, ...highRisk }), /^<span class="chip caution">진입 타이밍 매수 보류<\/span> /);
+  const overheat = marketFacts(source("danger", "추격주의", { tone: "danger", label: "추격주의" }));
+  assert.deepEqual(overheat.verdict, { label: "추격 주의", tone: "caution" });
+  assert.doesNotMatch(reasonHtml({ ...candidate, ...overheat }), /진입 타이밍/, "the same warning is not said twice");
+  assert.deepEqual(verdict(source("buy", "종합 분할후보", { actionable: true, label: "분할 후보" })), { label: "분할 후보", tone: "strong" });
+  assert.deepEqual(verdict(source("hold", "관망", { label: "관심 관찰" })), { label: "관심 관찰" }, "the word the simulator shows");
+  assert.match(text(renderDetail({ ...candidate, ...marketFacts(source("hold", "관망", { label: "관심 관찰" })) })), /진입판정 관심 관찰 .*진입 타이밍 관망 40/);
+  assert.match(renderShortlistRow({ ...candidate, ...marketFacts(source("danger", "매수보류", { tone: "danger", label: "매수보류" })) }), /class="chip caution">매수 보류</);
 });
 
-test("a row shows the confirmation badges, tier and both rebound ranks", () => {
-  const row = renderShortlistRow(candidate);
-  for (const label of ["MTT", "CAFE", "SE-MOM", "SE-PEAK", "SE-VALUE", "T3", "우4", "후12", "7전략·3계열"]) {
-    assert.ok(row.includes(`>${label}<`), label);
+test("notes of the server lose their shorthand", () => {
+  assert.equal(noteWords("R2 여유 부족"), "위쪽 저항선까지 여유가 적음");
+  assert.equal(noteWords("RSI 과열"), "단기 과열");
+  for (const note of ["급락 후 회복 부족이라 신규매수/물타기 보류", "물타기 금지", "강수급 낙주", "수급우호 2/3", "외/기 연속 눌림", "낙주 반등확인", "낙주반등 확인", "낙주 확인", "낙주 대기", "큰손 주도율 양호",
+    "손실 구간이라 물타기 근거 필요", "급락 후 VWAP 회복, 외/기관 연속수급 확인. 1~3일 단기만"]) {
+    assert.doesNotMatch(noteWords(note), /[A-Z/]|물타기|낙주|큰손|외\/기/, note);
   }
 });
 
-test("the status counts core and strong candidates", () => {
-  const rows = [candidate, candidate, { ...candidate, coreCandidate: false, strongCandidate: true }];
-  assert.equal(shortlistStatus(rows), "우선순위순 3종목 · 🔥 핵심 2 · ⭐ 강한 1");
+test("the reason uses the words of the Telegram digest", () => {
+  assert.equal(reasonHtml(candidate, kept, meta), "코스피 주도 5위에서 3위로, 전략 7개 통과, 18일째 유지");
+  assert.match(reasonHtml(candidate, { status: "NEW" }, meta), /^<span class="chip">새로 들어옴<\/span> 코스피 주도 3위, 전략 7개 통과$/);
+  assert.match(reasonHtml(candidate, { status: "REENTRY" }, meta), /chip">돌아옴</);
+  assert.equal(reasonHtml({ ...candidate, leaderRank: null }), "코스피, 전략 7개 통과");
+  assert.match(reasonHtml({ ...candidate, quoteFailed: true }), /chip caution">이전 가격</);
+});
+
+test("nothing is called new without earlier records", () => {
+  assert.equal(freshnessView({ status: "NEW" }, {}).chip, undefined);
+  assert.doesNotMatch(reasonHtml(candidate, { status: "NEW" }, {}), /새로 들어옴/);
+});
+
+test("the detail view keeps every figure of the old table", () => {
+  const detail = text(renderDetail({ ...candidate, axisLabels: ["주도", "RS", "CAFE/MTT"], foreignStreak: 5, instStreak: 0, liquidityScore: 50, ...marketFacts(source("hold", "관망")),
+    judgement: "매수 핵심 조건은 아직 부족 · 연속 외5·기0 · VWAP/5일선 위", reasons: ["3일 -3%", "VWAP 위", "수급점수 69점"] }, { item: kept, meta }));
+  for (const words of ["코스피 000001", "10,000원 +1.2%", "3일 등락 -3.0%", "거래강도 50", "주도 순위 3위, 12월 28일 5위에서 오름", "전략 7개, 계열 3개 통과: 주도력, 상대강도, 눌림목이나 장기추세",
+    "18거래일째", "주도력 A등급 91", "상대강도 88", "진입 타이밍 관망 40", "하락 멈춤 100", "위험 낮을수록 좋음 15", "2년 고점 대비 -7.5%", "외국인 5일 연속 순매수", "기관 연속 순매수 없음",
+    "반등 우선 3단계, 4위", "반등 화면 순위 12위", "반등 상태 반등 1차 후보", "반등 매수 단계 지켜보기", "진입판정 관망", "눌림목(CAFE) 통과", "장기추세(MTT) 통과", "스탁이지 모멘텀, 피크, 밸류",
+    "매수 핵심 조건은 아직 부족", "당일 평균가와 5일선보다 위, 수급 점수 69점"]) {
+    assert.ok(detail.includes(words), words);
+  }
+  assert.doesNotMatch(detail, /Leader|VWAP|RS|·/);
+  assert.match(renderDetail(candidate), /href="https:\/\/stock\.naver\.com\/domestic\/stock\/000001\/price"/);
+  assert.match(text(renderDetail({ ...candidate, rs20: null, rankingV2Tier: null, rankingV2Rank: null })), /상대강도 - .*반등 우선 - /);
+});
+
+test("strong candidates are set apart from the core ones", () => {
+  const strong = { ...candidate, code: "000002", coreCandidate: false, strongCandidate: true };
+  assert.equal(renderShortlist([candidate, strong, strong]).match(/picks-group/g).length, 1);
+  assert.doesNotMatch(renderShortlist([candidate]), /picks-group/);
+  assert.match(whyHtml(candidate), /핵심 후보/);
+  assert.match(whyHtml(strong), /강한 후보/);
+});
+
+test("the line under the title names the basis and counts what changed", () => {
+  const closed = { marketDataAsOf: "2026-12-29", asOf: "2026-12-29T07:00:00Z", cloud: { dataMode: "EOD_FULL" } };
+  const intraday = { marketDataAsOf: "2026-12-28", asOf: "2026-12-29T02:45:00Z", cloud: { dataMode: "INTRADAY_PARTIAL" } };
+  assert.equal(basisText(closed), "12월 29일 마감 기준");
+  assert.equal(basisText(intraday), "12월 28일 마감 순위에 오전 11:45 가격");
+  assert.equal(basisText({ ...intraday, marketDataAsOf: "2026-12-29" }), "12월 29일 장중 잠정 순위에 오전 11:45 가격");
+  const rows = [candidate, candidate, { ...candidate, changeRate: -2 }, { ...candidate, changeRate: 0 }];
+  assert.equal(text(summaryHtml(rows, closed, null)), "12월 29일 마감 기준 4종목 중 진입판정 통과 0 새로 들어옴 - 돌아옴 - 오름 2 내림 1");
+  assert.match(text(summaryHtml([{ ...candidate, verdict: { label: "분할 후보", tone: "strong" } }], closed, null)), /1종목 중 진입판정 통과 1 /);
+  const market = { ...closed, rows: { KOSPI: [{ simCategory: { actionable: true } }, { simCategory: { actionable: false } }], KOSDAQ: [] } };
+  assert.match(summaryHtml(rows, market, null), /통과 <b>0<\/b>, <a href="#explorer">시장 전체 1종목<\/a>/);
+  assert.equal(text(summaryHtml([], market, null)), "12월 29일 마감 기준 진입판정 통과 시장 전체 1종목");
+  const failed = text(summaryHtml(rows, closed, { failed: true }));
+  assert.match(failed, /지난 기록을 받지 못해 새로 들어온 종목은 알 수 없음/);
+  assert.doesNotMatch(failed, /돌아옴/);
+  assert.match(text(summaryHtml(rows, closed, { ...meta, rows: [{ status: "NEW" }, { status: "NEW" }, { status: "REENTRY" }, kept] })), /새로 들어옴 2 돌아옴 1/);
+  assert.equal(text(summaryHtml([], closed, null)), "12월 29일 마감 기준");
 });
 
 test("candidate selection is pure and tolerates an empty payload", () => {
@@ -78,9 +142,8 @@ test("selection still goes through the engines the simulator uses", () => {
   }
 });
 
-test("the table stays a nine-column layout without horizontal scrolling", () => {
-  assert.match(css, /9-column shortlist/);
-  assert.match(css, /overflow-x: hidden !important/);
-  assert.match(css, /th:nth-child\(9\)/);
-  assert.doesNotMatch(css, /th:nth-child\(10\)/);
+test("the list keeps the height of the last visit while data loads", () => {
+  assert.match(html, /setProperty\("--shortlist-rows", localStorage\.getItem\("shortlistRows"\)/);
+  assert.match(css, /\.picks-list \{[^}]*min-height: calc\(var\(--shortlist-rows, 16\) \* var\(--pick-h\)\)/);
+  assert.match(read("index-entry-review.js"), /localStorage\.setItem\("shortlistRows"/);
 });

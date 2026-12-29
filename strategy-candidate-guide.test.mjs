@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {buildCandidateGuide} from "./public/strategy-candidate-guide.js";
+import {buildCandidateGuide,cautionNote} from "./public/strategy-candidate-guide.js";
 
 const full = JSON.parse(readFileSync(new URL("./public/strategy-experiments.json",import.meta.url),"utf8"));
 const sampleOos = new Map([
@@ -49,13 +49,22 @@ test("future changes in OOS data change forward candidate ranking rather than fr
   assert.equal(new Set(groups.flatMap(g=>g.accounts.map(a=>a.id))).size,groups.reduce((n,g)=>n+g.accounts.length,0));
 });
 
+test("a handwritten caution disappears once the numbers no longer say so",()=>{
+  const account=(id)=>full.accounts.find(a=>a.id===id);
+  assert.match(cautionNote(account("LEADER_TOP5"),{net:-.4,excess:.6}),/최근 실전 기록이 손실/);
+  assert.equal(cautionNote(account("LEADER_TOP5"),{net:.4,excess:.6}),"");
+  assert.equal(cautionNote(account("LEADER_90_AND_RS90"),{net:2,excess:3.4}),"");
+  assert.match(cautionNote(account("DRAWDOWN_40_50"),undefined),/계좌 손실과 최대 하락폭/);
+  assert.equal(cautionNote(account("LEADER_TOP1"),{net:-1,excess:-1}),"");
+});
+
 test("candidate summary is visible before detailed 107-strategy table",()=>{
   const page=readFileSync(new URL("./public/strategy-experiments.html",import.meta.url),"utf8");
   const script=readFileSync(new URL("./public/strategy-experiments.js",import.meta.url),"utf8");
   assert.ok(page.indexOf('id="candidateGuidePanel"')<page.indexOf('id="expRows"'));
-  assert.match(page,/strategy-candidates.css/);
+  assert.match(page,/id="candidateGuide"/);
   assert.match(script,/renderCandidateGuide/);
   assert.match(script,/data-view-strategy/);
-  assert.match(script,/OOS 최종 신호일/);
-  assert.match(page,/전진 모의매매 연구 우선순위/);
+  assert.match(script,/실전 기록의 마지막 신호일/);
+  assert.match(page,/모의 계좌로 지켜볼 순서/);
 });

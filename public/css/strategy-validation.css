@@ -1,0 +1,130 @@
+/* strategy-validation.html only. Shared parts are in /ui.css. */
+
+.verdict .panel-body { padding-top: var(--s-5); }
+.verdict[aria-busy] .panel-body { min-height: 135px; }
+.verdict h2 { text-wrap: pretty; }
+.verdict ul { margin-top: var(--s-2); color: var(--ink-2); }
+.verdict ul:empty { display: none; }
+.verdict li + li { margin-top: var(--s-1); }
+
+/* Old figures while the next ones are on their way */
+.shell[aria-busy] .figures, .shell[aria-busy] .verdict .panel-body { opacity: 0.5; transition: opacity 0s 0.2s; }
+
+.table-wait { height: 720px; margin: 0 var(--s-5) var(--s-5); }
+.panel > .panel-body > .help { margin-top: var(--s-4); }
+.scope-tools { justify-content: space-between; }
+.card-sort { display: none; }
+
+/* The whole row opens the strategy */
+.strategy-tbl tbody tr { position: relative; }
+.strategy-tbl th, .strategy-tbl td { padding-inline: 8px; }
+.strategy-tbl .sort { max-width: 5em; overflow-wrap: normal; white-space: normal; text-align: right; line-height: 1.35; }
+.strategy-tbl .l .sort { text-align: left; }
+.open-detail { padding: 0; background: none; border: 0; text-align: left; }
+.open-detail::before { content: ""; position: absolute; inset: 0; }
+.open-detail:focus-visible { outline: 0; }
+.open-detail:focus-visible::before { outline: 2px solid var(--focus); outline-offset: -2px; }
+.strategy-tbl tbody tr:hover .open-detail { text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------- detail ---------- */
+#strategyDetailPanel { width: min(1160px, calc(100vw - 48px)); padding: 0; overscroll-behavior: contain; }
+.detail-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--s-4);
+  padding: var(--s-4) var(--s-4) var(--s-3) var(--s-5);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.detail-head p { color: var(--ink-2); font-size: var(--t-sm); }
+.detail-head .icon-btn { flex: none; }
+.horizon-tbl { table-layout: fixed; }
+.horizon-tbl tbody th { font-weight: 400; color: var(--ink-2); }
+.horizon-tbl td { font-size: var(--t-md); }
+#strategyDetail > p span { white-space: nowrap; }
+#strategyDetail > p { padding: var(--s-3) var(--s-5); border-top: 1px solid var(--line); }
+
+#strategyCohorts > h3 { padding: var(--s-4) var(--s-5) 0; }
+#strategyCohorts > p { padding: var(--s-1) var(--s-5) var(--s-3); font-size: var(--t-sm); }
+.cohort-wait { height: 320px; margin: var(--s-3) var(--s-5) var(--s-5); }
+.cohort { border-top: 1px solid var(--line); }
+.cohort > summary { display: grid; grid-template-columns: 170px 1fr 170px 170px 14px; align-items: center; gap: var(--s-2) var(--s-4); min-height: 46px; padding: var(--s-2) var(--s-5); list-style: none; cursor: pointer; }
+.cohort > summary::-webkit-details-marker { display: none; }
+.cohort > summary:hover { background: var(--sunken); }
+.cohort > summary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin: 0 2px 4px;
+  border: solid var(--ink-2);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.cohort[open] > summary::after { margin-bottom: -4px; transform: rotate(225deg); }
+.cohort-date { font-weight: 600; }
+.cohort-result { color: var(--ink-2); font-size: var(--t-sm); text-align: right; }
+.cohort-result b { margin-left: var(--s-1); font-size: var(--t-md); }
+.cohort-body { background: var(--sunken); }
+.member-tbl th, .member-tbl td { padding-inline: 8px; }
+.member-tbl .name { text-decoration: none; }
+.member-tbl .name:hover { text-decoration: underline; }
+
+@media (min-width: 1081px) { .strategy-tbl td:first-child { min-width: 240px; } }
+
+/* Long list: the headings stay in view once the table fits without side-scrolling */
+@media (min-width: 1360px) {
+  #strategyTables .tbl-wrap { overflow: visible; }
+  .strategy-tbl thead th { position: sticky; top: var(--bar-h); z-index: 1; background: var(--surface); box-shadow: 0 1px 0 var(--line); }
+}
+
+/* No column headings on cards, so sorting moves above them */
+@media (max-width: 1080px) {
+  .card-sort { display: flex; flex-wrap: nowrap; }
+  .card-sort .field { min-width: 0; }
+  .card-sort .btn { min-width: 104px; }
+  .strategy-tbl td:first-child { padding-right: var(--s-5); }
+  .strategy-tbl td:first-child::after {
+    content: "";
+    position: absolute;
+    top: 24px;
+    right: calc(var(--gutter) + 2px);
+    width: 8px;
+    height: 8px;
+    border: solid var(--ink-2);
+    border-width: 2px 2px 0 0;
+    transform: rotate(45deg);
+  }
+}
+
+@media (max-width: 760px) {
+  .verdict .panel-body { padding-top: var(--s-4); }
+  .verdict[aria-busy] .panel-body { min-height: 214px; }
+  .table-wait { margin-inline: var(--gutter); }
+  .scope-tools .field { width: 100%; }
+  .card-sort .field { flex: 1; }
+  .help a { display: inline-flex; align-items: center; min-height: 40px; }
+  .strategy-tbl td.wide-only { display: none; }
+
+  #strategyDetailPanel { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; border-radius: 0; }
+  .detail-head { padding: var(--s-3) var(--s-2) var(--s-3) var(--gutter); }
+  .horizon-tbl { width: calc(100% - 2 * var(--gutter)); margin-inline: var(--gutter); }
+  .horizon-tbl tr > * { padding-inline: 0; }
+  .horizon-tbl td { font-size: var(--t-sm); }
+  .horizon-tbl th:first-child { width: 62px; padding-left: 0; }
+  .horizon-tbl tr > :last-child { padding-right: 0; }
+  #strategyDetail > p, #strategyCohorts > h3, #strategyCohorts > p { padding-inline: var(--gutter); }
+  .cohort > summary { grid-template-columns: 1fr 1fr 14px; padding-inline: var(--gutter); }
+  .cohort > summary .cohort-date { grid-column: 1; }
+  .cohort > summary .muted { grid-column: 2 / 4; text-align: right; }
+  .cohort-result { text-align: left; }
+}
+
+/* Five returns side by side */
+@media (max-width: 380px) {
+  .horizon-tbl td, .horizon-tbl th { font-size: var(--t-xs); }
+  .horizon-tbl th:first-child { width: 54px; }
+}

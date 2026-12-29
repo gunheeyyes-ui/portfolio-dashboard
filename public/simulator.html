@@ -3,304 +3,270 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>시뮬레이터 · 주식 레이더</title>
-    <link rel="stylesheet" href="/styles.css">
-    <link rel="stylesheet" href="/mobile-top-nav.css">
+    <title>모의 계좌 | 주식 레이더</title>
+    <script>try{const t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch{}</script>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="preload" href="/fonts/radar-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/ui.css">
+    <link rel="stylesheet" href="/css/simulator.css">
   </head>
   <body>
+    <header class="bar">
+      <a class="brand" href="/">주식 레이더</a>
+      <nav class="tabs" aria-label="메뉴">
+        <a href="/"><svg aria-hidden="true"><use href="/icons.svg#picks"/></svg>후보</a>
+        <a href="/leader.html"><svg aria-hidden="true"><use href="/icons.svg#leader"/></svg>주도주</a>
+        <a href="/scout.html"><svg aria-hidden="true"><use href="/icons.svg#rebound"/></svg>반등</a>
+        <a href="/strategies.html"><svg aria-hidden="true"><use href="/icons.svg#strategy"/></svg>전략</a>
+        <a href="/simulator.html" aria-current="page"><svg aria-hidden="true"><use href="/icons.svg#paper"/></svg>모의투자</a>
+        <a href="/ranking-validation.html"><svg aria-hidden="true"><use href="/icons.svg#check"/></svg>검증</a>
+      </nav>
+      <div class="bar-tools">
+        <button id="refreshBtn" class="icon-btn" type="button" title="새로고침" aria-label="새로고침"><svg aria-hidden="true"><use href="/icons.svg#refresh"/></svg></button>
+        <button id="themeBtn" class="icon-btn" type="button" title="밝은 화면과 어두운 화면 바꾸기" aria-label="밝은 화면과 어두운 화면 바꾸기"><svg aria-hidden="true"><use href="/icons.svg#theme"/></svg></button>
+      </div>
+    </header>
     <main class="shell">
-      <header class="topbar">
-        <div>
-          <p class="eyebrow">Daily Paper Trading</p>
-          <h1>우리 기준 시뮬레이션 대시보드</h1>
-        </div>
-        <nav class="top-actions" aria-label="대시보드 메뉴">
-          <a class="ghost-btn nav-btn" href="/"><i class="nav-full">종합순위</i><i class="nav-short">종합</i></a>
-          <a class="ghost-btn nav-btn" href="/leader.html"><i class="nav-full">주도주</i><i class="nav-short">주도</i></a>
-          <a class="ghost-btn nav-btn" href="/scout.html"><i class="nav-full">반등후보</i><i class="nav-short">반등</i></a>
-          <a class="ghost-btn nav-btn" href="/strategies.html"><i class="nav-full">전략후보</i><i class="nav-short">전략</i></a>
-          <a class="ghost-btn nav-btn active-nav" href="/simulator.html"><i class="nav-full">시뮬레이터</i><i class="nav-short">시뮬</i></a>
-          <a class="ghost-btn nav-btn" href="/strategy-paper-lab.html"><i class="nav-full">전략 가상계좌</i><i class="nav-short">107검증</i></a>
-          <a class="ghost-btn nav-btn" href="/historical-backtest-107.html"><i class="nav-full">과거 백테스트</i><i class="nav-short">과거</i></a>
-          <a class="ghost-btn nav-btn" href="/strategy-experiments.html"><i class="nav-full">유망 전략·다중실험</i><i class="nav-short">유망전략</i></a>
-          <a class="ghost-btn nav-btn" href="/strategy-data-quality.html"><i class="nav-full">데이터 감사</i><i class="nav-short">감사</i></a>
-          <a class="ghost-btn nav-btn" href="/ranking-validation.html"><i class="nav-full">실전검증</i><i class="nav-short">검증</i></a>
-          <button id="recordBtn" class="ghost-btn">기존 V1 수동기록</button>
-          <button id="refreshBtn" class="icon-btn" title="새로고침" aria-label="새로고침">↻</button>
-        </nav>
-      </header>
+      <nav class="subtabs" aria-label="하위 메뉴">
+        <a href="/simulator.html" aria-current="page">모의 계좌</a>
+        <a href="/strategy-paper-lab.html">107개 전략 계좌</a>
+      </nav>
+      <header class="page-head"><div>
+        <h1>모의 계좌 성적</h1>
+        <p class="lead">같은 돈으로 후보를 사고팔았다면 어땠을지 기록합니다. 실제 주문은 없습니다.</p>
+      </div></header>
 
-      <section class="notice">
-        <strong>Shadow Auto Arena V2 — 실제 자동매매를 했다고 가정한 전진형 가상주문</strong>
-        <span id="paperAutoStatus">가상 자동매매 계좌들을 불러오는 중입니다.</span>
-      </section>
-
-      <section class="score-guide">
-        <strong>동결 운용규칙</strong>
-        <span><b>10개 독립계좌</b> 진입판정(ACTIONABLE) · 핵심 · 강한 · 종합타이밍 · 반등우선 · 주도주 · 반등후보 · 전략후보 · CAFE · MTT</span>
-        <span><b>매수</b> 당일 장마감 신호를 고정하고 다음 거래일 실제 시가 기준 · 계좌당 1억원 · 종목당 1천만원 · 최대 10종목</span>
-        <span><b>청산</b> 진입 후 3거래일 종가 · 동일 종목 중복보유 금지 · 현금/보유한도 초과 주문은 skip</span>
-        <span><b>비용</b> 기존 왕복비용 0.23% + 유동성별 추가 슬리피지 0.10% / 0.20% / 0.35%</span>
-        <small>2026-09-07 신호부터 forward-only입니다. 다음날 갭은 실제 entryOpen으로 반영하고 정수주·현금·보유한도도 적용합니다. 호가잔량·부분체결·상하한가 대기열은 현재 OOS 데이터에 실제 호가창이 없어 직접 재현하지 못하므로 유동성 기반 슬리피지로 보수적으로 대체합니다. 기존 Ranking·Simulation·전략 OOS 산식은 변경하지 않으며 AI는 주문에 개입하지 않습니다.</small>
-      </section>
-
-      <section class="metrics" id="paperAutoMetrics"></section>
-
-      <section class="sim-panel">
-        <div class="section-title">
+      <section class="panel" id="accounts">
+        <div class="panel-head">
           <div>
-            <h2>Shadow Auto 계좌 비교</h2>
-            <p>각 후보군을 서로 독립된 1억원 계좌로 운용해 누적수익·승률·PF·MDD를 같은 조건에서 비교합니다.</p>
+            <h2 id="paperAutoHeadline">어느 방식이 돈을 벌고 있나</h2>
+            <p id="paperAutoStatus" role="status">모의 계좌를 불러오고 있습니다.</p>
           </div>
         </div>
-        <div class="table-wrap">
-          <table class="sim-table">
-            <thead><tr><th>계좌</th><th>가상자산</th><th>누적수익</th><th>신호</th><th>보유</th><th>완료</th><th>승률</th><th>PF</th><th>MDD</th><th>평균마찰</th></tr></thead>
-            <tbody id="paperAutoAccounts"><tr><td colspan="10" class="loading">불러오는 중...</td></tr></tbody>
-          </table>
-        </div>
+        <p class="failure" id="accountsFailure" role="alert" hidden></p>
+        <div class="tbl-wrap"><table class="tbl stack account-table">
+          <thead><tr><th class="l">고르는 방식</th><th class="l">파는 규칙</th><th class="l">누적 수익률</th><th>승률</th><th>손익비</th><th>최대 하락폭</th><th>신호</th><th>보유</th><th>완료</th><th>평균 비용</th><th>평가 자산</th></tr></thead>
+          <tbody id="paperAutoAccounts"><tr><td class="empty loading" colspan="11">불러오는 중입니다.</td></tr></tbody>
+        </table></div>
+        <button id="accountsMore" class="btn accounts-more" type="button" aria-expanded="false" hidden></button>
+        <details class="fold" id="accountNotes">
+          <summary><span><b>계좌마다 고르는 조건과 판 이유</b><small>손절과 익절 횟수와 가격 이상 거래를 뺀 수익률</small></span></summary>
+          <div class="tbl-wrap"><table class="tbl stack figure-table">
+            <thead><tr><th class="l">계좌</th><th class="l">고르는 조건</th><th>손절</th><th>익절</th><th>기간 만료</th><th>주문 막음</th><th>가격 이상 제외</th><th>제외한 수익률</th></tr></thead>
+            <tbody id="paperAutoNotes"><tr><td class="empty" colspan="8">불러오는 중입니다.</td></tr></tbody>
+          </table></div>
+        </details>
       </section>
 
-      <section class="sim-panel">
-        <div class="section-title">
+      <section class="panel" id="queued">
+        <div class="panel-head">
           <div>
-            <h2>현재 보유 포지션</h2>
-            <p>과거 신호로 이미 진입해 아직 청산되지 않은 포지션입니다. <b>오늘 신규 진입후보가 아닙니다.</b></p>
+            <h2>다음 거래일에 살 주문</h2>
+            <p id="paperAutoQueuedStatus">오늘 장 마감 신호로 나온 주문이며 다음 거래일 시가에 삽니다.</p>
           </div>
+          <label class="account-pick"><span>계좌</span><select class="field account-filter"><option value="all">전체 계좌</option></select></label>
         </div>
-        <div class="table-wrap">
-          <table class="sim-table">
-            <thead><tr><th>계좌</th><th>종목</th><th>진입</th><th>수량/원금</th><th>현재가</th><th>가상손익</th><th>슬리피지/총마찰</th><th>경과/청산</th></tr></thead>
-            <tbody id="paperAutoOpen"><tr><td colspan="8" class="loading">불러오는 중...</td></tr></tbody>
-          </table>
-        </div>
-        <div class="section-title" style="margin-top:16px">
+        <div class="tbl-wrap"><table class="tbl stack trade-table">
+          <thead><tr><th class="l">종목</th><th>신호일</th><th>신호가</th><th>겹친 조건</th><th class="l">주문한 계좌</th></tr></thead>
+          <tbody id="paperAutoQueued"><tr><td class="empty loading short" colspan="5">불러오는 중입니다.</td></tr></tbody>
+        </table></div>
+        <p class="more"><button id="queuedMore" class="btn" type="button" hidden></button></p>
+      </section>
+
+      <section class="panel" id="today">
+        <div class="panel-head">
           <div>
-            <h3>다음 거래일 주문대기</h3>
-            <p>오늘 장마감 확정 신호 중 아직 체결되지 않은 신규 가상주문만 표시합니다.</p>
+            <h2>오늘 검토할 후보</h2>
+            <p id="simStatus" role="status">오늘 신호를 확인하고 있습니다. 모의 계좌가 이미 들고 있는 종목과는 별개입니다.</p>
           </div>
         </div>
-        <div class="table-wrap" style="margin-top:8px">
-          <table class="sim-table">
-            <thead><tr><th>계좌</th><th>신호일</th><th>종목</th><th>신호가</th><th>당시 합의</th><th>상태</th></tr></thead>
-            <tbody id="paperAutoQueued"><tr><td colspan="6" class="loading">불러오는 중...</td></tr></tbody>
-          </table>
+        <p class="failure" id="todayFailure" role="alert" hidden></p>
+        <div class="tbl-wrap loading" id="todayWrap"><table class="tbl stack candidate-table">
+          <thead><tr><th class="l">종목</th><th class="l">구분</th><th>주도력</th><th>상대강도</th><th>겹친 조건</th><th>위험</th><th>하락 멈춤</th><th>2년 고점 대비</th><th>3일 등락</th><th class="l">이유</th></tr></thead>
+          <tbody id="todayCandidates"><tr><td class="empty" colspan="10">불러오는 중입니다.</td></tr></tbody>
+        </table></div>
+        <p class="more"><button id="todayMore" class="btn" type="button" hidden></button></p>
+        <details class="fold" id="strategyCandidateFold">
+          <summary><span><b>전략별로 모두 보기</b><small>조건을 하나라도 통과한 종목을 겹친 조건이 많은 순으로</small></span></summary>
+          <div class="panel-tools candidate-tools">
+            <div class="seg" id="strategyCandidateMarkets" role="group" aria-label="시장">
+              <button data-strategy-market="ALL" type="button" aria-pressed="true">전체</button>
+              <button data-strategy-market="KOSPI" type="button" aria-pressed="false">코스피</button>
+              <button data-strategy-market="KOSDAQ" type="button" aria-pressed="false">코스닥</button>
+            </div>
+            <div class="seg" id="strategyCandidateModes" role="group" aria-label="전략 범위">
+              <button data-strategy-mode="featured" type="button" aria-pressed="true">대표 전략 14개</button>
+              <button data-strategy-mode="all" type="button" aria-pressed="false">전체 전략 94개</button>
+            </div>
+            <div class="seg" id="strategyCandidateFilters" role="group" aria-label="겹친 조건">
+              <button data-strategy-filter="all" type="button" aria-pressed="true">전체</button>
+              <button data-strategy-filter="five" type="button" aria-pressed="false">전략 5개 이상</button>
+              <button data-strategy-filter="three-axes" type="button" aria-pressed="false">계열 3개 이상</button>
+              <button data-strategy-filter="five-three" type="button" aria-pressed="false">전략 5개, 계열 3개 이상</button>
+              <button data-strategy-filter="four-actionable" type="button" aria-pressed="false">계열 4개 이상과 진입판정</button>
+              <button data-strategy-filter="leader-rs-three" type="button" aria-pressed="false">주도력과 상대강도, 계열 3개 이상</button>
+              <button data-strategy-filter="actionable" type="button" aria-pressed="false">진입판정</button>
+              <button data-strategy-filter="leader-rs" type="button" aria-pressed="false">주도력과 상대강도</button>
+              <button data-strategy-filter="confirm" type="button" aria-pressed="false">눌림목이나 장기추세</button>
+            </div>
+          </div>
+          <p class="fold-note" id="strategyCandidateStatus" role="status">후보를 확인하고 있습니다.</p>
+          <div class="tbl-wrap"><table class="tbl stack candidate-table">
+            <thead><tr><th class="l">종목</th><th>겹친 조건</th><th>주도력</th><th>상대강도</th><th>진입 타이밍</th><th>위험</th><th>하락 멈춤</th><th class="l">진입판정</th><th class="l">통과한 전략</th></tr></thead>
+            <tbody id="strategyCandidateList"><tr><td class="empty" colspan="9">불러오는 중입니다.</td></tr></tbody>
+          </table></div>
+          <p class="more"><button id="strategyCandidateMore" class="btn" type="button" hidden></button></p>
+        </details>
+        <div class="panel-body today-help">
+          <details class="help">
+            <summary>용어 풀이</summary>
+            <dl>
+              <dt>핵심 후보</dt><dd>주도 순위 10위 안이고 전략 5개 이상, 계열 3개 이상을 통과한 종목</dd>
+              <dt>강한 후보</dt><dd>주도력 A, 상대강도 80 이상이고 계열 3개 이상을 통과한 종목. 핵심 후보와 겹칠 수 있음. 모의 계좌의 강한 후보는 핵심 후보를 빼고 삼</dd>
+              <dt>진입판정</dt><dd>지금 사도 되는 자리인지 보는 기본 규칙. 모의 계좌가 실제로 사는 기준 가운데 하나이며, 옛 방식 기록은 진입판정만 따름. 종목 수 옆의 보유는 그 가운데 내가 실제로 가진 종목</dd>
+              <dt>전략 수</dt><dd>통과한 기본 전략의 개수. 비슷한 전략이 함께 세어질 수 있음</dd>
+              <dt>계열 수</dt><dd>주도력, 상대강도, 진입 타이밍, 매매 신호, 반등 자리, 눌림목이나 장기추세 가운데 서로 다른 근거의 수. 전략 7개, 계열 4개라면 근거가 네 종류라는 뜻. 매매 신호는 비교용 신호만 있어도 세므로 진입판정 통과와는 다름</dd>
+              <dt>상대강도</dt><dd>최근 20거래일 수익률이 같은 시장에서 몇 번째쯤인지 0에서 100으로 나타낸 값</dd>
+              <dt>손익비</dt><dd>번 돈을 잃은 돈으로 나눈 값. 1보다 크면 이익</dd>
+              <dt>최대 하락폭</dt><dd>자산이 가장 높았던 때부터 가장 많이 줄어든 폭</dd>
+              <dt>도중 최고와 최저</dt><dd>들고 있는 동안 가장 많이 올랐을 때와 가장 많이 내렸을 때의 수익률</dd>
+            </dl>
+          </details>
         </div>
       </section>
 
-      <section class="sim-panel">
-        <div class="section-title">
+      <section class="panel" id="holdings">
+        <div class="panel-head">
           <div>
-            <h2>과거 청산 거래</h2>
-            <p>이미 청산이 끝난 과거 가상거래 이력입니다. <b>오늘 후보나 현재 보유 포지션이 아닙니다.</b></p>
+            <h2 id="holdingsTitle" tabindex="-1">지금 들고 있는 종목</h2>
+            <p id="paperAutoOpenStatus">이미 산 종목입니다. 오늘 새로 살 후보가 아닙니다.</p>
           </div>
+          <label class="account-pick"><span>계좌</span><select class="field account-filter"><option value="all">전체 계좌</option></select></label>
         </div>
-        <div class="table-wrap">
-          <table class="sim-table">
-            <thead><tr><th>계좌</th><th>종목</th><th>진입→청산</th><th>가격</th><th>수량</th><th>순수익/손익</th><th>슬리피지/총마찰</th><th>당시 합의</th></tr></thead>
-            <tbody id="paperAutoClosed"><tr><td colspan="8" class="loading">불러오는 중...</td></tr></tbody>
-          </table>
-        </div>
+        <div class="tbl-wrap"><table class="tbl stack trade-table">
+          <thead><tr><th class="l">종목</th><th>수익률</th><th>산 날</th><th>산 값</th><th>현재가</th><th>산 뒤 거래일</th><th>비용</th><th class="l">들고 있는 계좌</th></tr></thead>
+          <tbody id="paperAutoOpen"><tr><td class="empty loading" colspan="8">불러오는 중입니다.</td></tr></tbody>
+        </table></div>
+        <p class="more"><button id="openMore" class="btn" type="button" hidden></button></p>
       </section>
 
-      <section class="notice">
-        <strong>Simulation V2 — 손댈 필요 없이 자동으로 쌓이는 실전형 가상매매</strong>
-        <span>장마감 OOS 스냅샷 전체 이력을 사용합니다. ✅ 진입판정(ACTIONABLE) · 🔥 핵심후보 · ⭐ 강한후보를 동시에 추적하고, 다음 거래일 시가 진입 후 0D·1·3·5·10·20 거래일 순수익, MFE/MAE, 지수대비 초과수익, 비용 스트레스와 실제운용 포트폴리오까지 비교합니다.</span>
-      </section>
-
-      <section class="score-guide">
-        <strong>V2가 기록하는 것</strong>
-        <span><b>후보군</b> 진입판정(ACTIONABLE) / 핵심 / 강한 및 겹침</span>
-        <span><b>당시 전략</b> 기본 전략 매칭 수와 전략명</span>
-        <span><b>독립 계열</b> 주도·RS·타이밍·진입·반등/자리·CAFE/MTT</span>
-        <span><b>성과</b> 다음날 시가 → 1/3/5/10/20D 순수익 · MFE/MAE · 시장대비 초과수익</span>
-        <small>V2는 별도 임의 규칙으로 다시 매수하지 않고 기존 OOS 원자료를 재구성합니다. 따라서 페이지를 열지 않아도 서버 EOD 작업이 계속 데이터를 축적하며, 기존 simulation-ledger V1 기록은 보존됩니다.</small>
-      </section>
-
-      <section class="metrics" id="simV2Metrics"></section>
-
-      <section class="sim-panel">
-        <div class="section-title">
+      <section class="panel" id="trades">
+        <div class="panel-head">
           <div>
-            <h2>Simulation V2 후보군 성과</h2>
-            <p id="simV2Status">OOS 기록을 불러오는 중입니다.</p>
+            <h2>최근에 판 종목</h2>
+            <p id="paperAutoClosedStatus">이미 끝난 거래입니다. 최근에 판 것부터 보여 줍니다.</p>
           </div>
-          <div class="top-actions">
-            <a class="ghost-btn nav-btn" href="/strategy-validation.html">전략·합의 원본검증</a>
-          </div>
+          <label class="account-pick"><span>계좌</span><select class="field account-filter"><option value="all">전체 계좌</option></select></label>
         </div>
-        <div class="table-wrap">
-          <table class="sim-table">
-            <thead>
-              <tr>
-                <th>후보군</th>
-                <th>1D</th>
-                <th>3D</th>
-                <th>5D</th>
-                <th>10D</th>
-                <th>20D</th>
-              </tr>
-            </thead>
-            <tbody id="simV2Cohorts"></tbody>
-          </table>
-        </div>
+        <div class="tbl-wrap"><table class="tbl stack trade-table">
+          <thead><tr><th class="l">종목</th><th>수익률</th><th class="l">판 이유</th><th>산 날과 판 날</th><th>비용</th><th>산 값과 판 값</th><th>겹친 조건</th><th class="l">거래한 계좌</th></tr></thead>
+          <tbody id="paperAutoClosed"><tr><td class="empty loading" colspan="8">불러오는 중입니다.</td></tr></tbody>
+        </table></div>
+        <p class="more"><button id="closedMore" class="btn" type="button" hidden></button></p>
       </section>
 
-      <section class="sim-panel">
-        <div class="section-title">
-          <div>
-            <h2>Simulation V2 최근 기록</h2>
-            <p>종목별 당시 전략·독립계열을 동결해 두고 이후 성과를 거래일 기준으로 추적합니다.</p>
-          </div>
+      <details class="panel fold" id="evidence">
+        <summary><div><h2>신호 뒤에 얼마나 올랐나</h2><p>진입판정, 핵심 후보, 강한 후보를 산 뒤 1일에서 20일까지의 평균 수익률</p></div></summary>
+        <p class="failure" id="evidenceFailure" role="alert" hidden></p>
+        <div class="panel-tools">
+          <p id="simV2Status" role="status">신호 기록을 불러오고 있습니다.</p>
+          <a class="btn" href="/strategy-validation.html">전략별 실전 기록</a>
         </div>
-        <div class="table-wrap">
-          <table class="sim-table">
-            <thead>
-              <tr>
-                <th>신호일</th>
-                <th>종목/후보군</th>
-                <th>신호가→진입가</th>
-                <th>당시 전략·계열</th>
-                <th>1D</th>
-                <th>3D</th>
-                <th>5D</th>
-                <th>10D</th>
-                <th>20D</th>
-                <th>진행</th>
-                <th>MFE/MAE</th>
-              </tr>
-            </thead>
-            <tbody id="simV2Rows"><tr><td colspan="11" class="loading">불러오는 중...</td></tr></tbody>
-          </table>
-        </div>
-      </section>
+        <div class="panel-body"><dl class="facts loading" id="simV2Metrics"></dl></div>
+        <div class="tbl-wrap"><table class="tbl stack figure-table">
+          <thead><tr><th class="l">후보</th><th>산 날</th><th>1일 뒤</th><th>3일 뒤</th><th>5일 뒤</th><th>10일 뒤</th><th>20일 뒤</th></tr></thead>
+          <tbody id="simV2Cohorts"><tr><td class="empty loading" colspan="7">불러오는 중입니다.</td></tr></tbody>
+        </table></div>
+        <details class="fold">
+          <summary><span><b>1억원으로 굴렸다면</b><small>며칠씩 들고 있었는지에 따른 결과</small></span></summary>
+          <p class="fold-note">같은 종목은 겹쳐 사지 않고 최대 10종목까지 담습니다. 최대 하락폭은 판 거래의 손익으로 계산합니다. 위의 모의 계좌나 아래 옛 방식 기록과는 별도입니다.</p>
+          <div class="tbl-wrap"><table class="tbl stack figure-table">
+            <thead><tr><th class="l">후보</th><th>5일 보유</th><th>10일 보유</th><th>20일 보유</th></tr></thead>
+            <tbody id="simV2Portfolio"><tr><td class="empty" colspan="4">불러오는 중입니다.</td></tr></tbody>
+          </table></div>
+        </details>
+        <details class="fold">
+          <summary><span><b>비용을 더 넣어도 버티나</b><small>5일 뒤 수익률에 추가 비용 0.2%와 0.5%를 뺀 결과</small></span></summary>
+          <div class="tbl-wrap"><table class="tbl stack figure-table">
+            <thead><tr><th class="l">후보</th><th>시가 차이</th><th>5일 뒤</th><th>비용 0.2% 더</th><th>비용 0.5% 더</th><th>지수 대비</th><th>신호일 평균</th></tr></thead>
+            <tbody id="simV2Robustness"><tr><td class="empty" colspan="7">불러오는 중입니다.</td></tr></tbody>
+          </table></div>
+        </details>
+        <details class="fold">
+          <summary><span><b>시장 상황별 결과</b><small>신호일 이전 20거래일의 지수 흐름과 흔들림으로 구분</small></span></summary>
+          <div class="tbl-wrap"><table class="tbl stack figure-table">
+            <thead><tr><th class="l">후보와 시장 상황</th><th>신호일</th><th>5일 뒤</th><th>10일 뒤</th><th>20일 뒤</th></tr></thead>
+            <tbody id="simV2Regimes"><tr><td class="empty" colspan="5">불러오는 중입니다.</td></tr></tbody>
+          </table></div>
+        </details>
+        <details class="fold">
+          <summary><span><b>종목별 기록</b><small>신호 당시의 조건과 그 뒤 수익률</small></span></summary>
+          <div class="tbl-wrap"><table class="tbl stack record-table">
+            <thead><tr><th class="l">종목</th><th class="l">신호일과 시장 상황</th><th>신호가와 산 값</th><th class="l">당시 겹친 조건</th><th>산 날</th><th>1일 뒤</th><th>3일 뒤</th><th>5일 뒤</th><th>10일 뒤</th><th>20일 뒤</th><th>진행 중</th><th>도중 최고와 최저</th><th>5일 지수 대비</th></tr></thead>
+            <tbody id="simV2Rows"><tr><td class="empty" colspan="13">불러오는 중입니다.</td></tr></tbody>
+          </table></div>
+          <p class="failure" id="recordsFailure" role="alert" hidden></p>
+          <p class="more"><button id="simV2More" class="btn" type="button" hidden></button></p>
+        </details>
+      </details>
 
-      <section class="notice">
-        <strong>아래는 기존 Simulation V1</strong>
-        <span>기존 장부와 과거 결과 비교를 위해 그대로 보존합니다. V1은 같은 날 가격과 달력일 관찰 방식이므로, 앞으로의 검증 기준은 위 Simulation V2를 우선해서 보세요.</span>
-      </section>
+      <details class="panel fold" id="rules">
+        <summary><div><h2>운용 규칙과 자료 점검</h2><p>시작한 돈과 비용, 기록이 빠진 거래일, 거래정지와 가격 이상 종목</p></div></summary>
+        <p class="failure" id="rulesFailure" role="alert" hidden></p>
+        <div class="panel-body">
+          <dl class="facts" id="paperAutoMetrics"></dl>
+          <details class="help rules-help">
+            <summary>자세한 규칙과 한계</summary>
+            <dl id="paperAutoRules"></dl>
+          </details>
+        </div>
+        <h3 class="fold-title">자동 기록 상태</h3>
+        <p class="failure" id="healthFailure" role="alert" hidden></p>
+        <div class="panel-body"><dl class="pairs health" id="simV2Health"></dl></div>
+        <h3 class="fold-title">가격 이상과 거래정지</h3>
+        <p class="failure" id="integrityFailure" role="alert" hidden></p>
+        <p id="marketIntegrityStatus" class="fold-note" role="status">거래정지, 관리종목, 가격 이상을 확인하고 있습니다.</p>
+        <div class="panel-body"><dl class="facts" id="marketIntegrityMetrics"></dl></div>
+        <div class="tbl-wrap"><table class="tbl stack figure-table">
+          <thead><tr><th class="l">후보</th><th>3일 뒤, 제외 전과 후</th><th>5일 뒤, 제외 전과 후</th><th>5일씩 굴린 계좌</th><th>제외한 기록</th></tr></thead>
+          <tbody id="marketIntegrityCohorts"><tr><td class="empty" colspan="5">불러오는 중입니다.</td></tr></tbody>
+        </table></div>
+        <h3 class="fold-title">제외한 기록</h3>
+        <div class="tbl-wrap"><table class="tbl stack figure-table">
+          <thead><tr><th class="l">종목</th><th class="l">신호일</th><th>기간</th><th>원래 수익률</th><th class="l">제외한 이유</th></tr></thead>
+          <tbody id="marketIntegrityRecent"><tr><td class="empty" colspan="5">불러오는 중입니다.</td></tr></tbody>
+        </table></div>
+      </details>
 
-      <section class="score-guide">
-        <strong>V1 진입후보 해석</strong>
-        <span><b>🔥 핵심후보</b> Leader TOP10 + 5전략+ + 3계열+</span>
-        <span><b>⭐ 강한후보</b> Leader A + RS80+ + 3계열+</span>
-        <span><b>✅ 오늘 진입판정</b> 현재 장마감 기준 ACTIONABLE 진입조건 통과</span>
-        <small>이 영역의 ‘오늘 진입판정’은 현재 신호입니다. 아래 ‘현재 보유’는 과거에 진입해 아직 끝나지 않은 포지션, ‘과거 종료’는 이미 청산된 거래입니다. V1 신규 포지션 기록은 ACTIONABLE 진입판정만 따릅니다.</small>
-      </section>
-      <section class="score-guide">
-        <strong>V1 기록 메타데이터</strong>
-        <span>Leader A</span><span>반등후보</span><span>Leader반등</span><span>CAFE</span><span>MTT</span><span>CAFE+MTT</span>
-        <small>과거 ACTIONABLE 진입으로 생성된 가상 포지션은 진입 당시 값을 함께 저장해 전략별 성과를 나눠 봅니다.</small>
-      </section>
-
-      <section class="metrics" id="simMetrics"></section>
-
-      <section class="sim-panel">
-        <div class="section-title">
-          <div>
-            <h2>오늘 검토후보 (현재 신호)</h2>
-            <p id="simStatus">현재 진입판정 + 백테스트 합의 후보 확인 중</p>
-          </div>
+      <details class="panel fold" id="old">
+        <summary><div><h2>옛 방식 기록</h2><p>신호가 나온 날의 가격으로 산 처음 모의 장부</p></div></summary>
+        <p class="failure" id="oldFailure" role="alert" hidden></p>
+        <div class="panel-tools">
+          <p>처음 만든 모의 장부입니다. 신호가 나온 날의 가격으로 사고 달력 날짜로 세기 때문에 위의 모의 계좌보다 덜 정확합니다. 비교하려고 남겨 두었습니다.</p>
+          <button id="recordBtn" class="btn" type="button">오늘 신호를 옛 방식으로 기록</button>
         </div>
-        <div id="todayCandidates" class="sim-card-grid"></div>
-      </section>
-
-      <section class="sim-panel">
-        <div class="section-title">
-          <div>
-            <h2>오늘 전략 후보군</h2>
-            <p id="strategyCandidateStatus">중앙 전략 Registry 기준 후보 확인 중</p>
-          </div>
-          <div class="top-actions">
-            <button id="strategyCandidateRefresh" class="icon-btn" type="button" title="전략 후보 새로고침" aria-label="전략 후보 새로고침">↻</button>
-            <a class="ghost-btn nav-btn" href="/strategy-validation.html">전략·합의 성과</a>
-          </div>
-        </div>
-
-        <div class="tabs" id="strategyCandidateMarkets" aria-label="전략 후보 시장">
-          <button class="active" data-strategy-market="ALL" type="button">전체시장</button>
-          <button data-strategy-market="KOSPI" type="button">KOSPI</button>
-          <button data-strategy-market="KOSDAQ" type="button">KOSDAQ</button>
-        </div>
-        <div class="tabs" id="strategyCandidateModes" aria-label="전략 범위">
-          <button class="active" data-strategy-mode="featured" type="button">대표 14</button>
-          <button data-strategy-mode="all" type="button">전체 94</button>
-        </div>
-        <div class="tabs" id="strategyCandidateFilters" aria-label="전략 후보 필터">
-          <button class="active" data-strategy-filter="all" type="button">전체</button>
-          <button data-strategy-filter="five" type="button">5전략+</button>
-          <button data-strategy-filter="three-axes" type="button">3계열+</button>
-          <button data-strategy-filter="five-three" type="button">5전략+·3계열+</button>
-          <button data-strategy-filter="four-actionable" type="button">4계열+·진입판정</button>
-          <button data-strategy-filter="leader-rs-three" type="button">Leader+RS·3계열+</button>
-          <button data-strategy-filter="actionable" type="button">진입판정</button>
-          <button data-strategy-filter="leader-rs" type="button">Leader+RS</button>
-          <button data-strategy-filter="confirm" type="button">CAFE/MTT</button>
-        </div>
-
-        <section class="score-guide">
-          <strong>합의 해석</strong>
-          <span><b>전략 수</b> 실제로 충족한 기본 전략 개수</span>
-          <span><b>계열 수</b> 주도·RS·타이밍·진입·반등/자리·CAFE/MTT 중 서로 다른 논리 수</span>
-          <span><b>예: 7전략 · 4계열</b> 중첩 전략 7개지만 독립 논리는 4종류라는 뜻</span>
-          <small>대표14/전체94는 기본 Strategy Registry만 셉니다. 합의 자체를 또 하나의 전략으로 재귀적으로 세지 않습니다. 아래 조합 필터의 미래 성과는 실전검증의 ‘전략·계열 합의’ 그룹에서 별도로 누적합니다. 실제 가상매수는 ACTIONABLE 진입판정 규칙만 따릅니다.</small>
-        </section>
-        <div id="strategyCandidateList" class="sim-card-grid"></div>
-      </section>
-
-      <section class="sim-panel">
-        <div class="section-title">
-          <div>
-            <h2>현재 보유 중인 V1 가상 포지션</h2>
-            <p>과거 신호로 이미 진입한 포지션입니다. <b>오늘 검토후보와 별개</b>이며 진입일을 함께 표시합니다.</p>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table class="sim-table">
-            <thead>
-              <tr>
-                <th>종목</th>
-                <th>보유상태</th>
-                <th>진입일/진입가</th>
-                <th>현재가</th>
-                <th>손익</th>
-                <th>경과</th>
-                <th>신호</th>
-              </tr>
-            </thead>
-            <tbody id="openPositions"></tbody>
-          </table>
-        </div>
-      </section>
-
-      <section class="sim-panel">
-        <div class="section-title">
-          <div>
-            <h2>과거 종료된 V1 거래</h2>
-            <p>이미 종료된 과거 거래의 성과 기록입니다. 오늘 신호나 현재 보유와 섞이지 않습니다.</p>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table class="sim-table">
-            <thead>
-              <tr>
-                <th>종목</th>
-                <th>구분</th>
-                <th>진입/종료</th>
-                <th>진입가</th>
-                <th>종료가</th>
-                <th>손익</th>
-                <th>결과</th>
-              </tr>
-            </thead>
-            <tbody id="closedPositions"></tbody>
-          </table>
-        </div>
-      </section>
+        <p id="recordStatus" class="fold-note" role="status">진입판정을 통과한 종목만 기록하며, 장 마감 뒤 하루 한 번 자동으로도 기록됩니다.</p>
+        <div class="panel-body"><dl class="facts" id="simMetrics"></dl></div>
+        <details class="fold">
+          <summary><span><b>옛 방식으로 들고 있는 종목</b><small>과거 신호로 이미 산 종목이며 오늘 후보와는 별개</small></span></summary>
+          <div class="tbl-wrap"><table class="tbl stack figure-table">
+            <thead><tr><th class="l">종목</th><th>수익률</th><th>산 날과 산 값</th><th>현재가</th><th>지난 날</th><th class="l">산 이유</th></tr></thead>
+            <tbody id="openPositions"><tr><td class="empty" colspan="6">불러오는 중입니다.</td></tr></tbody>
+          </table></div>
+        </details>
+        <details class="fold">
+          <summary><span><b>옛 방식으로 끝난 거래</b><small>최근 50건</small></span></summary>
+          <div class="tbl-wrap"><table class="tbl stack figure-table">
+            <thead><tr><th class="l">종목</th><th>수익률</th><th class="l">구분</th><th>산 날과 판 날</th><th>산 값</th><th>판 값</th><th class="l">결과</th></tr></thead>
+            <tbody id="closedPositions"><tr><td class="empty" colspan="7">불러오는 중입니다.</td></tr></tbody>
+          </table></div>
+        </details>
+      </details>
     </main>
     <script type="module" src="/paper-auto.js"></script>
     <script type="module" src="/simulator-v2.js"></script>
     <script type="module" src="/simulator.js"></script>
     <script type="module" src="/simulator-strategy-candidates.js"></script>
+    <script type="module" src="/lib/shell.js"></script>
   </body>
 </html>
