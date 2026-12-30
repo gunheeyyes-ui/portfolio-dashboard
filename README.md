@@ -55,9 +55,9 @@ npm start
 | --- | --- |
 | 후보 (`/`) | 맨 위에 오늘 할 일(1년 검토에서 가장 나았던 방법의 다음 행동과 날짜), 그 아래 그 방법의 목록인 먼저 볼 종목 20개(시장마다 10개). 종목을 누르면 자세한 수치와 AI 검토. 아래에서 시장 전체를 찾고, 보유 종목을 봅니다 |
 | 주도주 (`leader.html`) | 장기 가격과 추세로 매긴 주도력 A~D. 진입 타이밍 점수에는 더하지 않습니다 |
-| 반등 (`scout.html`) | 많이 내린 종목의 위험, 하락 멈춤, 반등 상태 |
-| 전략 (`strategies.html`) | 눌림목(CAFE), 장기추세(MTT) 등 조건을 통과한 종목 |
-| 모의투자 (`simulator.html`, `strategy-paper-lab.html`) | 실제 주문 없이 후보를 사고판 계좌의 성적 |
+| 반등 (`scout.html`, 메뉴에는 없고 후보 화면 아래에서 연결) | 많이 내린 종목의 위험, 하락 멈춤, 반등 상태 |
+| 전략 (`strategies.html`, 위와 같음) | 눌림목(CAFE), 장기추세(MTT) 등 조건을 통과한 종목 |
+| 모의투자 (`simulator.html`, `strategy-paper-lab.html`, 성적 화면의 연구 자료에서 연결) | 실제 주문 없이 후보를 사고판 계좌의 성적 |
 | 성적 (`scoreboard.html`, `ranking-validation.html` 외) | 1년을 따라 했다면 무엇이 나았고 얼마나 나빴는지. 자세한 근거는 접어 둡니다. 이어서 순위와 전략의 그 뒤 수익률, 과거 백테스트, 자료 점검 |
 
 코드의 이름과 화면의 이름은 다릅니다(Leader는 주도력, Scout는 반등, Risk는 위험, Stabilize는 하락 멈춤, Ranking V2 Tier는 반등 우선 단계). 바꾸는 곳은 `public/lib/words.js`이고, 화면 규칙은 [docs/ui.md](docs/ui.md)에 있습니다.
@@ -207,7 +207,7 @@ Start-Process "http://localhost:5177"
 - 전략 정의: `strategy-oos-registry.js` (중앙 registry, 94개 · 순위형 21 / 조건형 73)
 - 기록·평가: `strategy-oos-tracker.js`
 - 진입판정 공용 모듈: `simulation-category.js` (시뮬레이터가 쓰던 함수를 그대로 분리한 것)
-- 화면: `/strategy-validation.html` (`검증` 메뉴의 `전략`)
+- 화면: `/strategy-validation.html` (성적 화면의 `연구 자료`)
 - API: `GET /api/strategy-validation?market=ALL|KOSPI|KOSDAQ`, `GET /api/strategy-validation/detail?id=<전략ID>&market=&limit=`
 
 ### 저장 위치

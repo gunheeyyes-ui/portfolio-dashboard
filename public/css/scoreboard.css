@@ -1,6 +1,6 @@
 /* scoreboard.html only. .verdict, .method and .points come from css/research.css. */
 
-.board-top { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--s-4); align-items: stretch; }
+.board-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); align-items: stretch; }
 .verdict .tbl.holds :is(th, td):first-child { padding-left: 0; }
 .verdict .tbl.holds :is(th, td):last-child { padding-right: 0; }
 .holds td { font-size: var(--t-md); white-space: nowrap; }

@@ -11,7 +11,7 @@ const links = (html) => [...html.matchAll(/<a[^>]*href="([^"#]+)"[^>]*>([\s\S]*?
 
 test("every page has the same top bar and one current tab", () => {
   const first = links(block(read("index.html"), 'header class="bar"'));
-  assert.ok(first.length >= 6);
+  assert.deepEqual(first.map((link) => link.split(" ")[0]), ["/", "/", "/leader.html", "/scoreboard.html"]);
   for (const page of pages) {
     const bar = block(read(page), 'header class="bar"');
     assert.deepEqual(links(bar), first, page);

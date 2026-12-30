@@ -15,7 +15,18 @@ SEL={}
 for y in range(2020,2027):
     for d,b,_ in json.load(open(f"sel-{y}.json")):
         SEL[DI[d]]={k:[CI[m[1]] for m in v] for k,v in b.items()}
-IDS=sorted({k for v in SEL.values() for k in v})
+# 따라가는 목록: 시총 100위 안(상대강도가 있는 종목)의 주도 점수 순서에서 짧은 동안 크게 오른 종목을 빼고 10개
+HOT5,HOT15=0.60,1.00
+_h=lambda n:np.vstack([np.full((n,len(CS)),np.nan),CF[n:]/CF[:-n]-1])
+with np.errstate(invalid="ignore"): HOT=(_h(5)>=HOT5)|(_h(15)>=HOT15)
+for y in range(2020,2027):
+    for d,b,rows in json.load(open(f"sel-{y}.json")):
+        t=DI[d]; full=b.get("FOLLOW",[]); SEL[t]["FOLLOW_ALL"]=[CI[m[1]] for m in full]; SEL[t]["FOLLOW"]=[]
+        for k in(0,1):
+            rank={m[1]:m[2] for m in full if m[0]==k}      # 동점은 앱이 매긴 순위대로
+            r=sorted((x for x in rows if x[0]==k and x[2] is not None and x[3] is not None),key=lambda x:(-x[2],rank.get(x[1],99),x[1]))
+            SEL[t]["FOLLOW"]+=[CI[x[1]] for x in r if not HOT[t,CI[x[1]]]][:10]
+IDS=sorted({k for v in SEL.values() for k in v if k!="FOLLOW_ALL"})
 def sim(sid,h,first,last):
     """first: 첫 신호일 색인. 다음 날 시가에 산다. 반환: 날짜별 평가액(첫 매수일부터 last까지)."""
     cash=1.0;hold={};eq=[];trades=0;cnt=[]

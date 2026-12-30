@@ -115,7 +115,7 @@ function assertValidTelegramHtml(text) {
 }
 
 const PLAN = {
-  basis: SIGNAL, ready: true, orderDate: "2026-12-24", decisionDate: "2026-12-28", buyDate: "2026-12-29", switchDays: 20,
+  basis: SIGNAL, ready: true, orderDate: "2026-12-24", decisionDate: "2026-12-28", buyDate: "2026-12-29", switchDays: 10,
   markets: { KOSPI: { above: false, gapPct: -15.49, held: false, order: "NONE" }, KOSDAQ: { above: true, gapPct: 0.9, held: false, order: "NONE" } }
 };
 const plain = (text) => text.replace(/<[^>]+>/g, "");
@@ -137,7 +137,7 @@ test("close: the list is the one of the home page, with link, price and change",
 test("what to do comes first, then the followed market; the resting one is only named", () => {
   const result = digest({ screener: screener(), plan: PLAN });
   const text = plain(result.text);
-  assert.match(text, /마감\n\n🚦 지금은 사지 않고 기다립니다\n이 방법은 종목을 20거래일에 한 번만 정합니다\. 다음은 12월 28일\(월\) 마감 뒤입니다\.\n코스닥 따라가는 구간 \(평균선보다 0\.9% 위, 곧 바뀔 수 있음\)\n코스피 쉬는 구간 \(평균선보다 15\.5% 아래\)\n• 12월 28일\(월\) 마감 뒤: .*\n• 12월 29일\(화\) 아침: .*전체 돈의 절반으로/);
+  assert.match(text, /마감\n\n🚦 지금은 사지 않고 기다립니다\n이 방법은 종목을 10거래일에 한 번만 정합니다\. 다음은 12월 28일\(월\) 마감 뒤입니다\.\n코스닥 따라가는 구간 \(평균선보다 0\.9% 위, 곧 바뀔 수 있음\)\n코스피 쉬는 구간 \(평균선보다 15\.5% 아래\)\n• 12월 28일\(월\) 마감 뒤: .*\n• 12월 29일\(화\) 아침: .*전체 돈의 절반으로/);
   assert.match(text, /코스닥 먼저 볼 종목 10\n아직 사지 않습니다\. .*실제로는 12월 28일\(월\) 마감 순위로 정합니다/);
   assert.match(text, /코스피: 쉬는 구간이라 사지 않습니다\. 종목은 레이더에서 볼 수 있습니다/);
   assert.doesNotMatch(text, /종목1 /);
@@ -212,6 +212,8 @@ test("yesterday's stocks that are gone are named with the cause, in the evening 
   const result = digest({ screener: payload, previousCandidates: gone(payload) });
   assert.deepEqual(result.dropped.map((item) => item.name), ["종목151", "한일시멘트", "종목51"]);
   assert.match(result.text, /• 빠짐: 종목151\(시총 100위 밖\), 한일시멘트\(순위권 밖\), 종목51\(주도 20위로 밀림\)/);
+  const hot = screener({ edit: (value) => { Object.assign(value.rows.KOSPI.find((item) => item.code === code(51)).scout, { rs20: 99, ret15: 120 }); } });
+  assert.match(digest({ screener: hot, previousCandidates: gone(hot) }).text, /종목51\(급하게 올라 뺌\)/);
   const morning = morningScreener();
   assert.doesNotMatch(digest({ slot: "morning", screener: morning, previousCandidates: gone(morning) }).text, /빠짐/);
   assert.match(digest({ screener: payload, previousCandidates: null }).text, /빠진 종목은 이번에 계산하지 못했습니다/);

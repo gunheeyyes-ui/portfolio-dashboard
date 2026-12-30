@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { buildHomeCandidates } from "./public/home-candidates.js";
+import { buildHomeCandidates, overheatedOut } from "./public/home-candidates.js";
+import { isOverheated } from "./public/lib/overheat.js";
 import { followList } from "./follow-account.js";
 import { freshnessView } from "./public/home-candidate-freshness.js";
 import { basisText, marketFacts, noteWords, reasonHtml, renderDetail, renderShortlist, renderShortlistRow, summaryHtml, whyHtml } from "./public/index-entry-review-core.js";
@@ -140,11 +141,14 @@ test("the list is the one the one-year review followed", () => {
   const rows = Object.fromEntries(["KOSPI", "KOSDAQ"].map((market, side) => [market, Array.from({ length: 14 }, (_, index) => ({
     code: String(100000 + side * 100 + index), name: `s${index}`, market, price: 1000, changeRate: 1, live: true, quote: { price: 1000, changeRate: 1 },
     // Two stocks are ranked for their turnover only, so they have no rs20.
-    leader: { rank: index + 1, score: 90 - index, grade: "A" }, scout: { rs20: index % 7 === 2 ? null : 80, riskScore: 10, stabilizeScore: 50 }, combined: {}, confirmation: {}, strategy: { flags: {} }, supply: {}, indicators: {}
+    leader: { rank: index + 1, score: 90 - index, grade: "A" }, scout: { rs20: index % 7 === 2 ? null : 80, ret5: index === 1 ? 70 : 3, ret15: 5, riskScore: 10, stabilizeScore: 50 }, combined: {}, confirmation: {}, strategy: { flags: {} }, supply: {}, indicators: {}
   }))]));
   const list = buildHomeCandidates({ rows }, "KOSDAQ");
-  const records = Object.values(rows).flat().map((row) => ({ market: row.market, code: row.code, factors: { leaderRank: row.leader.rank, rs20: row.scout.rs20 } }));
+  const records = Object.values(rows).flat().map((row) => ({ market: row.market, code: row.code, factors: { leaderRank: row.leader.rank, rs20: row.scout.rs20, overheated: isOverheated(row.scout) } }));
   assert.deepEqual(list.map((row) => row.code), ["KOSDAQ", "KOSPI"].flatMap((market) => followList(records, market).map((row) => row.code)));
+  assert.ok(!list.some((row) => row.code.endsWith("01")), "the stock that shot up is out");
+  assert.deepEqual(overheatedOut({ rows }).map((row) => row.code), ["100001", "100101"]);
+  assert.match(text(summaryHtml(list, { rows }, null, overheatedOut({ rows }))), /급하게 올라 뺀 종목: s1, s1/);
   assert.deepEqual(list.map((row) => row.position), [...Array(20)].map((_, index) => index % 10 + 1));
 });
 

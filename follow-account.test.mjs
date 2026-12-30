@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { FOLLOW_COST, aboveAverage, followAccount, followHistory, followList } from "./follow-account.js";
+import { isOverheated } from "./public/lib/overheat.js";
+import { calcScoutBase } from "./server/scout.mjs";
+import { featureFromRow } from "./strategy-oos-tracker.js";
 
 const MARKETS = ["KOSPI", "KOSDAQ"];
 const day = (index) => new Date(Date.UTC(2026, 0, 1 + index)).toISOString().slice(0, 10);
 const compact = (index) => day(index).replaceAll("-", "");
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 0.01, `${actual}, expected ${expected}`);
+// The cases below are laid out for switches 20 sessions apart.
+const CYCLE = 20;
 const pctAfter = (value) => (value - 1) * 100;
 
 const record = (index, market, code, close, open, factors = {}, more = {}) => ({ signalDate: day(index), market, code, name: code, signalPrice: close, entryOpen: open, factors: { leaderRank: 1, rs20: 90, ...factors }, ...more });
@@ -16,12 +21,40 @@ const indexes = (days, close = (index) => 100 + index) => {
   const bars = Array.from({ length: days + 6 }, (_, index) => ({ date: compact(index - 6), close: close(index - 6) }));
   return { markets: { KOSPI: bars, KOSDAQ: bars } };
 };
-const run = (records, indexData, sessions = indexData.markets.KOSPI.map(({ date }) => date)) => followAccount(followHistory(records, sessions), indexData, 5);
+const run = (records, indexData, sessions = indexData.markets.KOSPI.map(({ date }) => date)) => followAccount(followHistory(records, sessions, CYCLE), indexData, 5);
 
 test("the followed list is the best ranks among the largest companies only", () => {
   const rows = [["1", 1, null], ["2", 2, 80], ["3", 5, 10], ["4", null, 50], ["5", 3, undefined]].map(([code, leaderRank, rs20]) => ({ market: "KOSPI", code, factors: { leaderRank, rs20 } }));
   assert.deepEqual(followList(rows, "KOSPI").map((row) => row.code), ["2", "3"]);
   assert.deepEqual(followList(rows, "KOSDAQ"), []);
+});
+
+test("a stock that shot up is passed over and the next rank moves up; an old record does not say", () => {
+  const rows = [["1", true], ["2", false], ["3", undefined], ["4", null]].map(([code, overheated], index) => ({ market: "KOSPI", code, factors: { leaderRank: index + 1, rs20: 90, overheated } }));
+  assert.deepEqual(followList(rows, "KOSPI").map((row) => row.code), ["2", "3", "4"]);
+  const many = Array.from({ length: 12 }, (_, index) => ({ market: "KOSPI", code: String(index), factors: { leaderRank: index + 1, rs20: 90, overheated: index === 0 } }));
+  assert.deepEqual(followList(many, "KOSPI").map((row) => row.factors.leaderRank), [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+});
+
+test("shooting up is 60% in 5 sessions or 100% in 15; unknown returns leave a stock in", () => {
+  const cases = [[60, 0, true], [59.9, 99.9, false], [null, 100, true], [null, null, false], [undefined, undefined, false], [NaN, 20, false]];
+  for (const [ret5, ret15, expected] of cases) assert.equal(isOverheated({ ret5, ret15 }), expected, `${ret5} ${ret15}`);
+  assert.equal(isOverheated(null), false);
+});
+
+test("the record of a day says whether the stock shot up, from its own closes", () => {
+  const closes = [...Array(5).fill(100), ...Array.from({ length: 15 }, (_, index) => 100 + (index + 1) * 7)];
+  const history = closes.map((close, index) => ({ date: compact(index), open: close, high: close, low: close, close, volume: 1000 }));
+  const scout = calcScoutBase({ market: "KOSPI", code: "1", name: "1" }, history, { price: closes.at(-1) });
+  near(scout.ret15, 105);
+  assert.ok(scout.ret5 < 60);
+  const row = { code: "1", name: "1", price: 205, scout: { ...scout, rs20: 99 }, leader: { score: 90, rank: 1, grade: "A" } };
+  assert.equal(featureFromRow(row, "KOSPI").overheated, true);
+  assert.equal(featureFromRow({ ...row, scout: null }, "KOSPI").overheated, null);
+});
+
+test("the list is read again every ten sessions", () => {
+  assert.deepEqual(followHistory(flat(25, () => 100)).switches.map(({ day }) => day), [0, 10, 20]);
 });
 
 test("a market is above its average only against the closes known that day", () => {
@@ -78,7 +111,7 @@ test("20 sessions are counted on the calendar, and a day without ranks is no swi
   const rows = flat(30, () => 100).filter((row) => row.signalDate < day(5) || row.signalDate > day(14))
     .map((row) => (row.signalDate === day(20) ? { ...row, factors: { leaderRank: 1, rs20: null } } : row));
   const sessions = Array.from({ length: 30 }, (_, index) => compact(index));
-  const history = followHistory(rows, sessions);
+  const history = followHistory(rows, sessions, CYCLE);
   assert.deepEqual(history.switches.map((item) => history.days[item.day]), [day(0), day(21)]);
   assert.deepEqual([history.days.length, history.sessions, history.daysToSwitch], [20, 30, 12]);
   // The index falls and recovers inside the gap: still a reason to sell.

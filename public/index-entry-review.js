@@ -1,7 +1,7 @@
 // Home shortlist: paint the stocks first, then fill in freshness and AI.
 // One detail view serves the whole list. Wide windows keep it beside the list;
 // narrow ones move it under the chosen row.
-import { buildHomeCandidates } from "./home-candidates.js";
+import { buildHomeCandidates, overheatedOut } from "./home-candidates.js";
 import { loadFreshness } from "./home-candidate-freshness.js";
 import { reviewCandidates, reviewDetailHtml } from "./home-ai-review.js";
 import { marketFacts, messageRow, otherRanksHtml, reasonHtml, renderDetail, renderShortlist, summaryHtml, whyHtml } from "./index-entry-review-core.js";
@@ -43,7 +43,7 @@ function paintReviews() {
 }
 
 function paintFreshness() {
-  status.innerHTML = summaryHtml(shown, shownPayload, freshness);
+  status.innerHTML = summaryHtml(shown, shownPayload, freshness, overheatedOut(shownPayload));
   for (const row of shown) {
     const item = freshOf(row.code);
     fillSlot(buttonOf(row.code), "why", reasonHtml(row, item, freshness));
@@ -117,7 +117,7 @@ function render(payload) {
   list.innerHTML = shown.length
     ? renderShortlist(shown, plan, states)
     : messageRow("주도 순위를 계산하지 못했습니다. 아래에서 다른 조건으로 종목을 찾을 수 있습니다.");
-  status.innerHTML = summaryHtml(shown, payload, null);
+  status.innerHTML = summaryHtml(shown, payload, null, overheatedOut(payload));
   side.hidden = !shown.length;
   foldResting(restOpen);
   const kept = shown.some((row) => row.code === keep) && (restOpen || !isResting(keep)) ? keep : null;

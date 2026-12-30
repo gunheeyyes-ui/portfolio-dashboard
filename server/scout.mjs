@@ -221,6 +221,7 @@ export function calcScoutBase(candidate, history, quote) {
   const daysSinceLow = countDaysSinceLatestLow(rows);
   const vol = volumeProfile(rows);
   const ret5 = returnPctFrom(closes, 5);
+  const ret15 = returnPctFrom(closes, 15);
   const ret20 = returnPctFrom(closes, 20);
   const volatility20 = (() => {
     const rets = [];
@@ -264,6 +265,7 @@ export function calcScoutBase(candidate, history, quote) {
     daysSinceLow,
     noNewLow5: Number.isFinite(daysSinceLow) ? daysSinceLow >= 5 : false,
     ret5,
+    ret15,
     ret20,
     volumeUpDownRatio: vol.upAvg && vol.downAvg ? vol.upAvg / vol.downAvg : null,
     volumeImproving: vol.improving,

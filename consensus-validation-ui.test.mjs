@@ -87,7 +87,7 @@ test("a failed request puts the choices back and leaves the note until the next 
 });
 
 test("ranking validation says whose ranking it is", () => {
-  assert.match(rankingHtml, /<p class="lead">후보 화면의 반등 우선 순위/);
+  assert.match(rankingHtml, /<p class="lead">레이더의 반등 우선 순위/);
   assert.match(rankingHtml, /주도 순위와는 다릅니다/);
   assert.match(rankingHtml, /반등 매수 단계별/);
   assert.match(rankingJs, /reboundStep\(row\.scoutStatus\)/);

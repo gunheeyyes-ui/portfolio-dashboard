@@ -6,17 +6,17 @@ for c,g in S.groupby("Code"): RO[[DI[x] for x in g.ymd],CI[c]]=g.Open.to_numpy()
 src=inspect.getsource(run); a="                if dlt<0: cash+=-dlt*(1-SELL)"; assert src.count(a)==1
 # 살 주식 수를 그날 실제 주가로 내림한다. 한 주도 못 사면 그 몫은 현금으로 남는다.
 src=src.replace(a,"                if w>0:\n                    u=RO[t,j]/MONEY; w=np.floor(w/u+1e-9)*u; dlt=w-cur\n                    if w<=0: MISS.append((t,j))\n"+a).replace("def run(","def run_whole(")
-MISS=[];MONEY=1e7
+H=10;MISS=[];MONEY=1e7
 exec(src)
 def one(a):
     global MONEY; sid,flt,p,money=a; MONEY=money; MISS.clear()
-    e=(run if money is None else run_whole)(sid,20,p,None,flt,first=YEAR0-1); e=e[~np.isnan(e)]; return a,float(e[-1]-1)*100,mdd(e),len(MISS)
+    e=(run if money is None else run_whole)(sid,H,p,None,flt,first=YEAR0-1); e=e[~np.isnan(e)]; return a,float(e[-1]-1)*100,mdd(e),len(MISS)
 def start(k):
-    global MONEY; MONEY=1e7; e=run_whole("FOLLOW",20,0,None,120,first=YEAR0-1+k); return D[YEAR0+k][:6],float(e[~np.isnan(e)][-1]-1)*100
+    global MONEY; MONEY=1e7; e=run_whole("FOLLOW",H,0,None,120,first=YEAR0-1+k); return D[YEAR0+k][:6],float(e[~np.isnan(e)][-1]-1)*100
 KEYS=(("FOLLOW",120),("FOLLOW",None),("HOME_CORE_CAP",None),("RANKING_V2_TOP10",None),("FOLLOW",60),("FOLLOW",100),("FOLLOW",150),("FOLLOW",200))
 def MONEYS(s,f): return (None,1e7,3e7,1e8) if f in(120,None) else (None,1e7)
 def curve(a):                      # 1,000만원, 1주 단위 계좌의 날마다 금액
-    global MONEY; MONEY=1e7; sid,flt,p=a; e=run_whole(sid,20,p,None,flt,first=YEAR0-1); return np.where(np.isnan(e),1.0,e)
+    global MONEY; MONEY=1e7; sid,flt,p=a; e=run_whole(sid,H,p,None,flt,first=YEAR0-1); return np.where(np.isnan(e),1.0,e)
 def main():
     r1=lambda x:round(float(x),1); out={}
     J=[(s,f,p,m) for s,f in KEYS for m in MONEYS(s,f) for p in range(20)]

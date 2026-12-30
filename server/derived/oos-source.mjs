@@ -47,6 +47,7 @@ export function slimRecord(row) {
       leaderRank: f.leaderRank,
       leaderGrade: f.leaderGrade,
       rs20: f.rs20,
+      overheated: f.overheated,
       liquidityScore: f.liquidityScore,
       combinedTier: f.combinedTier,
       combinedScore: f.combinedScore,

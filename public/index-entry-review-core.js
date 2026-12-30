@@ -247,7 +247,7 @@ export function basisText(payload) {
   return mode === "EOD_FULL" ? `${day} 마감 기준` : `${day} 기준`;
 }
 
-export function summaryHtml(rows, payload, freshness) {
+export function summaryHtml(rows, payload, freshness, hot = []) {
   const basis = `<span>${escapeHtml(basisText(payload))}</span>`;
   if (!rows.length) return basis;
   const tones = rows.map((row) => move(row.changeRate).tone);
@@ -260,5 +260,6 @@ export function summaryHtml(rows, payload, freshness) {
   ];
   return basis
     + parts.map(([label, value, tone = ""]) => `<span>${label} <b class="${tone}">${value}</b></span>`).join("")
-    + (freshness && !fresh ? `<span>${freshness.failed ? "지난 기록을 받지 못해" : "비교할 지난 기록이 없어"} 새로 들어온 종목은 알 수 없음</span>` : "");
+    + (freshness && !fresh ? `<span>${freshness.failed ? "지난 기록을 받지 못해" : "비교할 지난 기록이 없어"} 새로 들어온 종목은 알 수 없음</span>` : "")
+    + (hot.length ? `<span>급하게 올라 뺀 종목: ${hot.map(({ name }) => escapeHtml(name)).join(", ")}</span>` : "");
 }

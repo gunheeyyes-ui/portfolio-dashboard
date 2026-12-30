@@ -9,6 +9,7 @@
 //
 // The list is the one of the home page: what the best method of the one-year review buys.
 import { buildHomeCandidates } from "../../public/home-candidates.js";
+import { isOverheated } from "../../public/lib/overheat.js";
 import { firstMarket, listNote, marketStates, planView, statesOn } from "../../public/today-plan.js";
 import {
   closedReason, isDateText, kstDateTime, previousTradingDay, sessionHours, weekdayLabel
@@ -187,6 +188,7 @@ function droppedStocks({ candidates, previousCandidates, screener }) {
         ranked: Boolean(now),
         leaderRank: num(now?.leader?.rank),
         inTop100: num(now?.scout?.rs20) !== null,
+        overheated: isOverheated(now?.scout),
         previousLeaderRank: num(row.previousLeaderRank)
       };
     })
@@ -231,6 +233,7 @@ function droppedText(item) {
     : !item.ranked ? "순위권 밖"
     : item.leaderRank === null ? "순위 없음"
     : !item.inTop100 ? "시총 100위 밖"
+    : item.overheated ? "급하게 올라 뺌"
     : `주도 ${item.leaderRank}위로 밀림`;
   return `${escapeHtml(item.name)}(${why})`;
 }

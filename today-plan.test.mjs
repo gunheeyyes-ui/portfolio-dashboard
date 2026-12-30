@@ -6,12 +6,12 @@ import { followPlan } from "./strategy-scoreboard.js";
 import { readFileSync } from "node:fs";
 
 const market = (order, above = order !== "NONE" && order !== "SELL", gapPct = above ? 5 : -5) => ({ order, above, gapPct, held: ["KEEP", "SELL", "SWITCH"].includes(order) });
-const plan = (KOSPI, KOSDAQ, dates = {}) => ({ basis: "2026-12-30", orderDate: "2027-01-04", decisionDate: "2027-01-05", buyDate: "2027-01-06", switchDays: 20, ready: true, ...dates, markets: { KOSPI, KOSDAQ } });
+const plan = (KOSPI, KOSDAQ, dates = {}) => ({ basis: "2026-12-30", orderDate: "2027-01-04", decisionDate: "2027-01-05", buyDate: "2027-01-06", switchDays: 10, ready: true, ...dates, markets: { KOSPI, KOSDAQ } });
 
 test("waiting: says why, then the day to decide and the day to buy", () => {
   const view = planView(plan(market("NONE"), market("NONE", true, 0.9)), "2026-12-31");
   assert.equal(view.title, "지금은 사지 않고 기다립니다");
-  assert.equal(view.reason, "이 방법은 종목을 20거래일에 한 번만 정합니다. 다음은 1월 5일(화) 마감 뒤입니다.");
+  assert.equal(view.reason, "이 방법은 종목을 10거래일에 한 번만 정합니다. 다음은 1월 5일(화) 마감 뒤입니다.");
   assert.deepEqual(view.steps.map(({ when }) => when), ["1월 5일(화) 마감 뒤", "1월 6일(수) 아침"]);
   assert.match(view.steps[1].what, /전체 돈의 절반으로 10종목을 똑같이 나눠 사기.*없으면 계속 쉬기/);
   assert.deepEqual([view.late, planView(plan(market("NONE"), market("NONE")), "2027-01-05").late], [false, true]);
@@ -61,7 +61,7 @@ test("the list says whether it is bought, kept or only for reference", () => {
 
 test("the page says the money, the bad year and that it is over", () => {
   const review = JSON.parse(readFileSync(new URL("./public/year-review.json", import.meta.url), "utf8"));
-  assert.match(whyText(review), /평균 1,502만원.*5월까지 났고, 7월 뒤로는 대부분 현금.*74번.*-28\.7%.*앞으로도 번다는 뜻이 아닙니다/);
+  assert.match(whyText(review), /평균 1,561만원.*5월까지 났고, 7월 뒤로는 대부분 현금.*84번.*-18\.2%.*앞으로도 번다는 뜻이 아닙니다/);
   assert.equal(stepsHtml([{ when: "<a>", what: "b" }]), "<li><b>&lt;a&gt;</b><span>b</span></li>");
 });
 

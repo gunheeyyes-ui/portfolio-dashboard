@@ -195,7 +195,7 @@ export function followPlan(history, follow, trend) {
   const { valuedDate } = follow;
   const last = dashed(history.lastSession);
   const left = history.sessionsLeft;
-  // A session that is over the 20 but not recorded yet is the deciding one itself.
+  // The session of the switch when it is not recorded yet is the deciding one itself.
   const decisionDate = left > 0 ? nextTradingDay(last, left) : last > valuedDate ? last : nextTradingDay(last);
   return {
     basis: valuedDate,

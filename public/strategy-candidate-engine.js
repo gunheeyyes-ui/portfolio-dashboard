@@ -1,4 +1,5 @@
 import { finite, numberOrNull } from "./lib/num.js";
+import { isOverheated } from "./lib/overheat.js";
 import { rankMarketRowsV2, reboundRankingTier } from "./rebound-ranking-v2.js";
 import { simulationCategory } from "./simulation-category.js";
 import {
@@ -98,6 +99,7 @@ function featureFromRow(row, market) {
     leaderGrade: grade,
     leaderRank: leaderScore === null ? null : numberOrNull(leader?.rank),
     rs20: numberOrNull(scout?.rs20),
+    overheated: scout ? isOverheated(scout) : null,
     rsRank: null,
     combinedScore: numberOrNull(combined?.score),
     combinedRank: numberOrNull(combined?.rank),
