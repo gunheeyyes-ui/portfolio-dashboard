@@ -5,7 +5,7 @@ import { buildHomeCandidates, overheatedOut } from "./home-candidates.js";
 import { loadFreshness } from "./home-candidate-freshness.js";
 import { reviewCandidates, reviewDetailHtml } from "./home-ai-review.js";
 import { marketFacts, messageRow, otherRanksHtml, reasonHtml, renderDetail, renderShortlist, summaryHtml, whyHtml } from "./index-entry-review-core.js";
-import { loadToday, paintToday } from "./home-today.js";
+import { kstToday, loadToday, paintToday } from "./home-today.js";
 import { allRows, loadMarketScreener, marketFailureText, onMarketScreener, signalDateOf } from "./lib/market-data.js";
 import { firstMarket, statesOn } from "./today-plan.js";
 
@@ -201,10 +201,14 @@ function showError(error) {
 
 const isClose = (payload) => String(payload?.dataMode ?? payload?.cloud?.dataMode ?? "") === "EOD_FULL";
 
-/** The plan, unless it was made before the close that is on the page. */
+/**
+ * The plan, unless today's close is on the page and the plan made from it is still to come.
+ * A close that was not recorded on its own day never gets one, so then the older plan stays.
+ */
 function currentPlan(payload) {
   const plan = today?.plan;
-  return plan?.ready && !(isClose(payload) && plan.basis < signalDateOf(payload)) ? plan : null;
+  const close = isClose(payload) ? signalDateOf(payload) : null;
+  return plan?.ready && !(close === kstToday() && plan.basis < close) ? plan : null;
 }
 
 // Without a plan only the states of the day on the page are told.

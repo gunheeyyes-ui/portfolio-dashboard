@@ -122,6 +122,9 @@ test("the line under the title names the basis and counts what changed", () => {
   assert.equal(basisText(closed), "12월 29일 마감 기준");
   assert.equal(basisText(intraday), "12월 28일 마감 순위에 오전 11:45 가격");
   assert.equal(basisText({ ...intraday, marketDataAsOf: "2026-12-29" }), "12월 29일 장중 잠정 순위에 오전 11:45 가격");
+  const holiday = (cloud) => basisText({ ...intraday, cloud: { ...cloud, closedToday: { reason: "연말 휴장", lastSession: "2026-12-30" } } });
+  assert.equal(holiday({ dataMode: "EOD_FULL", marketDataAsOf: "2026-12-30" }), "오늘은 휴장일입니다(연말 휴장). 12월 30일 종가입니다.");
+  assert.equal(holiday({ dataMode: "INTRADAY_PARTIAL", marketDataAsOf: "2026-12-29" }), "오늘은 휴장일입니다(연말 휴장). 12월 30일 종가를 아직 받지 못했습니다. 위쪽 새로고침을 누르면 받습니다.");
   const rows = [candidate, candidate, { ...candidate, changeRate: -2 }, { ...candidate, changeRate: 0 }];
   assert.equal(text(summaryHtml(rows, closed, null)), "12월 29일 마감 기준");
   const failed = text(summaryHtml(rows, closed, { failed: true }));

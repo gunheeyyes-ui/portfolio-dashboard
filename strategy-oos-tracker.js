@@ -971,6 +971,8 @@ export function createStrategyOosTracker({
           marketCounts: Object.fromEntries(MARKETS.map((market) => [market, (features.byMarket[market] ?? []).length])),
           droppedRows: features.diagnostics,
           kisErrors: errors.length,
+          // J is KRX. A day without this line may hold quotes of NXT, whose session goes on after the close.
+          quoteMarkets: [...new Set(rows.map((row) => row.quote?.market).filter(Boolean))],
           universeMeta
         }
       }

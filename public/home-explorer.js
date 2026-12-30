@@ -5,7 +5,7 @@ import { aiReviewModel } from "./home-ai-review.js";
 import { fetchJson } from "./lib/api.js";
 import { dayText, escapeHtml, fmtNum, momentText, pct, pctTone, price, stockLink } from "./lib/format.js";
 import { allRows } from "./lib/market-data.js";
-import { marketName, plainWords, reboundState, reboundStep } from "./lib/words.js";
+import { closedDayText, marketName, plainWords, reboundState, reboundStep } from "./lib/words.js";
 
 const MARKETS = ["KOSPI", "KOSDAQ"];
 const COLUMNS = 9;
@@ -333,12 +333,15 @@ function statusText() {
   if (!screener) return state.error ? "" : "시장 종목을 불러오는 중입니다.";
   const basis = dayText(basisDate()) || "-";
   const updated = `${momentText(screener.asOf).replace(`${basis} `, "")} 갱신`;
+  // Verdicts of the same day as the quotes come from a full refresh during that session.
+  const judged = momentText(screener.asOf).startsWith(`${basis} `) ? "장중 값" : "종가";
   const mode = screener.cloud?.dataMode;
   let text = `${basis} 기준, ${updated}`;
   if (mode === "EOD_FULL") text = `${basis} 종가 기준, ${updated}`;
-  if (mode === "INTRADAY_PARTIAL") text = `장중 시세 ${updated}, 전략 판정은 ${basis} 종가 기준`;
-  if (mode === "INTRADAY_FULL") text = `장중에 다시 계산한 값, ${updated}. 오늘 종가는 아직 확정되지 않았습니다`;
-  return isRefreshing() ? `${text}. 서버가 새로 계산하는 중입니다.` : text;
+  if (mode === "INTRADAY_PARTIAL") text = `장중 시세 ${updated}, 전략 판정은 ${basis} ${judged} 기준`;
+  if (mode === "INTRADAY_FULL") text = `마감 전에 다시 계산한 값, ${updated}. 오늘 종가는 아직 확정되지 않았습니다`;
+  text = closedDayText(screener.cloud) || text;
+  return isRefreshing() ? `${text.replace(/\.$/, "")}. 서버가 새로 계산하는 중입니다.` : text;
 }
 
 function transitionSummary() {

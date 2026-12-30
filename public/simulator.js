@@ -2,8 +2,9 @@ import {
   buildEntryReviewCandidates,
   mergeEntryCandidates
 } from "./entry-review-candidates.js";
+import { basisText } from "./index-entry-review-core.js";
 import { fetchJson } from "./lib/api.js";
-import { dayText, escapeHtml, finite, fmtInt, fmtNum, pct, pctTone, plainPct, price, stockLink } from "./lib/format.js";
+import { escapeHtml, finite, fmtInt, fmtNum, pct, pctTone, plainPct, price, stockLink } from "./lib/format.js";
 import { clearFailure, day, emptyRow, factList, showFailure, updateMore, whenNear, whenOpened } from "./simulator-view.js";
 import { agreementText, marketName, plainWords, reboundStep } from "./lib/words.js";
 
@@ -90,9 +91,10 @@ function todayStatus(rows) {
     state.reviewLoaded && `강한 후보 ${count("strongCandidate")}종목`,
     state.data && entryCount()
   ].filter(Boolean).join(", ");
-  // asOf is when the server answered; the prices belong to marketDataAsOf.
-  const priceDay = dayText(state.data?.marketDataAsOf);
-  return `모두 ${rows.length}종목입니다. ${parts}이며 한 종목이 여럿에 들 수 있습니다. 모의 계좌가 이미 들고 있는 종목과는 별개입니다.${priceDay ? ` ${priceDay} ${state.data.eodConfirmed ? "마감 기준." : "장중 기준."}` : ""}`;
+  // asOf is when the server answered; the prices are from pricedAt, the verdicts may be older.
+  const { dataMode, marketDataAsOf, pricedAt } = state.data ?? {};
+  const basis = marketDataAsOf ? ` ${basisText({ dataMode, marketDataAsOf, asOf: pricedAt })}.` : "";
+  return `모두 ${rows.length}종목입니다. ${parts}이며 한 종목이 여럿에 들 수 있습니다. 모의 계좌가 이미 들고 있는 종목과는 별개입니다.${basis}`;
 }
 
 function renderTodayFailure() {
@@ -198,7 +200,7 @@ function renderFailure(error) {
 
 function recordResult(data) {
   if (data.recordedToday) return `오늘 신호를 기록했습니다. 새로 산 종목은 ${data.opened?.length ?? 0}개입니다.`;
-  return data.skippedReason ? "오늘 장 마감 자료가 아직 없어 기록하지 않았습니다. 자료가 들어오면 자동으로 기록됩니다." : "오늘 신호는 이미 기록되어 있어 더 하지 않았습니다.";
+  return data.skippedReason ? "오늘 장 마감 자료가 없어 기록하지 않았습니다. 장이 열린 날 마감 자료가 들어오면 자동으로 기록됩니다." : "오늘 신호는 이미 기록되어 있어 더 하지 않았습니다.";
 }
 
 async function recordToday() {

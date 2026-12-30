@@ -22,8 +22,9 @@ export const DIGEST_MAX_CHARS = 3500;
 const SLOT_LABEL = { morning: "아침", close: "마감" };
 const MARKET_LABEL = { KOSPI: "코스피", KOSDAQ: "코스닥" };
 const WAIT_UNTIL = { morning: "09:50", close: "16:50" };
-// A 10:00 opening looks exactly like a holiday until the first trades are in.
-const WAIT_UNTIL_LATE_OPEN = "10:25";
+// A 10:00 opening looks exactly like a holiday until the first trades are in. After a close at
+// 16:30 the refresh starts at 16:50; the sender may run for 90 minutes from 16:10.
+const WAIT_UNTIL_LATE = { morning: "10:25", close: "17:30" };
 
 const number = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
 
@@ -48,15 +49,9 @@ function dayLabel(date) {
   return isDateText(date) ? `${shortDate(date)}(${weekdayLabel(date)})` : "날짜 미상";
 }
 
-function movedClose(date) {
-  return isDateText(date) && sessionHours(date).close > "15:30";
-}
-
-// Today's ranking is only final once the close digest is allowed out, and the close refresh at
-// 15:50 is too early for a session that ends later.
+// Today's ranking is only final once the close digest is allowed out.
 function rankingBasis(signalDate, today) {
-  if (signalDate === today) return "오늘 장중 잠정치";
-  return movedClose(signalDate) ? `${shortDate(signalDate)} 기준` : `${shortDate(signalDate)} 마감 기준`;
+  return signalDate === today ? "오늘 장중 잠정치" : `${shortDate(signalDate)} 마감 기준`;
 }
 
 function headline(slot, today) {
@@ -68,7 +63,9 @@ export function digestWarning({ slot, today, message }) {
 }
 
 export function defaultWaitUntil(slot, today) {
-  return slot === "morning" && sessionHours(today).open !== "09:00" ? WAIT_UNTIL_LATE_OPEN : WAIT_UNTIL[slot];
+  const { open, close } = sessionHours(today);
+  const late = slot === "morning" ? open > "09:00" : close > "15:30";
+  return (late ? WAIT_UNTIL_LATE : WAIT_UNTIL)[slot];
 }
 
 function allRows(screener) {
@@ -91,8 +88,8 @@ function quotesDidNotMove(screener) {
   return compared >= 20 && same / compared >= 0.5;
 }
 
-function judge({ slot, screener, today }) {
-  const closed = closedReason(today);
+function judge({ slot, screener, today, openDays }) {
+  const closed = closedReason(today, openDays);
   if (closed) return { action: "SKIP", reason: `MARKET_HOLIDAY:${closed}`, message: `${closed}이라 보내지 않습니다.` };
 
   const cloud = screener?.cloud ?? {};
@@ -130,7 +127,7 @@ function judge({ slot, screener, today }) {
     return {
       action: "WAIT",
       reason: "NO_TRADES_TODAY",
-      waitUntil: WAIT_UNTIL_LATE_OPEN,
+      waitUntil: WAIT_UNTIL_LATE.morning,
       message: "시세가 전 거래일 그대로라 오늘은 휴장일로 보입니다. 장이 열린 날이면 레이더 점검이 필요합니다."
     };
   }
@@ -247,19 +244,14 @@ function groupFlags(items) {
   return groups;
 }
 
-function specialLines({ slot, items, freshness, previousCandidates, signalDate, today, caps }) {
+function specialLines({ slot, items, freshness, previousCandidates, signalDate, today, openDays, caps }) {
   const lines = [];
+  const lastSession = previousTradingDay(today, openDays);
 
   if (slot === "morning" && signalDate === today) {
     lines.push("순위가 오늘 장중에 다시 계산된 잠정치입니다. 마감 후 바뀔 수 있습니다.");
-  } else if (slot === "morning" && signalDate !== previousTradingDay(today)) {
-    lines.push(`순위가 오래됐습니다. 직전 거래일(${shortDate(previousTradingDay(today))})이 아니라 ${rankingBasis(signalDate, today)}입니다.`);
-  }
-  if (slot === "morning" && signalDate !== today && movedClose(signalDate)) {
-    lines.push(`${shortDate(signalDate)}은 ${sessionHours(signalDate).close}에 끝난 날이라 순위가 마감 전 값일 수 있습니다.`);
-  }
-  if (slot === "close" && movedClose(today)) {
-    lines.push(`오늘은 ${sessionHours(today).close}에 장이 끝나는 날이라 순위가 장중 잠정치일 수 있습니다.`);
+  } else if (slot === "morning" && signalDate !== lastSession) {
+    lines.push(`순위가 오래됐습니다. 직전 거래일(${shortDate(lastSession)})이 아니라 ${rankingBasis(signalDate, today)}입니다.`);
   }
 
   for (const [label, group] of groupFlags(items)) {
@@ -281,7 +273,7 @@ function specialLines({ slot, items, freshness, previousCandidates, signalDate, 
 
   if (!freshness?.rows) lines.push("새로 들어온 종목은 이번에 계산하지 못했습니다.");
   else if (isDateText(freshness.previousSignalDate) && isDateText(signalDate)
-    && freshness.previousSignalDate !== previousTradingDay(signalDate)) {
+    && freshness.previousSignalDate !== previousTradingDay(signalDate, openDays)) {
     lines.push(`새로 들어옴은 ${shortDate(freshness.previousSignalDate)} 기록과 비교한 값입니다.`);
   }
   if (slot === "close" && !previousCandidates) lines.push("목록에서 빠진 종목은 이번에 계산하지 못했습니다.");
@@ -290,11 +282,7 @@ function specialLines({ slot, items, freshness, previousCandidates, signalDate, 
 
 // The plan is made from the last close. Before the open it must be the one of the previous
 // session, in the evening the one of today; an older one would name the wrong day.
-const planDay = (slot, today) => (slot === "close" ? today : previousTradingDay(today));
-
-function usablePlan(plan, { slot, today }) {
-  return plan?.ready && plan.basis >= planDay(slot, today) ? plan : null;
-}
+const planDay = (slot, today, openDays) => (slot === "close" ? today : previousTradingDay(today, openDays));
 
 // After a late close the ranking is there a minute or two before the plan made from it, and what
 // to do next is the point of the message. Close to the deadline it goes out without.
@@ -327,7 +315,7 @@ function planLines({ plan, states, expected }) {
   ];
 }
 
-function compose({ slot, today, signalDate, screener, freshness, previousCandidates, items, dropped, plan, states, expected, radarUrl, caps }) {
+function compose({ slot, today, openDays, signalDate, screener, freshness, previousCandidates, items, dropped, plan, states, expected, radarUrl, caps }) {
   const lines = [headline(slot, today)];
   if (slot === "morning") {
     const at = kstDateTime(screener?.cloud?.generatedAt);
@@ -367,7 +355,7 @@ function compose({ slot, today, signalDate, screener, freshness, previousCandida
     if (left.length) lines.push(`• 빠짐: ${nameList(left, caps.names, droppedText)}`);
   }
 
-  const special = items.length ? specialLines({ slot, items: items.filter(told), freshness, previousCandidates, signalDate, today, caps }) : [];
+  const special = items.length ? specialLines({ slot, items: items.filter(told), freshness, previousCandidates, signalDate, today, openDays, caps }) : [];
   const leftKeys = new Set(left.map(stockKey));
   const hot = followed ? overheatedOut(screener).filter((item) => told(item) && !leftKeys.has(stockKey(item))) : [];
   if (hot.length) special.push(`급하게 올라 뺀 종목: ${nameList(hot.map(({ name }) => ({ name: clipName(name) })), caps.names)}`);
@@ -377,27 +365,28 @@ function compose({ slot, today, signalDate, screener, freshness, previousCandida
 }
 
 export function buildRadarDigest({
-  slot, screener, freshness = null, previousCandidates = null, marketStatuses = null, plan = null, planFailed = false, marketTrend = null, now = new Date(), radarUrl = null
+  slot, screener, freshness = null, previousCandidates = null, marketStatuses = null, plan = null, planFailed = false, marketTrend = null, openDays, now = new Date(), radarUrl = null
 }) {
   if (!DIGEST_SLOTS.includes(slot)) throw new Error("INVALID_DIGEST_SLOT");
   const at = kstDateTime(now);
   if (!at) throw new Error("INVALID_DIGEST_NOW");
   const today = at.date;
   const signalDate = screener?.marketDataAsOf ?? screener?.cloud?.marketDataAsOf ?? null;
-  const current = usablePlan(plan, { slot, today });
+  const basis = planDay(slot, today, openDays);
+  const current = plan?.ready && plan.basis >= basis ? plan : null;
   const expected = planFailed || Boolean(plan);
-  const verdict = waitForPlan(judge({ slot, screener, today }), { slot, pending: !current && expected, at });
+  const verdict = waitForPlan(judge({ slot, screener, today, openDays }), { slot, pending: !current && expected, at });
   const usableFreshness = freshness?.signalDate === signalDate ? freshness : null;
 
   const usablePrevious = previousCandidates?.signalDate === signalDate ? previousCandidates : null;
 
-  const states = current?.markets ?? statesOn(marketTrend, planDay(slot, today));
+  const states = current?.markets ?? statesOn(marketTrend, basis);
   const items = buildItems({ screener, freshness: usableFreshness, marketStatuses, first: firstMarket(states) });
   const dropped = droppedStocks({ candidates: items, previousCandidates: usablePrevious, screener });
   let digest = "";
   for (const caps of [{ top: 10, names: 6, rest: 10 }, { top: 7, names: 4, rest: 5 }, { top: 4, names: 2, rest: 2 }]) {
     digest = compose({
-      slot, today, signalDate, screener, freshness: usableFreshness, previousCandidates: usablePrevious, items, dropped, plan: current, states, expected, radarUrl, caps
+      slot, today, openDays, signalDate, screener, freshness: usableFreshness, previousCandidates: usablePrevious, items, dropped, plan: current, states, expected, radarUrl, caps
     });
     if (digest.length <= DIGEST_MAX_CHARS) break;
   }

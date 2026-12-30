@@ -19,6 +19,7 @@ test("today's list says how many stocks there are and never hides one that passe
   assert.match(sim, /all\.filter\(\(row, index\) => index < state\.shown \|\| row\.actualEntry\)/);
   assert.match(sim, /`모두 \$\{rows\.length\}종목입니다/);
   assert.match(sim, /todayStatus\(all\)/);
+  assert.match(sim, /basisText\(\{ dataMode, marketDataAsOf, asOf: pricedAt \}\)/, "the same words for its basis as on the first page");
 });
 
 test("failure notes name what is missing, keep server texts off the page, and say when old data is shown", () => {

@@ -8,6 +8,8 @@ import {
 } from "node:fs";
 import path from "node:path";
 
+import { marketDay } from "./server/alerts/krx-calendar.mjs";
+
 export const CLOUD_SNAPSHOT_SCHEMA = "portfolio-cloud-snapshot-1";
 
 function iso(now = new Date()) {
@@ -32,7 +34,8 @@ export function marketRefreshQualityIssue(marketScreener, { minMarketRows = 80, 
     return `Incomplete market cap ranking: KOSPI ${ranked[0]}, KOSDAQ ${ranked[1]}`;
   }
   const allRows = [...kospi, ...kosdaq];
-  const liveRows = allRows.filter((row) => row.live && Number(row.price) > 0).length;
+  // Before the opening a quote may carry the last price without a volume: nothing to rank by.
+  const liveRows = allRows.filter((row) => row.live && Number(row.price) > 0 && (!row.quote || row.quote.volume > 0)).length;
   const minimumLiveRatio = Math.min(1, Math.max(0.5, Number(minLiveRatio || 0.9)));
   if (!allRows.length || liveRows / allRows.length < minimumLiveRatio) {
     return `Incomplete quote coverage: ${liveRows}/${allRows.length}`;
@@ -117,7 +120,25 @@ export function createSnapshotStore({ snapshotFile, stateFile, fs = {} }) {
   return { readSnapshot, writeSnapshot, readState, writeState };
 }
 
-export function createCloudSnapshotManager({ store, performRefresh, logger = () => {}, now = () => new Date() }) {
+/**
+ * The refresh state as it counts at `date`. Nothing is due on a closed day or before the
+ * opening, so with the last close at hand an earlier failure is none: "idle". Adds the
+ * dataMode of what is served and, on a closed day, { reason, lastSession }.
+ */
+function stateAt(date, state, snapshot, openDays) {
+  const day = marketDay(date, openDays);
+  // A holiday nobody knew of was refreshed like any day: what that left is the last close.
+  const lastClose = snapshot?.marketDataAsOf === day.lastSession
+    && (snapshot.dataMode === "EOD_FULL" || Boolean(marketDay(snapshot.generatedAt, openDays).closed));
+  return {
+    ...state,
+    status: state.status === "error" && lastClose && !day.started ? "idle" : state.status,
+    dataMode: lastClose ? "EOD_FULL" : snapshot?.dataMode ?? null,
+    closedToday: day.closed ? { reason: day.closed, lastSession: day.lastSession } : null
+  };
+}
+
+export function createCloudSnapshotManager({ store, performRefresh, logger = () => {}, now = () => new Date(), openDays = () => ({}) }) {
   let snapshot = null;
   let refreshPromise = null;
   let state = {
@@ -174,7 +195,7 @@ export function createCloudSnapshotManager({ store, performRefresh, logger = () 
   }
 
   function getState() {
-    return { ...state, isRefreshing: Boolean(refreshPromise) };
+    return stateAt(now(), { ...state, isRefreshing: Boolean(refreshPromise) }, snapshot, openDays());
   }
 
   function run(kind = "full", reason = "manual") {
@@ -265,25 +286,27 @@ export function kstParts(date = new Date()) {
   };
 }
 
-export function cloudFullDataMode({ tradingDate, date = new Date(), eodConfirmHour = 15, eodConfirmMinute = 30 } = {}) {
-  const kst = kstParts(date);
-  const minuteOfDay = kst.hour * 60 + kst.minute;
-  const confirmAt = eodConfirmHour * 60 + eodConfirmMinute;
-  return tradingDate === kst.date && minuteOfDay >= confirmAt ? "EOD_FULL" : "INTRADAY_FULL";
+/** EOD_FULL only for the official close: a refresh begun at `date`, when the last session was over. */
+export function cloudFullDataMode({ tradingDate, date = new Date(), openDays } = {}) {
+  const { closed, over, lastSession } = marketDay(date, openDays);
+  return (closed || over) && tradingDate === lastSession ? "EOD_FULL" : "INTRADAY_FULL";
 }
 
-export function scheduledRefreshKind({ date = new Date(), state = {}, intradayIntervalMinutes = 10, eodHour = 15, eodMinute = 50 }) {
-  const kst = kstParts(date);
-  if (["Sat", "Sun"].includes(kst.weekday)) return null;
-  const minuteOfDay = kst.hour * 60 + kst.minute;
-  const eodStart = eodHour * 60 + eodMinute;
+const EOD_AFTER_CLOSE_MINUTES = 20;
+const minutesOf = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+
+export function scheduledRefreshKind({ date = new Date(), state = {}, openDays, intradayIntervalMinutes = 10, eodHour = 15, eodMinute = 50 }) {
+  const day = marketDay(date, openDays);
+  if (day.closed) return null;
+  const minuteOfDay = minutesOf(day.time);
+  const eodStart = Math.max(eodHour * 60 + eodMinute, minutesOf(day.close) + EOD_AFTER_CLOSE_MINUTES);
   if (minuteOfDay >= eodStart && minuteOfDay <= 18 * 60) {
-    if (state.lastEodTradingDate === kst.date || state.marketClosedDate === kst.date) return null;
+    if (state.lastEodTradingDate === day.date || state.marketClosedDate === day.date) return null;
     const lastAttempt = state.lastEodAttemptAt ? new Date(state.lastEodAttemptAt).getTime() : 0;
     if (date.getTime() - lastAttempt >= 20 * 60_000) return "full";
     return null;
   }
-  if (minuteOfDay < 9 * 60 || minuteOfDay > 15 * 60 + 30) return null;
+  if (day.time < day.open || day.time > day.close) return null;
   const lastAttempt = state.lastIntradayAttemptAt ? new Date(state.lastIntradayAttemptAt).getTime() : 0;
   return date.getTime() - lastAttempt >= intradayIntervalMinutes * 60_000 ? "intraday" : null;
 }

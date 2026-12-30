@@ -8,7 +8,8 @@ function element(selector) {
   if (!elements.has(selector)) {
     const listeners = {};
     elements.set(selector, {
-      textContent: "", innerHTML: "", hidden: false, attributes: {}, dataset: {}, style: { setProperty() {} }, classList: { toggle() {} },
+      textContent: "", innerHTML: "", hidden: false, attributes: {}, dataset: {}, style: { setProperty() {} }, classList: { toggle() {}, remove() {} },
+      append() {}, contains: () => false,
       querySelector: (child) => element(`${selector} ${child}`),
       querySelectorAll: () => [],
       setAttribute(name, value) { this.attributes[name] = value; },
@@ -21,6 +22,7 @@ function element(selector) {
 }
 globalThis.document = { hidden: true, querySelector: element, querySelectorAll: () => [], addEventListener() {}, documentElement: element("html") };
 globalThis.IntersectionObserver = class { observe() {} };
+globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
 
 const status = () => element("#screenerStatus").textContent;
 const problem = () => (element("#explorerProblem").hidden ? "" : element("#explorerProblem").textContent);
@@ -159,6 +161,56 @@ test("the data state counts every day without a record and hides the words of th
   assert.doesNotMatch(problem() + dataState(), /raw|초당/);
 });
 
+test("on a closed day the page says so, and nothing about a refresh that brought nothing", async () => {
+  const { showBackgroundRefresh, showScreener } = await import("./public/home-explorer.js");
+  const cloud = {
+    dataMode: "EOD_FULL", marketDataAsOf: "2026-12-30", refreshStatus: "idle", lastError: "MARKET_CLOSED_OR_NO_EOD_DATA",
+    closedToday: { reason: "연말 휴장", lastSession: "2026-12-30" }
+  };
+  const closed = "오늘은 휴장일입니다(연말 휴장). 12월 30일 종가입니다.";
+  await showScreener(screener("2026-12-30", { cloud }), Promise.resolve(history(["2026-12-29"])));
+  assert.deepEqual([status(), problem()], [closed, ""]);
+  showBackgroundRefresh({ status: "running" });
+  assert.equal(status(), `${closed} 서버가 새로 계산하는 중입니다.`);
+  showBackgroundRefresh({ status: "idle", error: "MARKET_CLOSED_OR_NO_EOD_DATA" });
+  assert.deepEqual([status(), problem()], [closed, ""]);
+});
+
+test("the page names the session and the close only where they were", async () => {
+  const { showScreener } = await import("./public/home-explorer.js");
+  const said = async (dataMode, asOf) => {
+    await showScreener(screener("2026-12-30", { asOf, cloud: { dataMode, marketDataAsOf: "2026-12-30" } }), Promise.resolve(history(["2026-12-29"])));
+    return status();
+  };
+  assert.equal(await said("INTRADAY_FULL", "2027-01-03T23:50:00Z"), "마감 전에 다시 계산한 값, 1월 4일 오전 8:50 갱신. 오늘 종가는 아직 확정되지 않았습니다");
+  assert.equal(await said("INTRADAY_PARTIAL", "2027-01-04T01:00:00Z"), "장중 시세 1월 4일 오전 10:00 갱신, 전략 판정은 12월 30일 종가 기준");
+  assert.equal(await said("INTRADAY_PARTIAL", "2026-12-30T01:40:00Z"), "장중 시세 오전 10:40 갱신, 전략 판정은 12월 30일 장중 값 기준", "after a refresh pressed during the session");
+});
+
+test("the account panel tells holdings kept from earlier and none received from an empty account", async () => {
+  const { loadHoldings } = await import("./public/home-holdings.js");
+  const load = async (rows, errors, source = "kis-balance", dataMode = "EOD_FULL") => {
+    answers["/api/snapshot"] = { body: {
+      source, asOf: "2026-12-30T07:00:00Z", rows, errors, summary: {}, cloud: { dataMode, marketDataAsOf: "2026-12-30" }
+    } };
+    await loadHoldings();
+    const text = (selector) => (element(selector).hidden ? null : element(selector).textContent);
+    return { panel: !element("#holdingPanel").hidden, table: !element("#holdingBody").hidden, signals: !element("#signalPanel").hidden, problem: text("#holdingProblem") };
+  };
+  const refused = [{ type: "balance", message: "raw" }];
+  assert.deepEqual(await load([], []), { panel: false, table: false, signals: false, problem: null });
+  assert.deepEqual(await load([], refused), { panel: true, table: false, signals: false, problem: "계좌 잔고를 받지 못했습니다. 잠시 뒤 위쪽 새로고침을 눌러 주세요." });
+  assert.deepEqual(await load([row("000001")], []), { panel: true, table: true, signals: true, problem: null });
+  assert.equal(element("#sourceLabel").textContent, "한국투자 실계좌 잔고, 12월 30일 오후 4:00 기준, 12월 30일 종가");
+  await load([row("000001")], [], "kis-balance", "INTRADAY_PARTIAL");
+  assert.match(element("#sourceLabel").textContent, /기준, 장중 시세로 계산한 값$/, "the verdicts on holdings are made anew each time");
+  assert.deepEqual(await load([row("000001")], refused), {
+    panel: true, table: true, signals: false, problem: "계좌 잔고를 받지 못해 12월 30일 오후 4:00에 받은 보유 종목을 보여 드립니다. 잠시 뒤 위쪽 새로고침을 눌러 주세요."
+  });
+  assert.doesNotMatch(element("#sourceLabel").textContent, /종가|raw/, "what is shown may be older than the close");
+  assert.match((await load([row("000001")], refused, "kis")).problem, /^계좌 잔고를 받지 못했습니다\./, "a list typed in by hand did not come from the account");
+});
+
 test("a shortlist that changes during an AI review is reviewed right after it", async () => {
   const { reviewCandidates, reviewDetailHtml } = await import("./public/home-ai-review.js");
   const pending = [];
@@ -219,4 +271,30 @@ test("the page follows the newest refresh and asks once more for missing rank mo
   const polls = count("/api/refresh-status");
   await pass(5000);
   assert.equal(count("/api/refresh-status"), polls, "polling ends with it");
+
+  await click();
+  state = { status: "idle", refreshId: "r3" };
+  await pass(5000);
+  assert.equal(busy(), "false", "a refresh that brought nothing on a closed day ends the waiting too");
+});
+
+test("the next plan is waited for on the evening of the close only", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.parse("2026-12-30T15:52:00+09:00") });
+  const resting = { above: false, gapPct: -5, order: "NONE" };
+  answers["/api/today"] = { body: { trend: {}, plan: {
+    ready: true, basis: "2026-12-29", orderDate: "2026-12-30", decisionDate: "2027-01-05", buyDate: "2027-01-06", switchDays: 10, markets: { KOSPI: resting, KOSDAQ: resting }
+  } } };
+  answers["/api/market-screener"] = { body: { marketDataAsOf: "2026-12-30", rows: {}, cloud: { dataMode: "EOD_FULL" } } };
+  const { loadMarketScreener } = await import("./public/lib/market-data.js");
+  await import("./public/index-entry-review.js");
+  const top = async () => {
+    await loadMarketScreener({ refresh: true });
+    await settle();
+    return { title: element("#todayTitle").textContent, late: element("#todayLate").hidden ? "" : element("#todayLate").textContent };
+  };
+  assert.deepEqual(await top(), { title: "다음 할 일을 계산하고 있습니다", late: "" });
+  t.mock.timers.setTime(Date.parse("2026-12-31T11:00:00+09:00"));
+  assert.deepEqual(await top(), {
+    title: "지금은 사지 않고 기다립니다", late: "최근 마감 자료로 다시 계산하지 못해 지난 날짜의 할 일입니다. 다음 마감 뒤에 바뀝니다."
+  }, "a close not recorded on its day never gets one");
 });

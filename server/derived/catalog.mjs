@@ -12,6 +12,7 @@ export const INPUT_FILES = {
   summary: "strategy-oos-summary.json",
   state: "strategy-oos-state.json",
   indexes: "market-index-history.json",
+  openDays: "market-open-days.json",
   ranking: "ranking-live-history.jsonl",
   reviews: "ai-review-history.jsonl"
 };

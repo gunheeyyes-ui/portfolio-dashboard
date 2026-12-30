@@ -67,7 +67,9 @@ export const APP_VERSION = "0.2.0-cloud";
 export const CLOUD_MODE = process.env.DASHBOARD_RUNTIME_MODE === "cloud" || process.env.CLOUD_DASHBOARD === "1";
 export const HOST = process.env.HOST || (CLOUD_MODE ? "127.0.0.1" : "0.0.0.0");
 export const KIS_BASE_URL = process.env.KIS_BASE_URL || "https://openapi.koreainvestment.com:9443";
-export const KIS_QUOTE_MARKET = process.env.KIS_QUOTE_MARKET || process.env.KIS_MARKET_DIV_CODE || "UN";
+// J is KRX. Asked at midnight its price, high, low, volume and turnover are still those of the
+// official daily candle; NX moves on in the evening and is 0 for a stock NXT does not trade.
+export const QUOTE_MARKET = "J";
 export const USER_AGENT = "Mozilla/5.0 PortfolioSignalDashboard/0.2";
 export const FREE_FLOAT_RATES = loadFreeFloatRates();
 export const SIM_TRADE_AMOUNT = Number(process.env.SIM_TRADE_AMOUNT || 1_000_000);
@@ -86,6 +88,7 @@ export const STRATEGY_OOS_SUMMARY_FILE = path.join(DASHBOARD_DATA_DIR, "strategy
 export const STRATEGY_OOS_STATE_FILE = path.join(DASHBOARD_DATA_DIR, "strategy-oos-state.json");
 export const MARKET_INDEX_HISTORY_FILE = path.join(DASHBOARD_DATA_DIR, "market-index-history.json");
 export const MARKET_STATUS_FILE = path.join(DASHBOARD_DATA_DIR, "market-status-history.jsonl");
+export const OPEN_DAYS_FILE = path.join(DASHBOARD_DATA_DIR, "market-open-days.json");
 
 export function hasKisKeys() {
   return Boolean(process.env.KIS_APP_KEY && process.env.KIS_APP_SECRET);

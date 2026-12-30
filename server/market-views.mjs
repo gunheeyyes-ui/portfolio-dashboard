@@ -17,9 +17,10 @@ export function cloudSnapshotMeta(snapshot, managerState = {}) {
   if (!snapshot) return null;
   return {
     enabled: true,
-    dataMode: snapshot.dataMode,
+    dataMode: managerState.dataMode ?? snapshot.dataMode,
     generatedAt: snapshot.generatedAt,
     marketDataAsOf: snapshot.marketDataAsOf,
+    closedToday: managerState.closedToday ?? null,
     refreshStatus: managerState.status ?? snapshot.refresh?.status ?? "idle",
     lastSuccessAt: managerState.lastSuccessAt ?? snapshot.refresh?.lastSuccessAt ?? null,
     lastError: managerState.error ?? snapshot.refresh?.lastError ?? null
@@ -206,7 +207,7 @@ export function createMarketViews({ derived, cloudManager = null }) {
     const previous = await previousRanks(snapshot.marketScreener.marketDataAsOf);
     const state = cloudManager.getState();
     const normalized = MARKETS.includes(market) ? market : "ALL";
-    const tag = JSON.stringify([state.status, state.lastSuccessAt, state.error, ranksTag(previous)]);
+    const tag = JSON.stringify([cloudSnapshotMeta(snapshot, state), ranksTag(previous)]);
     return remember(snapshot, `${view}|${normalized}`, tag, () => (
       VIEWS[view](decorated(cloudMarketPayload(snapshot, state, normalized), previous))
     ));

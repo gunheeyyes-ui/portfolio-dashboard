@@ -10,9 +10,9 @@ import { aiReviewStatus, handleReview } from "./ai-review.mjs";
 import {
   APP_VERSION,
   CLOUD_MODE,
-  KIS_QUOTE_MARKET,
   MARKET_INDEX_HISTORY_FILE,
   PUBLIC_DIR,
+  QUOTE_MARKET,
   RANKING_LIVE_HISTORY_FILE,
   STARTUP_GIT_COMMIT,
   STRATEGY_OOS_HISTORY_FILE,
@@ -24,6 +24,7 @@ import { strategyOosHealthSummary } from "./live-trackers.mjs";
 import { scheduleMarketIndexMaintenance } from "./market-index.mjs";
 import { readMarketStatuses } from "./market-statuses.mjs";
 import { cloudSnapshotMeta } from "./market-views.mjs";
+import { openDays } from "./open-days.mjs";
 import { buildSnapshot, portfolioItemCount } from "./portfolio.mjs";
 import { rsDiagnostics, stockEasyCache } from "./screener.mjs";
 import { buildSimulation } from "./simulation-ledger.mjs";
@@ -66,8 +67,9 @@ export function createRoutes({ derived, views, cloudManager }) {
       version: APP_VERSION,
       startupGitCommit: STARTUP_GIT_COMMIT,
       mode: CLOUD_MODE ? "cloud" : "local",
-      dataMode: snapshot?.dataMode ?? null,
+      dataMode: refreshState.dataMode ?? null,
       marketDataAsOf: snapshot?.marketDataAsOf ?? null,
+      closedToday: refreshState.closedToday ?? null,
       uptimeSeconds: Math.round(process.uptime()),
       snapshotAvailable: Boolean(snapshot),
       snapshotGeneratedAt: snapshot?.generatedAt ?? null,
@@ -225,6 +227,7 @@ export function createRoutes({ derived, views, cloudManager }) {
       getPreviousCandidates: (params) => derived.getObject("previous-candidates", params),
       getMarketStatuses: readMarketStatuses,
       getToday: todayPlan,
+      openDays: openDays.days(),
       radarUrl: process.env.RADAR_PUBLIC_URL || null,
       log: (message) => console.error(`[radar-digest] ${message}`)
     }));
@@ -244,7 +247,7 @@ export function createRoutes({ derived, views, cloudManager }) {
       any: ({ res }) => sendJson(res, 200, {
         hasKisKeys: hasKisKeys(),
         hasKisAccount: hasKisAccountConfig(),
-        quoteMarket: KIS_QUOTE_MARKET,
+        quoteMarket: QUOTE_MARKET,
         itemCount: portfolioItemCount,
         cloudMode: CLOUD_MODE
       })

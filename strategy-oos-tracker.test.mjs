@@ -189,6 +189,15 @@ test("동일 날짜 중복 snapshot 금지 (idempotency)", () => {
   assert.equal(keys.size, stored.length);
 });
 
+test("시세를 어느 시장에서 받았는지 날마다 남긴다", () => {
+  const { dir, tracker } = tempTracker();
+  const payload = makePayload();
+  for (const row of payload.rows.KOSPI) row.quote.market = "J";
+  tracker.recordSnapshot(payload, historyMapFor(payload));
+  const { diagnostics } = JSON.parse(readFileSync(path.join(dir, "strategy-oos-state.json"), "utf8"));
+  assert.deepEqual(diagnostics[SIGNAL_DATE].quoteMarkets, ["J"]);
+});
+
 test("다음 거래일 시가 진입과 1/3/5/10/20 거래일 성과", () => {
   const series = makeSeries(1000);
   const signalIndex = series.findIndex((row) => row.date === "20260820");

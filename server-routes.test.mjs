@@ -116,6 +116,8 @@ test("health is public and confirms the running commit and OOS state to the depl
   assert.equal(health.snapshotAvailable, true);
   assert.equal(health.strategyOos.recordedDateCount, 2);
   assert.equal(health.strategyOos.latestRecordedDate, "2026-09-04");
+  const { dataMode, closedToday } = cloudManager.getState();
+  assert.deepEqual([health.dataMode, health.closedToday], [dataMode, closedToday]);
 });
 
 test("everything else needs Basic auth; pages get text and extension APIs get JSON", async () => {
@@ -222,6 +224,15 @@ test("market pages are serialised once per snapshot and revalidated with an ETag
   assert.equal(derivedCalls.filter((item) => item.name === "previous-ranks").length, 1);
 });
 
+test("the same snapshot says so when a closed day begins", async () => {
+  let state = { status: "success", dataMode: "EOD_FULL", closedToday: null };
+  const night = createMarketViews({ derived, cloudManager: { getSnapshot: () => snapshot, getState: () => state } });
+  const cloud = async () => JSON.parse((await night.cloudEntity("screener")).body).cloud;
+  assert.equal((await cloud()).closedToday, null);
+  state = { ...state, closedToday: { reason: "연말 휴장", lastSession: "2026-12-30" } };
+  assert.deepEqual((await cloud()).closedToday, state.closedToday);
+});
+
 test("a slow or broken rank history never blocks the market page", async () => {
   const broken = createMarketViews({ cloudManager, derived: { getObject: () => Promise.reject(new Error("cold")) } });
   const payload = JSON.parse((await broken.cloudEntity("screener")).body);
@@ -246,10 +257,20 @@ test("the simulator opens positions only on its own actionable verdict", async (
   // 000002 is a leader and a visible candidate, 000003 is blocked by flag I.
   assert.deepEqual(result.opened.map((position) => position.code), ["000001"]);
   assert.equal(result.recordedToday, true);
+  assert.equal(result.pricedAt, snapshot.generatedAt);
   const again = await buildSimulation({ record: true, cloudSnapshot: snapshot });
   assert.deepEqual(again.opened, [], "one recording per day");
   assert.equal(JSON.parse(readFileSync(path.join(dataDir, "simulation-ledger.json"), "utf8")).runs.length, 1);
 
   const intraday = await buildSimulation({ record: true, cloudSnapshot: { ...snapshot, dataMode: "INTRADAY_PARTIAL" } });
   assert.equal(intraday.eodConfirmed, false);
+});
+
+test("the simulator takes no price from holdings kept while the account does not answer", async () => {
+  const { buildSimulation } = await import("./server/simulation-ledger.mjs");
+  const held = { ...row("KOSPI", "000001"), price: 5000 };
+  const price = async (errors) => (await buildSimulation({ cloudSnapshot: { ...snapshot, portfolio: { rows: [held], errors } } }))
+    .todayCandidates.find(({ code }) => code === "000001").price;
+  assert.equal(await price([]), 5000);
+  assert.equal(await price([{ type: "balance", message: "refused" }]), 10_000);
 });

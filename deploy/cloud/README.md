@@ -9,7 +9,7 @@
 - Service: `portfolio-dashboard.service`
 - Access: Tailscale Serve to `127.0.0.1:5177`; never public port 5177
 
-The browser reads the last-known-good snapshot immediately. A refresh runs in one background single-flight job. Intraday refreshes update current quote fields while retaining the last full ranking; the full EOD job runs from 15:50 KST. Failed or non-trading-day refreshes do not replace the saved snapshot.
+The browser reads the last-known-good snapshot immediately. A refresh runs in one background single-flight job. Intraday refreshes update current quote fields while retaining the last full ranking; the full EOD job runs from 15:50 KST (20 minutes after the close on a day that ends later). On closed days nothing is refreshed: `server/alerts/krx-calendar.mjs` lists them, and the answer the broker gives once each morning (`market-open-days.json` next to the snapshot) goes before the list. A failed refresh does not replace the saved snapshot. Quotes always come from KRX.
 
 ## OCI Always Free preparation
 
@@ -77,8 +77,8 @@ The validation and paper-trading pages are served from precomputed files in `/va
 
 - Both start with what the followed method does next (`plan` of `/api/today`), then list the ten stocks of the market it follows; a market at rest is only named.
 - 09:30: the list of the previous close, in home page order, with this morning's prices.
-- 16:10: the list confirmed by the 15:50 refresh. The sender waits for it until 16:50, and for the plan made from it until 16:40.
-- Holidays and weekends: nothing. `server/alerts/krx-calendar.mjs` lists the KRX closed days through 2027; add the next year when KRX publishes it (December). A holiday that is not listed is recognised from quotes that did not move and costs one short notice at 10:25.
+- 16:10: the list confirmed by the 15:50 refresh. The sender waits for it until 16:50, and for the plan made from it until 16:40; on a day that ends at 16:30 until 17:30 and 17:20.
+- Holidays and weekends: nothing. `server/alerts/krx-calendar.mjs` lists the KRX closed days through 2027; add the next year when KRX publishes it (December). A holiday declared later comes from the broker's answer; without that it is recognised from quotes that did not move and costs one short notice at 10:25.
 - Radar not refreshed or not answering: one short warning (09:50 or 16:50) instead of the list. A refused dashboard login is reported at once.
 - Telegram not reachable: the unit starts again every 5 minutes (at most 6 starts) while the time window (09:00-12:00, 15:50-20:00) is open.
 - On a day that opens at 10:00 the morning message leaves after the first refresh with real trades.

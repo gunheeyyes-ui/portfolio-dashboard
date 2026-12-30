@@ -4,6 +4,7 @@ import { createMarketIndexTracker, MARKET_INDEX_CODES } from "../market-index-tr
 import { closedReason, closeState } from "./alerts/krx-calendar.mjs";
 import { MARKET_INDEX_HISTORY_FILE, hasKisKeys } from "./config.mjs";
 import { kisGet } from "./kis-client.mjs";
+import { openDays } from "./open-days.mjs";
 import { cacheGet, cacheSet } from "./ttl-cache.mjs";
 import { parseYmd, structuredLog, withRetry, yyyymmdd } from "./util.mjs";
 
@@ -77,7 +78,7 @@ async function fetchMarketIndexHistory(market, force = false) {
 /** The day both answers must reach: the last one on file, or today once its close is final. */
 function dayToReach(stored, now) {
   const { date, final } = closeState(now);
-  const today = final && !closedReason(date) ? date.replaceAll("-", "") : "";
+  const today = final && !closedReason(date, openDays.days()) ? date.replaceAll("-", "") : "";
   return [today, ...Object.values(stored.markets).map((bars) => bars.at(-1)?.date ?? "")].sort().at(-1);
 }
 

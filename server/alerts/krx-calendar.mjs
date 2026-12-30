@@ -1,10 +1,10 @@
-// KRX trading calendar for the digest. Pure.
+// KRX trading calendar. Pure.
 //
 // 2027 dates: KASI 월력요항 data (https://astro.kasi.re.kr/kor/life/post/calendarData?year=2027)
 // plus the KRX year-end closing day. 2026-12-31 and the 10:00 opening on 2027-01-04:
 // KRX notice reported 2026-12-17 (https://news.bizwatch.co.kr/article/market/2026/12/17/0004).
-// Temporary holidays declared later are not here on purpose to guess: the digest also
-// detects "quotes did not move" and "no EOD data", so a missing date only costs one short notice.
+// Holidays declared later are not here. The broker knows them: its answers (server/open-days.mjs)
+// are handed in as `openDays`, { "2027-01-04": true, ... }, and come before the table.
 const CLOSED_DAYS = new Map(Object.entries({
   "2026-12-25": "성탄절",
   "2026-12-31": "연말 휴장",
@@ -29,7 +29,7 @@ const LISTED_FROM = "2026-12-01";
 export const CALENDAR_LISTED_THROUGH = "2027-12-31";
 
 // Outside the listed range only the fixed dates are certain; lunar and substitute
-// holidays there are left to the data-based detection.
+// holidays there are left to the broker's answers.
 const FIXED_CLOSED = new Map(Object.entries({
   "01-01": "신정", "03-01": "삼일절", "05-01": "노동절", "05-05": "어린이날",
   "06-06": "현충일", "07-17": "제헌절", "08-15": "광복절", "10-03": "개천절",
@@ -84,26 +84,47 @@ function isYearEndClosing(date) {
   return date === last;
 }
 
-export function closedReason(date) {
-  if (isWeekend(date)) return "주말";
+function listedReason(date) {
   if (date >= LISTED_FROM && date <= CALENDAR_LISTED_THROUGH) return CLOSED_DAYS.get(date) ?? null;
   return FIXED_CLOSED.get(date.slice(5)) ?? (isYearEndClosing(date) ? "연말 휴장" : null);
 }
 
-export function previousTradingDay(date) {
+export function closedReason(date, openDays) {
+  if (isWeekend(date)) return "주말";
+  const opens = openDays?.[date];
+  return opens ? null : listedReason(date) ?? (opens === false ? "임시 휴장" : null);
+}
+
+export function previousTradingDay(date, openDays) {
   let day = shiftDays(date, -1);
-  while (closedReason(day)) day = shiftDays(day, -1);
+  while (closedReason(day, openDays)) day = shiftDays(day, -1);
   return day;
 }
 
-export function nextTradingDay(date, count = 1) {
+export function nextTradingDay(date, count = 1, openDays) {
   let day = date;
-  for (let left = count; left > 0; left -= 1) do day = shiftDays(day, 1); while (closedReason(day));
+  for (let left = count; left > 0; left -= 1) do day = shiftDays(day, 1); while (closedReason(day, openDays));
   return day;
 }
 
 export function sessionHours(date) {
   return SHIFTED_SESSIONS.get(date) ?? { open: "09:00", close: "15:30" };
+}
+
+/**
+ * The KST day of `value`: why it is closed (null when it is not), its hours, whether the
+ * session has started or is over, and `lastSession`, the newest day whose session is over.
+ */
+export function marketDay(value = new Date(), openDays) {
+  const { date, time } = kstDateTime(value);
+  const closed = closedReason(date, openDays);
+  const { open, close } = sessionHours(date);
+  const over = !closed && time >= close;
+  return {
+    date, time, closed, open, close, over,
+    started: !closed && time >= open,
+    lastSession: over ? date : previousTradingDay(date, openDays)
+  };
 }
 
 // The index still moves in the closing auction, and its last value arrives a little later.

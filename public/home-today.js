@@ -43,7 +43,7 @@ export function paintToday(answer, plan, states = plan?.markets ?? answer?.trend
   byId("todayStocks").innerHTML = stocksHtml(view?.stocks ?? []);
   byId("todayStocks").hidden = !view?.stocks.length;
   byId("todayLate").hidden = !view?.late;
-  if (view?.late) byId("todayLate").textContent = "새 마감 자료가 들어오지 않아 지난 날짜의 할 일입니다. 자료가 들어오면 바뀝니다.";
+  if (view?.late) byId("todayLate").textContent = "최근 마감 자료로 다시 계산하지 못해 지난 날짜의 할 일입니다. 다음 마감 뒤에 바뀝니다.";
 }
 
 let asked = 0;

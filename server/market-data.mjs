@@ -4,26 +4,27 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 
 import { toNumber } from "../signals.js";
 import { fetchNpayMarketCapCandidates, isPreferredShare, isStockCode } from "../market-cap-source.js";
-import { DASHBOARD_CACHE_DIR, KIS_QUOTE_MARKET, USER_AGENT } from "./config.mjs";
+import { DASHBOARD_CACHE_DIR, QUOTE_MARKET, USER_AGENT } from "./config.mjs";
 import { kisGet, kisGetWithHeaders } from "./kis-client.mjs";
 import { cacheGet, cacheSet } from "./ttl-cache.mjs";
 import { hasPositiveQuoteValue, parseYmd, structuredLog, yyyymmdd } from "./util.mjs";
 
 let backtestPriceFileIndex = null;
 
-export async function fetchQuote(code, market = KIS_QUOTE_MARKET, force = false) {
-  const marketCode = String(market || "J").toUpperCase();
-  const cached = cacheGet(`quote:${marketCode}:${code}`, 1000 * 20);
+export async function fetchQuote(code, force = false) {
+  const cached = cacheGet(`quote:${code}`, 1000 * 20);
   if (cached && !force) return cached;
   const data = await kisGet(
     "/uapi/domestic-stock/v1/quotations/inquire-price",
-    { FID_COND_MRKT_DIV_CODE: marketCode, FID_INPUT_ISCD: code },
+    { FID_COND_MRKT_DIV_CODE: QUOTE_MARKET, FID_INPUT_ISCD: code },
     "FHKST01010100"
   );
   const out = data.output ?? {};
-  return cacheSet(`quote:${marketCode}:${code}`, {
+  const price = toNumber(out.stck_prpr);
+  if (!hasPositiveQuoteValue(price)) throw new Error(`${code} KRX 시세 응답이 비어 있습니다.`);
+  return cacheSet(`quote:${code}`, {
     code,
-    price: toNumber(out.stck_prpr),
+    price,
     prevClose: toNumber(out.stck_prdy_clpr),
     open: toNumber(out.stck_oprc),
     high: toNumber(out.stck_hgpr),
@@ -32,82 +33,13 @@ export async function fetchQuote(code, market = KIS_QUOTE_MARKET, force = false)
     volume: toNumber(out.acml_vol),
     tradingValue: toNumber(out.acml_tr_pbmn),
     listedShares: toNumber(out.lstn_stcn),
-    marketCap: toNumber(out.stck_prpr) && toNumber(out.lstn_stcn) ? toNumber(out.stck_prpr) * toNumber(out.lstn_stcn) : null,
+    marketCap: toNumber(out.lstn_stcn) ? price * toNumber(out.lstn_stcn) : null,
     strength: toNumber(out.prdy_vrss_vol_rate),
     foreignNetQty: toNumber(out.frgn_ntby_qty),
     programNetQty: toNumber(out.pgtr_ntby_qty),
     source: "kis",
-    market: marketCode
+    market: QUOTE_MARKET
   });
-}
-
-function hasQuoteCoreData(quote) {
-  return hasPositiveQuoteValue(quote?.price)
-    && hasPositiveQuoteValue(quote?.tradingValue)
-    && hasPositiveQuoteValue(quote?.marketCap);
-}
-
-function positiveQuoteValue(primary, fallback) {
-  return hasPositiveQuoteValue(primary) ? primary : fallback;
-}
-
-function mergeQuoteSupplement(primary, fallback, preferredMarket) {
-  const primaryHasPrice = hasPositiveQuoteValue(primary?.price);
-  const price = positiveQuoteValue(primary?.price, fallback?.price);
-  const listedShares = positiveQuoteValue(primary?.listedShares, fallback?.listedShares);
-  const marketCap = positiveQuoteValue(primary?.marketCap, price && listedShares ? price * listedShares : fallback?.marketCap);
-  return {
-    ...fallback,
-    ...primary,
-    price,
-    prevClose: positiveQuoteValue(primary?.prevClose, fallback?.prevClose),
-    open: positiveQuoteValue(primary?.open, fallback?.open),
-    high: positiveQuoteValue(primary?.high, fallback?.high),
-    low: positiveQuoteValue(primary?.low, fallback?.low),
-    changeRate: primaryHasPrice && Number.isFinite(primary?.changeRate) ? primary.changeRate : fallback?.changeRate,
-    volume: positiveQuoteValue(primary?.volume, fallback?.volume),
-    tradingValue: positiveQuoteValue(primary?.tradingValue, fallback?.tradingValue),
-    listedShares,
-    marketCap,
-    strength: primaryHasPrice && Number.isFinite(primary?.strength) ? primary.strength : fallback?.strength,
-    foreignNetQty: primaryHasPrice && Number.isFinite(primary?.foreignNetQty) ? primary.foreignNetQty : fallback?.foreignNetQty,
-    programNetQty: primaryHasPrice && Number.isFinite(primary?.programNetQty) ? primary.programNetQty : fallback?.programNetQty,
-    source: primaryHasPrice ? `kis-${preferredMarket.toLowerCase()}+j-supplement` : "kis-j-fallback",
-    market: primaryHasPrice ? preferredMarket : "J",
-    supplementedFrom: "J"
-  };
-}
-
-export async function fetchQuoteWithKrxFallback(code, force = false) {
-  const preferredMarket = String(KIS_QUOTE_MARKET || "J").toUpperCase();
-  let preferredQuote = null;
-  let preferredError = null;
-  try {
-    preferredQuote = await fetchQuote(code, preferredMarket, force);
-  } catch (error) {
-    preferredError = error;
-  }
-
-  if (preferredMarket === "J") {
-    if (hasPositiveQuoteValue(preferredQuote?.price)) return preferredQuote;
-    throw preferredError ?? new Error(`${code} KRX 시세 응답이 비어 있습니다.`);
-  }
-  if (hasQuoteCoreData(preferredQuote)) return preferredQuote;
-
-  let krxQuote = null;
-  let krxError = null;
-  try {
-    krxQuote = await fetchQuote(code, "J", force);
-  } catch (error) {
-    krxError = error;
-  }
-  if (hasPositiveQuoteValue(krxQuote?.price)) {
-    return mergeQuoteSupplement(preferredQuote, krxQuote, preferredMarket);
-  }
-  if (hasPositiveQuoteValue(preferredQuote?.price)) return preferredQuote;
-
-  const detail = [preferredError?.message, krxError?.message].filter(Boolean).join(" / ");
-  throw new Error(detail || `${code} NXT와 KRX 시세 응답이 모두 비어 있습니다.`);
 }
 
 function firstOutput(data) {
