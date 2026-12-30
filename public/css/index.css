@@ -18,7 +18,7 @@
 
 .pick {
   display: grid;
-  grid-template-columns: 20px 132px 68px minmax(0, 1fr) 74px 76px 60px 76px;
+  grid-template-columns: 20px 132px 68px minmax(0, 1fr) 62px 84px 64px 76px;
   grid-template-areas: "no name verdict why ai price change days";
   gap: 0 var(--s-3);
   align-items: center;
@@ -32,7 +32,7 @@
 .pick:hover, .pick[aria-expanded="true"] { background: var(--sunken); }
 .pick[aria-expanded="true"] { box-shadow: inset 3px 0 var(--ink); }
 .pick:focus-visible { outline-offset: -2px; }
-.no-ai .pick { grid-template-columns: 20px 132px 68px minmax(0, 1fr) 0 76px 60px 76px; }
+.no-ai .pick { grid-template-columns: 20px 132px 68px minmax(0, 1fr) 0 84px 64px 76px; }
 .pick-no { grid-area: no; color: var(--ink-2); font-size: var(--t-sm); }
 /* One line: its two parts are cells of their own. */
 .pick-head { display: contents; }
@@ -41,8 +41,8 @@
 .pick small { color: var(--ink-2); font-size: var(--t-xs); }
 .pick-ai { grid-area: ai; color: var(--ink-2); font-size: var(--t-xs); text-align: right; }
 .pick-why { grid-area: why; color: var(--ink-2); font-size: var(--t-sm); }
-.pick-price { grid-area: price; text-align: right; }
-.pick-change { grid-area: change; text-align: right; font-size: var(--t-lg); font-weight: 600; }
+.pick-price { grid-area: price; text-align: right; white-space: nowrap; }
+.pick-change { grid-area: change; text-align: right; font-size: var(--t-lg); font-weight: 600; white-space: nowrap; }
 .pick-3d { grid-area: days; text-align: right; font-size: var(--t-sm); white-space: nowrap; }
 
 /* ---------- detail view ---------- */
