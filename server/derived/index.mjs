@@ -15,6 +15,7 @@
 //   simulation-integrity      -
 //   paper-auto                -
 //   strategy-paper-lab        -
+//   scoreboard                -                                   which strategy, shortlist and account did best
 //   strategy-validation       { market }                          ALL|KOSPI|KOSDAQ
 //   strategy-validation-detail{ strategyId, market, limit }
 //   ranking-validation        { market, signalDate }              signalDate or null
@@ -42,6 +43,8 @@ import { gzip } from "node:zlib";
 
 import { createAiReviewStore } from "../../ai-review-store.js";
 import { freshnessFromIndex, parseFreshnessRequest, previousDateOf } from "../../candidate-freshness-service.js";
+import { createMarketIndexTracker } from "../../market-index-tracker.js";
+import { withMarketMoves } from "../../strategy-scoreboard.js";
 import { CANDIDATE_FILE, INPUT_FILES, TASK_NAMES, codeVersion, createInputStamps, inputsOf, keyOf } from "./catalog.mjs";
 import { summariseRankingDay } from "./ranking.mjs";
 import { buildEntryTransitionHistory } from "./entry-transition.mjs";
@@ -479,6 +482,11 @@ export function createDerivedStore({
     return pack.use(async () => buildEntryTransitionHistory(dataDir, await pack.object("actionable")));
   }
 
+  async function scoreboard() {
+    const pack = await ready("scoreboard");
+    return withMarketMoves(await pack.use(() => pack.object("")), createMarketIndexTracker({ file: path.join(dataDir, INPUT_FILES.indexes) }).read());
+  }
+
   // Reviews are few and change on their own; only their outcomes come from the
   // pack, so a new review shows up without touching the history file.
   async function reviewSummary() {
@@ -523,6 +531,7 @@ export function createDerivedStore({
     "simulation-integrity": fixed("simulation-integrity"),
     "paper-auto": fixed("paper-auto"),
     "strategy-paper-lab": fixed("strategy-paper-lab"),
+    scoreboard: composed("scoreboard", ["indexes"], scoreboard),
     "strategy-validation": async (params) => entryResponse(await ready("strategy-validation"), marketOf(params)),
     "strategy-validation-detail": strategyDetail,
     "ranking-validation": rankingValidation,

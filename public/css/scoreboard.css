@@ -1,0 +1,75 @@
+/* scoreboard.html only. .verdict, .method and .points come from css/research.css. */
+
+.board-top { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--s-4); align-items: stretch; }
+.verdict .tbl.holds :is(th, td):first-child { padding-left: 0; }
+.verdict .tbl.holds :is(th, td):last-child { padding-right: 0; }
+.holds td { font-size: var(--t-md); white-space: nowrap; }
+
+/* Room for the usual rows while they load, so nothing below moves. */
+.verdict .basis { min-height: 3.1em; }
+#bestHolds { height: 138px; }
+#bestPicks { min-height: 389px; }
+#gaps { min-height: 456px; }
+#accounts:has(> tr > .empty) { height: 630px; }
+.no-data :is(.basis, #bestPicks, #gaps) { min-height: 0; }
+.no-data :is(#bestHolds, #accounts) { height: auto; }
+
+/* What the strategy picked: one column per market, in rank order. */
+.picks-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--s-5); }
+.picks-two .empty { grid-column: 1 / -1; }
+.picks-two h3 { margin-bottom: var(--s-1); color: var(--ink-2); font-size: var(--t-sm); font-weight: 400; }
+.picks-two li { display: flex; align-items: baseline; gap: var(--s-2); min-height: 32px; padding: 5px 0; border-top: 1px solid var(--line); }
+.picks-two li > span:first-child { flex: none; width: 2.5ch; white-space: nowrap; color: var(--ink-3); font-size: var(--t-sm); }
+.picks-two li a { min-width: 0; }
+.picks-two li span:last-child { margin-left: auto; color: var(--ink-2); font-size: var(--t-sm); white-space: nowrap; }
+
+/* 실력인가, 몇 종목 덕인가: where a strategy stands, and where it falls without its three
+   luckiest stocks. Position and the two figures say the same thing. */
+.key { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); }
+.key span { display: inline-flex; align-items: center; gap: 6px; }
+.dot { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--ink); border-radius: 50%; background: var(--ink); }
+.dot.hollow { background: var(--surface); }
+
+.gap-row { display: grid; grid-template-columns: 250px minmax(0, 1fr) 84px 84px; gap: 0 var(--s-4); align-items: center; padding: var(--s-3) var(--s-5); border-top: 1px solid var(--line); }
+.gap-row.head { padding-block: var(--s-2); border-top: 0; color: var(--ink-2); font-size: var(--t-sm); }
+.gap-row b { display: block; }
+.gap-row small { display: block; color: var(--ink-2); }
+.gap-row .value { text-align: right; white-space: nowrap; }
+.gap-row .value::before { content: none; }
+.track { position: relative; height: 28px; }
+.track::before { content: ""; position: absolute; inset: 50% 0 auto; border-top: 1px solid var(--line); }
+.track .zero { position: absolute; inset: -12px auto -12px var(--zero); border-left: 1px solid var(--line-strong); }
+.track .span { position: absolute; top: 50%; left: var(--from); width: calc(var(--to) - var(--from)); height: 2px; margin-top: -1px; background: var(--ink-3); }
+.track .dot { position: absolute; top: 50%; left: var(--at); width: 14px; height: 14px; margin: -7px 0 0 -7px; border-color: currentcolor; background: currentcolor; box-shadow: 0 0 0 2px var(--surface); }
+.track .dot.hollow { background: var(--surface); }
+.track .up { color: var(--up); }
+.track .down { color: var(--down); }
+.axis { position: relative; display: flex; justify-content: space-between; }
+.axis .mid { position: absolute; left: var(--zero); transform: translateX(-50%); white-space: nowrap; }
+
+.tbl tr.few td { color: var(--ink-2); }
+
+@media (max-width: 1080px) {
+  .board-top { grid-template-columns: minmax(0, 1fr); }
+  .gap-row { grid-template-columns: 200px minmax(0, 1fr) 76px 76px; padding-inline: var(--gutter); }
+}
+
+@media (max-width: 760px) {
+  .board-top { gap: var(--s-3); }
+  .holds { font-size: var(--t-xs); }
+  .holds :is(th, td) { padding-inline: 6px; }
+  .verdict .basis { min-height: 7.75em; }
+  #bestPicks { min-height: 548px; }
+  #gaps { min-height: 802px; }
+  .picks-two { gap: 0 var(--s-4); }
+  .picks-two li { min-height: 40px; align-items: center; }
+  .picks-two li a { display: flex; align-items: center; min-height: 40px; }
+  .picks-two li span:last-child { display: none; }
+  .gap-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-1) var(--s-4); }
+  .gap-row > :first-child, .gap-row .track, .gap-row .axis { grid-column: 1 / -1; }
+  .gap-row.head > :not(.axis) { display: none; }
+  .track, .axis { margin-inline: 8px; }
+  .track .zero { inset-block: -2px; }
+  .gap-row .value { text-align: left; }
+  .gap-row .value::before { content: attr(data-label) " "; color: var(--ink-2); font-size: var(--t-xs); }
+}

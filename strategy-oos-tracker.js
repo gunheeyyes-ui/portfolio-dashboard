@@ -31,6 +31,7 @@ import {
 import path from "node:path";
 import { freezeBaseConsensus } from "./public/strategy-consensus.js";
 import { rankMarketRowsV2, reboundRankingTier } from "./public/rebound-ranking-v2.js";
+import { haltedPriceKeys, marketStatusKey, withoutHaltedResults } from "./market-integrity.js";
 import { readJsonlRecordsSync, writeJsonlRecordsSync } from "./server/derived/jsonl.mjs";
 import { simulationCategory } from "./simulation-category.js";
 import {
@@ -499,9 +500,10 @@ export function evaluateUniverseRecord(record, history, {
  * Same-day, same-market equal-weight universe return, so a strategy is judged
  * against the market it actually traded in rather than against zero.
  */
-function attachOutcomeBenchmarks(records, readOutcome, writeOutcome) {
+function attachOutcomeBenchmarks(records, halted, readOutcome, writeOutcome) {
   const groups = new Map();
   for (const row of records) {
+    if (halted.has(marketStatusKey(row.signalDate, row.market, row.code))) continue;
     const outcome = readOutcome(row);
     if (!finite(outcome?.netReturnPct)) continue;
     const groupKey = `${row.signalDate}|${row.market}`;
@@ -522,8 +524,10 @@ function attachOutcomeBenchmarks(records, readOutcome, writeOutcome) {
 }
 
 export function attachBenchmarks(records, horizons = STRATEGY_HORIZONS) {
+  const halted = haltedPriceKeys(records);
   attachOutcomeBenchmarks(
     records,
+    halted,
     (row) => row.entryDayOutcome,
     (row, outcome) => { row.entryDayOutcome = outcome; }
   );
@@ -531,6 +535,7 @@ export function attachBenchmarks(records, horizons = STRATEGY_HORIZONS) {
     const key = String(horizon);
     attachOutcomeBenchmarks(
       records,
+      halted,
       (row) => row.outcomes?.[key],
       (row, outcome) => { row.outcomes[key] = outcome; }
     );
@@ -600,7 +605,7 @@ function emptyCohortBlock() {
  * @param {Array} records universe rows (frozen factors + filled outcomes)
  * @param {Array} selections one row per signalDate/market/strategy
  */
-export function buildStrategyOosSummary(records, selections, {
+export function buildStrategyOosSummary(storedRecords, selections, {
   markets = ["ALL", ...MARKETS],
   horizons = STRATEGY_HORIZONS,
   strategies = enabledStrategies(),
@@ -608,6 +613,8 @@ export function buildStrategyOosSummary(records, selections, {
   state = null,
   generatedAt = new Date().toISOString()
 } = {}) {
+  const halted = haltedPriceKeys(storedRecords);
+  const records = withoutHaltedResults(storedRecords, halted);
   const recordIndex = new Map(records.map((row) => [`${row.signalDate}|${row.market}|${row.code}`, row]));
   const signalDates = [...new Set(selections.map((row) => row.signalDate))].sort();
   const universeDates = [...new Set(records.map((row) => row.signalDate))].sort();
@@ -755,7 +762,8 @@ export function buildStrategyOosSummary(records, selections, {
       universeDates,
       universeRecordCount: records.length,
       completedRecordCount: records.filter((row) => row.status === "COMPLETE").length,
-      pendingRecordCount: records.filter((row) => row.status !== "COMPLETE").length,
+      pendingRecordCount: records.filter((row) => !["COMPLETE", "HALTED"].includes(row.status)).length,
+      haltedRecordCount: halted.size,
       invalidLines,
       missingSnapshotDates: state?.missingSnapshotDates ?? [],
       lastSnapshotAt: state?.lastSnapshotAt ?? null,
@@ -766,7 +774,8 @@ export function buildStrategyOosSummary(records, selections, {
   };
 }
 
-export function buildStrategyDetail(records, selections, { strategyId, market = "ALL", limit = 40, horizons = STRATEGY_HORIZONS } = {}) {
+export function buildStrategyDetail(storedRecords, selections, { strategyId, market = "ALL", limit = 40, horizons = STRATEGY_HORIZONS } = {}) {
+  const records = withoutHaltedResults(storedRecords);
   const recordIndex = new Map(records.map((row) => [`${row.signalDate}|${row.market}|${row.code}`, row]));
   const scoped = selections
     .filter((row) => row.strategyId === strategyId && (market === "ALL" || row.market === market))

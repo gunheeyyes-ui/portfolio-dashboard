@@ -415,7 +415,7 @@ function buildBacktestPriceFileIndex() {
     return index;
   }
   for (const name of readdirSync(DASHBOARD_CACHE_DIR)) {
-    const match = name.match(/^price-(\d{6})-(\d{8})-(\d{8})\.json$/);
+    const match = name.match(/^price-([0-9A-Z]{6})-(\d{8})-(\d{8})\.json$/);
     if (!match) continue;
     const [, code, , endDate] = match;
     const previous = index.get(code);

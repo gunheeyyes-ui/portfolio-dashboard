@@ -245,6 +245,7 @@ export function createRoutes({ derived, views, cloudManager }) {
     "/api/strategy-paper-lab": {
       login: "json", failure: "STRATEGY_PAPER_LAB_FAILED", authFirst: true, GET: derivedRoute("strategy-paper-lab")
     },
+    "/api/scoreboard": { login: "json", failure: "SCOREBOARD_FAILED", GET: derivedRoute("scoreboard") },
     "/api/entry-transition-history": {
       login: "json", failure: "ENTRY_TRANSITION_HISTORY_FAILED", GET: derivedRoute("entry-transition-history")
     },

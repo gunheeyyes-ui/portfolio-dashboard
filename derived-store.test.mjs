@@ -20,7 +20,9 @@ import { buildSimulationIntegrityModel } from "./simulation-integrity-service.js
 import { buildSimulationV2ServerModel } from "./simulation-v2-service.js";
 import { enabledStrategies } from "./strategy-oos-registry.js";
 import { buildStrategyDetail, buildStrategyOosSummary, createStrategyOosTracker } from "./strategy-oos-tracker.js";
+import { haltedPriceKeys, haltedPriceStatuses } from "./market-integrity.js";
 import { buildStrategyPaperLab } from "./strategy-paper-lab.js";
+import { buildStrategyScoreboard, withMarketMoves } from "./strategy-scoreboard.js";
 
 const DATES = ["2026-10-12", "2026-10-13", "2026-10-14", "2026-10-15", "2026-10-16", "2026-10-19"];
 const MARKETS = ["KOSPI", "KOSDAQ"];
@@ -97,7 +99,7 @@ const HISTORY = "strategy-oos-history.jsonl";
 const SELECTIONS = "strategy-oos-selections.jsonl";
 const RANKING = "ranking-live-history.jsonl";
 
-function fixture(t, { dates = DATES } = {}) {
+function fixture(t, { dates = DATES, change = () => {} } = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), "derived-"));
   const dataDir = path.join(root, "data");
   mkdirSync(dataDir);
@@ -108,6 +110,7 @@ function fixture(t, { dates = DATES } = {}) {
     selections: days.flatMap((day) => day.selections),
     ranking: days.flatMap((day) => day.ranking)
   };
+  change(rows);
   rows.statuses = rows.records.filter((_, index) => index % 5 === 0).map((row, index) => ({
     signalDate: row.signalDate, market: row.market, code: row.code, checkedAt: `${row.signalDate}T07:0${index % 10}:00.000Z`, phase: "EOD_PREENTRY",
     blockEntry: index % 4 === 0, blockReasons: index % 4 === 0 ? ["MANAGED_ISSUE"] : [], raw: {}
@@ -452,6 +455,47 @@ test("the candidates of the day before come with their names, whether they are r
   const sorted = (rows) => rows.sort((a, b) => a.code.localeCompare(b.code));
   assert.deepEqual(sorted(answer.rows), sorted(members.map(({ code, market, previousLeaderRank }) => ({ code, market, name: `종목${code}`, previousLeaderRank }))));
   assert.deepEqual((await store.getObject("previous-candidates", { signalDate: "2020-01-01" })).rows, []);
+});
+
+test("a stock bought at a frozen price counts nowhere, and its record stays in the files", async (t) => {
+  const code = "001003";
+  const frozen = { code, market: "KOSPI", signalDate: DATES[0] };
+  const isFrozen = (row) => row.signalDate === frozen.signalDate && row.market === frozen.market && (row.code ?? row.ticker) === code;
+  const f = fixture(t, {
+    change(rows) {
+      const record = rows.records.find(isFrozen);
+      Object.assign(record, { signalPrice: 82300, entryOpen: 82300 });
+      for (const outcome of Object.values(record.outcomes)) Object.assign(outcome, { exitPrice: 800, grossReturnPct: -99, netReturnPct: -99.26, returnPct: -99.26 });
+      const seen = rows.ranking.find(isFrozen);
+      Object.assign(seen, { currentPrice: 82300, entryPrice: 82300 });
+      Object.assign(seen.outcome3, { exitPrice: 800, netReturnPct: -99.26 });
+    }
+  });
+  const { records, selections, statuses, ranking } = f.rows;
+  const kept = records.filter((row) => !isFrozen(row));
+  const halted = haltedPriceKeys(records);
+  assert.deepEqual([...halted], [`${DATES[0]}|KOSPI|${code}`]);
+  const blocked = [...statuses, ...haltedPriceStatuses(halted)];
+  const store = f.open();
+
+  const paper = await store.getObject("paper-auto");
+  same(paper, buildPaperAutoIntegrityArena({ records, selections, marketStatuses: blocked }));
+  assert.ok(!JSON.stringify(paper.comparisonAccounts).includes("-99.26"));
+  const lab = await store.getObject("strategy-paper-lab");
+  same(lab, buildStrategyPaperLab({ records, selections, marketStatuses: blocked, summary: f.summary }));
+  same(await store.getObject("ranking-validation"), buildRankingLiveSummary(ranking));
+  assert.ok(!JSON.stringify(await store.getObject("ranking-validation")).includes("-99.26"));
+  const { strategyId } = selections.find((row) => isFrozen({ ...row, code }) && row.members.some((member) => member.code === code));
+  const detail = await store.getObject("strategy-validation-detail", { strategyId, market: "ALL", limit: 50 });
+  same(detail, buildStrategyDetail(records, selections, { strategyId, limit: 50 }));
+  assert.ok(detail.cohorts.flatMap(({ rows }) => rows).some((row) => row.status === "HALTED" && row.factors.leaderScore === 50), "the row keeps its reasons");
+  const indexData = createMarketIndexTracker({ file: f.file("market-index-history.json") }).read();
+  const simulation = await store.getObject("simulation-v2", { limit: 500 });
+  const expected = buildSimulationV2ServerModel({ records: kept, selections, indexData, limit: 500 });
+  same(simulation.rows, expected.rows);
+  same(simulation.portfolio, expected.portfolio);
+  same(await store.getObject("scoreboard"), withMarketMoves(buildStrategyScoreboard({ records, selections, halted, arena: paper, lab }), indexData));
+  assert.equal((await store.getObject("simulation-integrity")).schemaVersion, buildSimulationIntegrityModel({ records, selections, marketStatuses: statuses }).schemaVersion);
 });
 
 test("the rows of the full pass can be released before the simulation is built", async (t) => {

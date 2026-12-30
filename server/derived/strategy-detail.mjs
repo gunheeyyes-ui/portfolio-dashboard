@@ -3,6 +3,7 @@
 // Every stored record is written once as the constant part of a detail row;
 // each strategy only stores which fragments its cohorts use. A request reads
 // those ranges and joins them: no record is parsed in the main process.
+import { haltedPriceKeys, mayBeHalted } from "../../market-integrity.js";
 import { STRATEGY_HORIZONS } from "../../strategy-oos-registry.js";
 import { buildStrategyDetail } from "../../strategy-oos-tracker.js";
 import { rowKey } from "./oos-source.mjs";
@@ -23,12 +24,21 @@ const MISSING_FRAGMENT = fragment(null);
 
 export function createDetailWriter(pack) {
   const index = new Map();
+  const suspects = new Map();
   return {
     addRecord(row, slim) {
+      if (mayBeHalted(row)) suspects.set(rowKey(row.signalDate, row.market, row.code), row);
       const bytes = Buffer.from(fragment(row));
       index.set(rowKey(row.signalDate, row.market, row.code), { slim, offset: pack.write(bytes), length: bytes.length });
     },
     finish(selections) {
+      // Known only now that every record was seen: these get a fragment without results.
+      for (const key of haltedPriceKeys([...index.values()].map(({ slim }) => slim))) {
+        const row = { ...suspects.get(key), status: "HALTED", live: null, outcomes: {} };
+        const slim = { ...index.get(key).slim, status: row.status, live: null, outcomes: {} };
+        const bytes = Buffer.from(fragment(row));
+        index.set(key, { slim, offset: pack.write(bytes), length: bytes.length });
+      }
       const byStrategy = new Map();
       for (const selection of selections) {
         if (!byStrategy.has(selection.strategyId)) byStrategy.set(selection.strategyId, []);

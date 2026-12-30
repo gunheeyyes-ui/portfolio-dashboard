@@ -68,7 +68,7 @@ function metric(rows, horizon) {
   };
 }
 
-function rowFlags(records, selections) {
+export function rowFlags(records, selections) {
   const recordIndex = new Map((records ?? []).map((row) => [key(row.signalDate, row.market, row.code), row]));
   const actual = selectionKeys(selections, "ACTIONABLE_ALL");
   const core = intersect(selectionKeys(selections, "LEADER_TOP10"), selectionKeys(selections, "CONSENSUS_5S_3A"));

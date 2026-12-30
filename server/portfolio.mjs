@@ -18,7 +18,10 @@ import { mapLimit, withRetry } from "./util.mjs";
 
 export const portfolioItemCount = portfolio.length;
 
-async function fetchAccountHoldings(force = false) {
+// Newer ETFs have letters in the code (0000A0).
+const STOCK_CODE = /^[0-9A-Z]{6}$/;
+
+export async function fetchAccountHoldings(force = false) {
   const cached = cacheGet("account-holdings", 1000 * 20);
   if (cached && !force) return cached;
   const account = kisAccountConfig();
@@ -57,9 +60,9 @@ async function fetchAccountHoldings(force = false) {
     if (seenPageKeys.has(pageKey)) break;
     seenPageKeys.add(pageKey);
     for (const row of rows) {
-      const code = String(row.pdno ?? "").trim().padStart(6, "0");
+      const code = String(row.pdno ?? "").trim().toUpperCase().padStart(6, "0");
       const qty = toNumber(row.hldg_qty);
-      if (!/^\d{6}$/.test(code) || !qty || qty <= 0) continue;
+      if (!STOCK_CODE.test(code) || !qty || qty <= 0) continue;
       const accountInvested = toNumber(row.pchs_amt) ?? null;
       const avgPrice = toNumber(row.pchs_avg_pric) ?? toNumber(row.pchs_avg_pric_amt) ?? (accountInvested ? accountInvested / qty : 0);
       const currentPrice = toNumber(row.prpr) ?? toNumber(row.now_pric) ?? avgPrice;

@@ -6,6 +6,13 @@
 .picks-summary b.up { color: var(--up); }
 .picks-summary b.down { color: var(--down); }
 
+/* Room for its lines before the answer arrives. */
+.best-line { min-height: calc(var(--lines, 1) * 1.55em); margin-top: var(--s-3); }
+@media (max-width: 1080px) { .best-line { --lines: 2; } }
+@media (max-width: 760px) { .best-line { --lines: 3; padding: 0 var(--gutter); }
+  .best-line a { display: inline-block; margin: -10px 0; padding: 10px 0; } }
+.best-line a { white-space: nowrap; }
+
 #picksStale { margin-top: var(--s-3); }
 .picks-layout { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: var(--s-4); align-items: start; margin-top: var(--s-4); }
 .picks-layout:has(> .picks-side[hidden]) { grid-template-columns: minmax(0, 1fr); }

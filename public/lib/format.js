@@ -31,6 +31,20 @@ export function pctTone(value) {
   return pct(value) === "0%" ? "flat" : toneClass(value);
 }
 
+// A difference between two percentages: +1.6%p
+export function gapText(value) {
+  const text = pct(value);
+  return text === "-" ? text : `${text}p`;
+}
+
+/** The word with the particle its last sound asks for: withParticle("상위 5", "은", "는"). */
+export function withParticle(word, closed, open) {
+  const last = String(word).replace(/['"]/g, "").replace(/\([^)]*\)$/, "").trim().at(-1) ?? "";
+  const hangul = last.charCodeAt(0) - 0xac00;
+  const isClosed = hangul >= 0 && hangul < 11172 ? hangul % 28 > 0 : /[013678lmnr]/i.test(last);
+  return `${word}${isClosed ? closed : open}`;
+}
+
 export function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (char) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"

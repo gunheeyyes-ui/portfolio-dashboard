@@ -4,6 +4,7 @@
 // actual/core/strong candidates in a small file (oos-candidates) so new index
 // data, which changes all day, never re-parses the 60 MB originals.
 import { closeSync, openSync, renameSync, unlinkSync, writeSync } from "node:fs";
+import { haltedPriceKeys } from "../../market-integrity.js";
 import { scanJsonlSync } from "./jsonl.mjs";
 
 export const SIMULATION_STRATEGY_IDS = new Set([
@@ -208,9 +209,11 @@ export function readOosSource({ historyFile, selectionFile, candidateFile, onRec
     }
   });
 
+  const halted = haltedPriceKeys(records);
   const invalidLines = historyScan.invalidLines + selectionScan.invalidLines;
   const simulation = {
     invalidLines,
+    halted: [...halted],
     others,
     dates: [...dates],
     selectionCount: selections.length,
@@ -223,6 +226,7 @@ export function readOosSource({ historyFile, selectionFile, candidateFile, onRec
   return {
     records,
     selections,
+    halted,
     invalidLines,
     loadCandidates: candidateLoader({ published, candidateFile, historyFile, wanted, simulation })
   };
@@ -239,8 +243,13 @@ function candidateLoader({ published, candidateFile, historyFile, wanted, simula
     scanJsonlSync(historyFile, (row) => {
       if (row && wanted.has(rowKey(row.signalDate, row.market, row.code))) candidates.push(row);
     });
-    return { simulation, candidates };
+    return { simulation, candidates: tradableOnly(candidates, simulation) };
   };
+}
+
+function tradableOnly(candidates, { halted }) {
+  const keys = new Set(halted);
+  return candidates.filter((row) => !keys.has(rowKey(row.signalDate, row.market, row.code)));
 }
 
 /** `{ simulation, candidates }` from the candidate file, or null: a cache that cannot be read is a cache miss. */
@@ -258,5 +267,5 @@ export function readCandidateFile(path) {
   } catch {
     return null;
   }
-  return complete && simulation && !invalidLines ? { simulation, candidates } : null;
+  return complete && simulation && !invalidLines ? { simulation, candidates: tradableOnly(candidates, simulation) } : null;
 }
