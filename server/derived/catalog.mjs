@@ -32,6 +32,7 @@ export const TASKS = {
   "paper-auto": [...OOS, "statuses"],
   "strategy-paper-lab": withSummary(...OOS, "statuses"),
   "strategy-validation": withSummary(),
+  scoreboard: withSummary(...OOS, "statuses"),
   "simulation-v2": [...OOS, "state", "indexes"]
 };
 export const TASK_NAMES = Object.keys(TASKS);

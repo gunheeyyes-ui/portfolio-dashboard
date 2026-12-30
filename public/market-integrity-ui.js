@@ -8,6 +8,7 @@ const state = { requested: false, loaded: false };
 function reasonText(reason) {
   const labels = {
     TEMPORARY_HALT: "거래정지",
+    HALTED_PRICE: "거래가 멈춘 가격으로 난 신호",
     LIQUIDATION_TRADING: "정리매매",
     MANAGED_ISSUE: "관리종목",
     INVESTMENT_CAUTION: "투자유의",

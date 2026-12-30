@@ -126,7 +126,7 @@ test("everything else needs Basic auth; pages get text and extension APIs get JS
     assert.equal(await response.text(), "로그인이 필요합니다.");
   }
   for (const target of [
-    "/api/paper-auto", "/api/simulation-integrity", "/api/strategy-paper-lab", "/api/entry-transition-history",
+    "/api/paper-auto", "/api/simulation-integrity", "/api/strategy-paper-lab", "/api/scoreboard", "/api/entry-transition-history",
     "/api/ai-review/status", "/api/ai-review/summary", "/api/radar-digest?slot=close"
   ]) {
     const response = await fetch(base + target);
@@ -139,7 +139,7 @@ test("everything else needs Basic auth; pages get text and extension APIs get JS
 
 test("wrong methods and unknown URLs keep their status codes", async () => {
   for (const target of [
-    "/api/paper-auto", "/api/simulation-integrity", "/api/strategy-paper-lab", "/api/entry-transition-history", "/api/ai-review/status"
+    "/api/paper-auto", "/api/simulation-integrity", "/api/strategy-paper-lab", "/api/scoreboard", "/api/entry-transition-history", "/api/ai-review/status"
   ]) assert.equal((await call(target, { method: "POST" })).status, 405, target);
   assert.equal((await call("/api/candidate-freshness")).status, 405);
   assert.equal((await call("/api/ai-review")).status, 405);
@@ -165,7 +165,7 @@ test("derived endpoints receive normalised parameters", async () => {
     name: "simulation-v2",
     params: { cohort: "ALL", regime: "ALL", offset: 0, limit: 500, initialCapital: 1_000_000, maxPositions: 1 }
   });
-  for (const name of ["simulation-integrity", "paper-auto", "strategy-paper-lab", "entry-transition-history"]) {
+  for (const name of ["simulation-integrity", "paper-auto", "strategy-paper-lab", "scoreboard", "entry-transition-history"]) {
     assert.deepEqual(await ask(`/api/${name}`), { name, params: {} });
   }
   assert.deepEqual(await ask("/api/ai-review/summary"), { name: "ai-review-summary", params: {} });

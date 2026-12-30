@@ -118,7 +118,7 @@ function filteredRows(filter = state.filter) {
   const query = state.query.trim().toLowerCase();
   const passes = FILTERS[filter] ?? ((row) => row.tone === filter);
   return state.snapshot.rows
-    .filter((row) => !query || row.name.toLowerCase().includes(query) || row.code.includes(query))
+    .filter((row) => !query || row.name.toLowerCase().includes(query) || row.code.toLowerCase().includes(query))
     .filter(passes);
 }
 

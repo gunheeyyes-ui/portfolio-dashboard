@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildMarketStatusFromKisQuote, buildMarketStatusMap, classifyOutcomeIntegrity } from "./market-integrity.js";
+import { buildMarketStatusFromKisQuote, buildMarketStatusMap, classifyOutcomeIntegrity, haltedPriceKeys, withoutHaltedResults } from "./market-integrity.js";
 import { buildPaperAutoIntegrityArena } from "./paper-auto-integrity-arena.js";
 import { buildSimulationIntegrityModel } from "./simulation-integrity-service.js";
 
@@ -105,4 +105,37 @@ test("status map keeps the latest pre-entry snapshot for a signal key", () => {
   ];
   const map = buildMarketStatusMap(rows);
   assert.equal(map.get("2026-09-07|KOSPI|000001").blockEntry, true);
+});
+
+const priced = (signalDate, code, signalPrice, entryOpen, exits = {}) => ({
+  signalDate, market: "KOSDAQ", code, name: code, signalPrice, entryOpen, status: "PENDING", live: { currentReturnPct: 1 },
+  outcomes: Object.fromEntries(Object.entries(exits).map(([horizon, exitPrice]) => [horizon, { exitPrice, netReturnPct: (exitPrice / entryOpen - 1) * 100 }]))
+});
+
+test("a purchase at the frozen price of a halted stock is found, with the day trading resumed", () => {
+  const records = [
+    priced("2026-09-07", "046070", 82300, 82300, { 3: 250 }),
+    priced("2026-09-08", "046070", 82300, 82300, { 3: 229 }),
+    priced("2026-09-09", "046070", 82300, 800, { 3: 300 }),
+    priced("2026-08-27", "046070", 82300, 80000, { 3: 82300 }),
+    priced("2026-08-31", "046070", 82300, 82300, { 3: 82300, 20: 800 })
+  ];
+  const keys = haltedPriceKeys(records);
+  assert.deepEqual([...keys].map((key) => key.slice(0, 10)).sort(), ["2026-08-31", "2026-09-07", "2026-09-08", "2026-09-09"]);
+  const cleaned = withoutHaltedResults(records, keys);
+  assert.deepEqual(cleaned.map((row) => row.status), ["HALTED", "HALTED", "HALTED", "PENDING", "HALTED"]);
+  assert.deepEqual([cleaned[0].outcomes, cleaned[0].live], [{}, null]);
+  assert.equal(records[0].outcomes[3].exitPrice, 250, "the given records stay as they are");
+});
+
+test("bonus issues, crashes and rallies within the daily limit stay in the results", () => {
+  assert.equal(haltedPriceKeys([
+    priced("2026-09-07", "290650", 100000, 49000, { 3: 52000 }),
+    priced("2026-09-07", "000001", 10000, 10000, { 3: 3500, 5: 2600 }),
+    priced("2026-09-07", "000002", 10000, 10400, { 5: 34000 }),
+    priced("2026-09-07", "000003", 10000, null),
+    { ...priced("2026-09-07", "000004", 10000, 10000), outcomes: undefined },
+    // 1:3 bonus issue right after the purchase: the exit is on the new price basis, the return is not.
+    { ...priced("2026-09-07", "000005", 60000, 60000), outcomes: { 1: { exitPrice: 20000, netReturnPct: -0.23 } } }
+  ]).size, 0);
 });

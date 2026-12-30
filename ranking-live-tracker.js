@@ -6,6 +6,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { rankMarketRowsV2, reboundRankingTier } from "./public/rebound-ranking-v2.js";
+import { haltedPriceKeys, marketStatusKey } from "./market-integrity.js";
 import { readJsonlRecordsSync, writeJsonlRecordsSync } from "./server/derived/jsonl.mjs";
 
 export const RANKING_LIVE_SCHEMA = "ranking-v2-live-1";
@@ -213,13 +214,32 @@ export function evaluateObservation(record, history, evaluatedAt = new Date().to
   return changed ? next : record;
 }
 
+// Same question as for the strategy records, whose field names differ.
+export function haltedObservationKeys(records) {
+  return haltedPriceKeys(records.map((row) => ({
+    signalDate: row.signalDate,
+    market: row.market,
+    code: row.ticker,
+    signalPrice: row.currentPrice,
+    entryOpen: row.entryPrice,
+    outcomes: Object.fromEntries(RANKING_LIVE_HORIZONS.map((horizon) => [horizon, row[`outcome${horizon}`]]))
+  })));
+}
+
+export function withoutHaltedObservations(records, keys = haltedObservationKeys(records)) {
+  if (!keys.size) return records;
+  const noResults = Object.fromEntries(RANKING_LIVE_HORIZONS.map((horizon) => [`outcome${horizon}`, null]));
+  return records.map((row) => (keys.has(marketStatusKey(row.signalDate, row.market, row.ticker)) ? { ...row, ...noResults } : row));
+}
+
 function attachMarketBenchmarks(records) {
+  const halted = haltedObservationKeys(records);
   for (const horizon of RANKING_LIVE_HORIZONS) {
     const field = `outcome${horizon}`;
     const groups = new Map();
     for (const row of records) {
       const outcome = row[field];
-      if (!finite(outcome?.netReturnPct)) continue;
+      if (!finite(outcome?.netReturnPct) || halted.has(marketStatusKey(row.signalDate, row.market, row.ticker))) continue;
       const key = `${row.signalDate}|${row.market}`;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(Number(outcome.netReturnPct));
@@ -268,7 +288,8 @@ function groupedMetrics(records, groups) {
   return Object.fromEntries(Object.entries(groups).map(([label, test]) => [label, Object.fromEntries(RANKING_LIVE_HORIZONS.map((horizon) => [horizon, metricBlock(records.filter(test), horizon)]))]));
 }
 
-export function buildRankingLiveSummary(records, { market = "ALL", signalDate = null, invalidLines = 0 } = {}) {
+export function buildRankingLiveSummary(storedRecords, { market = "ALL", signalDate = null, invalidLines = 0 } = {}) {
+  const records = withoutHaltedObservations(storedRecords);
   const filtered = records.filter((row) => (market === "ALL" || row.market === market) && (!signalDate || row.signalDate === signalDate));
   const dates = [...new Set(records.map((row) => row.signalDate))].sort().reverse();
   const rankBuckets = {

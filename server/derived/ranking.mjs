@@ -1,13 +1,13 @@
 // /api/ranking-validation and the previous-day ranks of the main table.
-import { buildRankingLiveSummary, previousRanksFrom } from "../../ranking-live-tracker.js";
+import { buildRankingLiveSummary, previousRanksFrom, withoutHaltedObservations } from "../../ranking-live-tracker.js";
 import { scanJsonlSync } from "./jsonl.mjs";
 
 const RANKING_MARKETS = ["ALL", "KOSPI", "KOSDAQ"];
-const RANKING_FIELDS = ["signalDate", "market", "ticker", "reviewRank", "rankingTier", "scoutStatus", "cafePass", "minerviniPass", "marketRegime"];
+const RANKING_FIELDS = ["signalDate", "market", "ticker", "currentPrice", "entryPrice", "reviewRank", "rankingTier", "scoutStatus", "cafePass", "minerviniPass", "marketRegime"];
 
 /** Worker side: whole-history answers, plus each day's rows and ranks. */
 export function writeRanking(pack, filePath) {
-  const rows = [];
+  const stored = [];
   // `recent` shows complete rows, at most ten per market and date; everywhere
   // else the slim row is enough.
   const recent = new Map();
@@ -24,7 +24,7 @@ export function writeRanking(pack, filePath) {
         maxAdversePct: outcome.maxAdversePct
       } : null;
     }
-    const position = rows.push(slim) - 1;
+    const position = stored.push(slim) - 1;
     const key = `${row.signalDate}|${row.market}`;
     if (!recent.has(key)) recent.set(key, []);
     const top = recent.get(key);
@@ -34,7 +34,9 @@ export function writeRanking(pack, filePath) {
     top.sort((a, b) => a.row.reviewRank - b.row.reviewRank);
     top.splice(10);
   });
-  for (const top of recent.values()) for (const { row, position } of top) rows[position] = row;
+  for (const top of recent.values()) for (const { row, position } of top) stored[position] = row;
+  // Here, over the whole history: one day alone may not show that a price stood still.
+  const rows = withoutHaltedObservations(stored);
 
   for (const market of RANKING_MARKETS) pack.add(market, buildRankingLiveSummary(rows, { market, invalidLines }), { gzip: true });
   const byDate = new Map();

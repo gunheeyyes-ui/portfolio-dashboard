@@ -4,11 +4,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { buildFreshnessIndex } from "../../candidate-freshness-service.js";
+import { haltedPriceStatuses } from "../../market-integrity.js";
 import { createMarketIndexTracker } from "../../market-index-tracker.js";
 import { buildPaperAutoIntegrityArena } from "../../paper-auto-integrity-arena.js";
 import { buildSimulationIntegrityModel } from "../../simulation-integrity-service.js";
 import { MARKETS, buildStrategyDetail, buildStrategyOosSummary, createStrategyOosTracker } from "../../strategy-oos-tracker.js";
 import { buildStrategyPaperLab } from "../../strategy-paper-lab.js";
+import { buildStrategyScoreboard } from "../../strategy-scoreboard.js";
 import { INPUT_FILES } from "./catalog.mjs";
 import { actionableSelections } from "./entry-transition.mjs";
 import { scanJsonlSync } from "./jsonl.mjs";
@@ -45,7 +47,7 @@ export async function runTasks({ dataDir, tasks, candidateFile = null, emit, flu
     oos ??= readAllOos({ source, candidateFile, emit, wanted });
     return oos;
   };
-  const marketStatuses = () => (statuses ??= readStatuses(source.statuses));
+  const marketStatuses = () => (statuses ??= [...readStatuses(source.statuses), ...haltedPriceStatuses(fullPass().halted)]);
   const oosState = () => createStrategyOosTracker({ stateFile: source.state }).readState();
   let summary;
   const oosSummary = () => {
@@ -58,6 +60,19 @@ export async function runTasks({ dataDir, tasks, candidateFile = null, emit, flu
     const { records, selections, invalidLines } = fullPass();
     rebuilt = buildStrategyOosSummary(records, selections, { invalidLines, state: oosState() });
     return rebuilt;
+  };
+
+  // The scoreboard compares what these two pages show, so each is built once.
+  const models = {};
+  const paperArena = () => {
+    const { records, selections } = fullPass();
+    return (models.arena ??= buildPaperAutoIntegrityArena({ records, selections, marketStatuses: marketStatuses() }));
+  };
+  const paperLab = () => {
+    const { records, selections } = fullPass();
+    return (models.lab ??= buildStrategyPaperLab({
+      records, selections, marketStatuses: marketStatuses(), summary: oosSummary() ?? rebuiltSummary()
+    }));
   };
 
   const steps = {
@@ -76,14 +91,14 @@ export async function runTasks({ dataDir, tasks, candidateFile = null, emit, flu
       pack.add("", buildSimulationIntegrityModel({ records, selections, marketStatuses: marketStatuses() }), { gzip: true });
     }),
     "paper-auto": () => emit("paper-auto", (pack) => {
-      const { records, selections } = fullPass();
-      pack.add("", buildPaperAutoIntegrityArena({ records, selections, marketStatuses: marketStatuses() }), { gzip: true });
+      pack.add("", paperArena(), { gzip: true });
     }),
     "strategy-paper-lab": () => emit("strategy-paper-lab", (pack) => {
-      const { records, selections } = fullPass();
-      pack.add("", buildStrategyPaperLab({
-        records, selections, marketStatuses: marketStatuses(), summary: oosSummary() ?? rebuiltSummary()
-      }), { gzip: true });
+      pack.add("", paperLab(), { gzip: true });
+    }),
+    scoreboard: () => emit("scoreboard", (pack) => {
+      const { records, selections, halted } = fullPass();
+      pack.add("", buildStrategyScoreboard({ records, selections, halted, arena: paperArena(), lab: paperLab() }));
     }),
     "simulation-v2": () => emit("simulation-v2", (pack) => {
       const input = (candidateFile && readCandidateFile(candidateFile)) || fullPass().loadCandidates();
@@ -96,6 +111,8 @@ export async function runTasks({ dataDir, tasks, candidateFile = null, emit, flu
     if (task === "simulation-v2") {
       if (oos) oos = { loadCandidates: oos.loadCandidates };
       statuses = null;
+      models.arena = null;
+      models.lab = null;
       summary = undefined;
     }
     steps[task]();

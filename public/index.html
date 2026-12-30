@@ -44,7 +44,7 @@
         <a href="/scout.html"><svg aria-hidden="true"><use href="/icons.svg#rebound"/></svg>반등</a>
         <a href="/strategies.html"><svg aria-hidden="true"><use href="/icons.svg#strategy"/></svg>전략</a>
         <a href="/simulator.html"><svg aria-hidden="true"><use href="/icons.svg#paper"/></svg>모의투자</a>
-        <a href="/ranking-validation.html"><svg aria-hidden="true"><use href="/icons.svg#check"/></svg>검증</a>
+        <a href="/scoreboard.html"><svg aria-hidden="true"><use href="/icons.svg#check"/></svg>성적</a>
       </nav>
       <div class="bar-tools">
         <button id="refreshBtn" class="icon-btn" type="button" title="새로고침" aria-label="새로고침"><svg aria-hidden="true"><use href="/icons.svg#refresh"/></svg></button>
@@ -60,6 +60,7 @@
             <p id="homeEntryStatus" class="picks-summary">시장 200종목에서 고르고 있습니다.</p>
           </div>
         </div>
+        <p id="bestLine" class="best-line"><span>전략 성적을 확인하고 있습니다.</span> <a href="/scoreboard.html">성적 보기</a></p>
         <p id="picksStale" class="failure" hidden>새 자료를 받지 못해 앞서 받은 후보를 보여 드립니다. 위쪽 새로고침을 눌러 주세요.</p>
         <div class="picks-layout">
           <ol id="homeEntryCandidates" class="panel picks-list" aria-label="먼저 볼 종목">
@@ -271,6 +272,7 @@
     </main>
     <script type="module" src="/index-entry-review.js"></script>
     <script type="module" src="/app.js"></script>
-      <script type="module" src="/lib/shell.js"></script>
+    <script type="module" src="/home-best.js"></script>
+    <script type="module" src="/lib/shell.js"></script>
   </body>
 </html>
