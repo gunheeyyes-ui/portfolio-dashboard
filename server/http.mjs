@@ -32,6 +32,14 @@ export function isAuthorized(req) {
     && decoded.slice(separator + 1) === password;
 }
 
+const THIS_COMPUTER = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
+
+/** Without a password the holdings stay on this computer. A request passed on by a proxy may come from anywhere. */
+export function mayReadHoldings(req) {
+  return Boolean(process.env.DASHBOARD_PASSWORD)
+    || (THIS_COMPUTER.includes(req.socket.remoteAddress) && req.headers["x-forwarded-for"] === undefined);
+}
+
 export function requestLogin(res, format = "text") {
   const asJson = format === "json";
   res.writeHead(401, {

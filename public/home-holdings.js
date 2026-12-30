@@ -3,6 +3,7 @@
 import { estimateMark, signedEok } from "./home-explorer.js";
 import { fetchJson } from "./lib/api.js";
 import { dayText, escapeHtml, fmtInt, fmtNum, momentText, pct, pctTone, plainPct, price, stockLink, toneClass } from "./lib/format.js";
+import { PASSWORD_NEEDED } from "./lib/words.js";
 
 const COLUMNS = 6;
 const RETRY = "잠시 뒤 위쪽 새로고침을 눌러 주세요.";
@@ -203,6 +204,7 @@ async function requestSnapshot(force) {
   try {
     return await fetchJson(`/api/snapshot?live=${state.live ? "1" : "0"}${force ? `&t=${Date.now()}` : ""}`, { timeoutMs: 180000 });
   } catch (error) {
+    if (error.status === 403) throw error;
     const kept = state.snapshot ?? await fetchJson("/api/snapshot?live=0&cached=1");
     return { ...kept, errors: [...(kept.errors ?? []), { type: "live-load", message: error.message }] };
   }
@@ -211,11 +213,11 @@ async function requestSnapshot(force) {
 export async function loadHoldings(force = false) {
   try {
     state.snapshot = await requestSnapshot(force);
-  } catch {
+  } catch (error) {
     $("#holdingPanel").hidden = false;
     $("#holdingBody").hidden = true;
     $("#sourceLabel").textContent = "";
-    showProblem(`보유 종목을 불러오지 못했습니다. ${RETRY}`);
+    showProblem(error.status === 403 ? PASSWORD_NEEDED : `보유 종목을 불러오지 못했습니다. ${RETRY}`);
     return;
   }
   // Only a list typed in by hand has the live/screenshot switch.

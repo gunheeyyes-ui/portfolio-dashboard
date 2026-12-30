@@ -45,6 +45,8 @@ tailscale serve status
 
 Complete the displayed browser authentication step, sign in to Tailscale on the phone, and open the private HTTPS URL. See `tailscale-notes.md`.
 
+The holdings need a password. While `DASHBOARD_PASSWORD` is empty, `/api/snapshot` and `/api/simulation` answer other devices with 403, and a request passed on by a proxy (`X-Forwarded-For`) counts as one of them, so a phone behind `tailscale serve` does too. Set `DASHBOARD_USERNAME` and `DASHBOARD_PASSWORD` in `/etc/portfolio-dashboard.env`, restart `portfolio-dashboard`, and put the same two into `/etc/radar-digest.env`; otherwise the Telegram digest is refused.
+
 ## Operations
 
 ```bash

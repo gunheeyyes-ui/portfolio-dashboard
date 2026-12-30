@@ -141,6 +141,9 @@ export function marketName(market) {
   return MARKETS[market] ?? market ?? "";
 }
 
+/** What the server answers (403) and a page says when another device asks for the holdings while no password is set. */
+export const PASSWORD_NEEDED = "비밀번호를 정해야 다른 기기에서 볼 수 있습니다.";
+
 /** What a page says on a day without a session, from the `cloud` part of an answer; "" on any other day. */
 export function closedDayText(cloud) {
   const { closedToday, dataMode, marketDataAsOf } = cloud ?? {};

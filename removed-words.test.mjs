@@ -1,5 +1,5 @@
 // What must not come back to the holdings panel: words without evidence behind them, a list typed
-// in by hand in place of the account, and made-up prices.
+// in by hand in place of the account, made-up prices, and an answer to any device that asks.
 // A made-up broker, the real routes and the real page module.
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
@@ -27,6 +27,7 @@ globalThis.IntersectionObserver = class { observe() {} };
 const { portfolio } = await import("./server/holdings.mjs");
 const { createRequestHandler, createRoutes } = await import("./server/routes.mjs");
 const { loadHoldings } = await import("./public/home-holdings.js");
+const { showFailure } = await import("./public/simulator-view.js");
 
 const handler = createRequestHandler({ routes: createRoutes({}) });
 const HERE = { from: "127.0.0.1" };
@@ -158,4 +159,33 @@ test("prices made up by an earlier version stay off the screen until its saved s
   const errors = [{ type: "holding-history", code: "900004" }];
   t.mock.method(globalThis, "fetch", async () => Response.json({ source: "kis-balance", asOf: "2026-12-30T06:50:00Z", rows: [row], errors, summary: {} }));
   assert.match((await panel()).rows[0], /^시험넷 900004 .* 3일 - - -$/);
+});
+
+test("without a password the holdings go to this computer only, and a page elsewhere says why", async (t) => {
+  const answers = madeUpBroker(t);
+  const said = "비밀번호를 정해야 다른 기기에서 볼 수 있습니다.";
+  const elsewhere = { from: "192.0.2.10" };
+  const passedOn = { from: "127.0.0.1", headers: { "x-forwarded-for": "192.0.2.10" } };
+  for (const url of ["/api/snapshot?live=1", "/api/snapshot?live=0&cached=1", "/api/simulation"]) {
+    for (const who of [elsewhere, { from: "::ffff:192.0.2.10" }, passedOn, { from: undefined }]) {
+      const answer = await ask(url, who);
+      assert.deepEqual([answer.status, await answer.json()], [403, { error: "PASSWORD_REQUIRED", message: said }], `${url} ${who.from}`);
+    }
+  }
+  for (const from of ["127.0.0.1", "::1", "::ffff:127.0.0.1"]) {
+    assert.equal((await (await ask("/api/snapshot?live=1&t=1", { from })).json()).rows[0].code, "900001", from);
+  }
+
+  answers.visitor = passedOn;
+  assert.deepEqual(await panel(), { problem: said, source: "", facts: "", rows: [] });
+  showFailure("#oldFailure", "옛 방식 기록을", false, Object.assign(new Error("raw"), { status: 403 }));
+  assert.equal(element("#oldFailure").textContent, said);
+
+  process.env.DASHBOARD_PASSWORD = "only-test";
+  t.after(() => { delete process.env.DASHBOARD_PASSWORD; });
+  const authorization = `Basic ${Buffer.from("lab-user:only-test").toString("base64")}`;
+  for (const who of [HERE, elsewhere, passedOn]) {
+    assert.equal((await ask("/api/snapshot?live=1", who)).status, 401);
+    assert.equal((await ask("/api/snapshot?live=1", { ...who, headers: { ...who.headers, authorization } })).status, 200);
+  }
 });

@@ -24,6 +24,8 @@ npm start
 `.env`와 `portfolio.js`는 개인 정보(API 키, 보유 수량·평단가)이므로 git에 올라가지 않습니다.
 저장소에는 `.env.example`과 `portfolio.example.js`만 들어 있습니다.
 
+비밀번호(`DASHBOARD_PASSWORD`)가 비어 있으면 보유 종목이 든 응답(`/api/snapshot`, `/api/simulation`)은 이 컴퓨터에만 줍니다. 다른 기기에는 403으로 답하고, 중계를 거친 요청(`X-Forwarded-For`)도 다른 기기로 봅니다. 휴대폰에서도 보려면 `.env`에 `DASHBOARD_USERNAME`과 `DASHBOARD_PASSWORD`를 정합니다.
+
 ## 서버 구조
 
 `server.mjs`는 앱을 만들고 포트를 연 뒤 백그라운드 작업을 시작하는 진입점입니다. 나머지는 `server/`에 역할별로 나뉘어 있고, 순환 import는 두지 않습니다(`server-structure.test.mjs`가 확인).

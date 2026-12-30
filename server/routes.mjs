@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 
 import { collectRadarDigest } from "./alerts/collect-digest.mjs";
 import { createMarketIndexTracker } from "../market-index-tracker.js";
+import { PASSWORD_NEEDED } from "../public/lib/words.js";
 import { marketTrend } from "../strategy-scoreboard.js";
 import { officialMarks, statusByStock } from "./alerts/official-marks.mjs";
 import { DIGEST_SLOTS } from "./alerts/radar-digest.mjs";
@@ -19,7 +20,7 @@ import {
   hasKisAccountConfig,
   hasKisKeys
 } from "./config.mjs";
-import { createStaticHandler, isAuthorized, readJsonBody, requestLogin, sendEntity, sendJson, sendPayload } from "./http.mjs";
+import { createStaticHandler, isAuthorized, mayReadHoldings, readJsonBody, requestLogin, sendEntity, sendJson, sendPayload } from "./http.mjs";
 import { strategyOosHealthSummary } from "./live-trackers.mjs";
 import { scheduleMarketIndexMaintenance } from "./market-index.mjs";
 import { readMarketStatuses } from "./market-statuses.mjs";
@@ -49,6 +50,7 @@ function forceParam(url) {
  *   login              "none" (public), "text" or "json" (shape of the 401 answer)
  *   failure            error code when a handler throws without a message
  *   authFirst          answer 401 before 405; the other JSON routes do the opposite
+ *   holdings           the answer names the owner's holdings: 403 for other devices while no password is set
  * A route with GET/POST answers any other method with 405; `any` ignores the method.
  */
 const INDEX_ASK_MS = 5 * 60 * 1000;
@@ -258,7 +260,7 @@ export function createRoutes({ derived, views, cloudManager }) {
       "/api/refresh-status": { any: ({ res }) => sendJson(res, 200, cloudManager.getState()) }
     } : {}),
 
-    "/api/snapshot": { any: snapshot },
+    "/api/snapshot": { holdings: true, any: snapshot },
     "/api/market-screener": { any: marketView("screener", 10) },
     "/api/leader": { any: marketView("leader", 20) },
     "/api/scout": { any: marketView("scout", 20) },
@@ -270,7 +272,7 @@ export function createRoutes({ derived, views, cloudManager }) {
     "/api/strategy-validation": { any: derivedRoute("strategy-validation", (url) => ({ market: marketParam(url) })) },
     "/api/strategy-validation/detail": { any: strategyDetail },
     "/api/simulation-v2": { any: simulationV2 },
-    "/api/simulation": { any: simulation },
+    "/api/simulation": { holdings: true, any: simulation },
 
     "/api/simulation-integrity": { login: "json", failure: "SIMULATION_INTEGRITY_FAILED", GET: derivedRoute("simulation-integrity") },
     "/api/paper-auto": { login: "json", failure: "PAPER_AUTO_FAILED", GET: derivedRoute("paper-auto") },
@@ -309,6 +311,9 @@ export function createRequestHandler({ routes, publicDir = PUBLIC_DIR }) {
     const allowed = route.login === "none" || isAuthorized(req);
     if (!allowed && (handler || route.authFirst)) return requestLogin(res, route.login);
     if (!handler) return sendJson(res, 405, { error: "METHOD_NOT_ALLOWED" });
+    if (route.holdings && !mayReadHoldings(req)) {
+      return sendJson(res, 403, { error: "PASSWORD_REQUIRED", message: PASSWORD_NEEDED });
+    }
     try {
       return await handler({ req, res, url });
     } catch (error) {

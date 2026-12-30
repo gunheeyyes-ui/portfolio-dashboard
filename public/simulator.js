@@ -6,14 +6,14 @@ import { basisText } from "./index-entry-review-core.js";
 import { fetchJson } from "./lib/api.js";
 import { escapeHtml, finite, fmtInt, fmtNum, pct, pctTone, plainPct, price, stockLink } from "./lib/format.js";
 import { clearFailure, day, emptyRow, factList, showFailure, updateMore, whenNear, whenOpened } from "./simulator-view.js";
-import { agreementText, marketName, plainWords, reboundStep } from "./lib/words.js";
+import { PASSWORD_NEEDED, agreementText, marketName, plainWords, reboundStep } from "./lib/words.js";
 
 const FIRST_ROWS = 10;
 
 const state = {
   data: null,
   requested: false,
-  failed: false,
+  failed: null, // the error of the last request
   reviewCandidates: [],
   reviewLoaded: false,
   reviewFailed: false,
@@ -31,7 +31,7 @@ async function loadSimulation({ record = false, force = false } = {}) {
   if (force) params.set("force", "1");
   if (force) params.set("t", Date.now());
   state.data = await fetchJson(`/api/simulation${params.toString() ? `?${params}` : ""}`, { timeoutMs: 240000 });
-  state.failed = false;
+  state.failed = null;
   render();
 }
 
@@ -103,7 +103,7 @@ function renderTodayFailure() {
     return;
   }
   const what = !state.reviewFailed ? "진입판정을" : state.failed ? "오늘 검토할 후보를" : "핵심 후보와 강한 후보를";
-  showFailure("#todayFailure", what, Boolean((state.failed && state.data) || (state.reviewFailed && state.reviewLoaded)));
+  showFailure("#todayFailure", what, Boolean((state.failed && state.data) || (state.reviewFailed && state.reviewLoaded)), state.reviewFailed ? null : state.failed);
 }
 
 function renderTodayCandidates() {
@@ -190,9 +190,9 @@ function render() {
 
 function renderFailure(error) {
   console.error(error);
-  state.failed = true;
+  state.failed = error;
   renderTodayCandidates();
-  showFailure("#oldFailure", "옛 방식 기록을", Boolean(state.data));
+  showFailure("#oldFailure", "옛 방식 기록을", Boolean(state.data), error);
   if (state.data) return;
   document.querySelector("#openPositions").innerHTML = emptyRow(6, "들고 있는 종목을 불러오지 못했습니다.");
   document.querySelector("#closedPositions").innerHTML = emptyRow(7, "끝난 거래를 불러오지 못했습니다.");
@@ -213,7 +213,7 @@ async function recordToday() {
     status.textContent = recordResult(state.data);
   } catch (error) {
     console.error(error);
-    status.textContent = "기록하지 못했습니다. 잠시 뒤 다시 눌러 주세요.";
+    status.textContent = error.status === 403 ? PASSWORD_NEEDED : "기록하지 못했습니다. 잠시 뒤 다시 눌러 주세요.";
   } finally {
     button.disabled = false;
   }
