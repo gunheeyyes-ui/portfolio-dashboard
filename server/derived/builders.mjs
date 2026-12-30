@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { buildFreshnessIndex, turnoverOnlyKey } from "../../candidate-freshness-service.js";
+import { buildFreshnessIndex, rankedRow } from "../../candidate-freshness-service.js";
 import { haltedPriceStatuses } from "../../market-integrity.js";
 import { createMarketIndexTracker } from "../../market-index-tracker.js";
 import { buildPaperAutoIntegrityArena } from "../../paper-auto-integrity-arena.js";
@@ -149,7 +149,7 @@ function readAllOos({ source, candidateFile, emit, wanted }) {
   let candidates;
   let ranks;
   let performance;
-  let turnoverOnly;
+  let ranked;
   const dayOf = (map, date) => {
     if (!map.has(date)) map.set(date, {});
     return map.get(date);
@@ -160,7 +160,7 @@ function readAllOos({ source, candidateFile, emit, wanted }) {
     candidates = createStatusCandidateCollector();
     ranks = new Map();
     performance = new Map();
-    turnoverOnly = new Set();
+    ranked = [];
     result = readOosSource({
       historyFile: source.history,
       selectionFile: source.selections,
@@ -168,7 +168,7 @@ function readAllOos({ source, candidateFile, emit, wanted }) {
       onRecord(row, slim) {
         candidates.addRecord(row);
         detail?.addRecord(row, slim);
-        turnoverOnly.add(turnoverOnlyKey(slim));
+        ranked.push(rankedRow(slim));
         dayOf(ranks, slim.signalDate)[`${slim.market}|${slim.code}`] = slim.factors?.leaderRank;
         dayOf(performance, slim.signalDate)[slim.code] = PERFORMANCE_HORIZONS.map((horizon) => slim.outcomes[horizon]?.netReturnPct ?? null);
       }
@@ -188,9 +188,8 @@ function readAllOos({ source, candidateFile, emit, wanted }) {
   if (wanted.has("oos-index")) {
     emit("oos-index", (pack) => {
       for (const selection of result.selections) candidates.addSelection(selection);
-      const freshness = buildFreshnessIndex(result.selections, turnoverOnly);
+      const freshness = buildFreshnessIndex(result.selections, ranked);
       pack.add("freshness", freshness);
-      pack.add("candidate-names", candidateNames(result.selections, freshness.membership));
       pack.add("actionable", actionableSelections(result.selections));
       pack.add("status-candidates", candidates.result());
       for (const [date, day] of ranks) pack.add(`ranks:${date}`, day);
@@ -199,15 +198,6 @@ function readAllOos({ source, candidateFile, emit, wanted }) {
     });
   }
   return result;
-}
-
-// A stock that dropped out of the ranked universe is in no current file any more.
-function candidateNames(selections, membership) {
-  const names = {};
-  for (const { market, members } of selections) {
-    for (const { code, name } of members) if (Object.hasOwn(membership, `${market}|${code}`)) names[`${market}|${code}`] = name;
-  }
-  return names;
 }
 
 /** Fallback for a read-only cache directory: one detail answer, from source. */

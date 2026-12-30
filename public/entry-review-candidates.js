@@ -1,6 +1,7 @@
 import { finite, numberOrNull } from "./lib/num.js";
 
-function reviewCandidate(item) {
+/** What the pages show of one stock, and whether it is a 핵심 or 강한 candidate. */
+export function candidateFields(item) {
   const feature = item?.feature ?? {};
   const row = item?.row ?? {};
   const strategyCount = item?.matches?.length ?? 0;
@@ -25,8 +26,6 @@ function reviewCandidate(item) {
     && rs20 !== null
     && rs20 >= 80
     && axisCount >= 3;
-
-  if (!coreCandidate && !strongCandidate) return null;
 
   return {
     code: String(feature.code ?? ""),
@@ -63,8 +62,8 @@ function reviewCandidate(item) {
 
 export function buildEntryReviewCandidates(items) {
   return (items ?? [])
-    .map(reviewCandidate)
-    .filter(Boolean)
+    .map(candidateFields)
+    .filter((row) => row.coreCandidate || row.strongCandidate)
     .sort(compareEntryCandidates);
 }
 

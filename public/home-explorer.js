@@ -571,15 +571,18 @@ $("#explorer").addEventListener("click", (event) => {
   }
 });
 
-// "시장 전체 N종목" under the page title: open the view that holds exactly those.
-$("#homeEntryStatus").addEventListener("click", (event) => {
-  if (!event.target.closest("a") || !state.screener) return;
-  const markets = [state.market, ...MARKETS];
-  choose({ mode: "entry-all", market: markets.find((market) => modeRows(market, "entry-all").length) });
-});
-
 $("#explorerMode").addEventListener("change", (event) => {
   if (state.screener) choose({ mode: event.target.value });
+});
+
+// Another way of choosing than the list above, so it opens only for who wants it, and stays open for them.
+const OPEN_KEY = "explorerOpen";
+try { if (localStorage.getItem(OPEN_KEY)) $("#explorer").open = true; } catch { /* storage may be blocked */ }
+$("#explorer").addEventListener("toggle", () => {
+  try {
+    if ($("#explorer").open) localStorage.setItem(OPEN_KEY, "1");
+    else localStorage.removeItem(OPEN_KEY);
+  } catch { /* storage may be blocked */ }
 });
 
 // The AI model is known only after the review, long after this list was drawn.

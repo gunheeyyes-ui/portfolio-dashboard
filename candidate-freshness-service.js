@@ -1,22 +1,4 @@
-function recordKey(signalDate, market, code) {
-  return `${signalDate}|${market}|${code}`;
-}
-
-function memberKeys(selections, strategyId) {
-  const keys = new Set();
-  for (const selection of selections ?? []) {
-    if (selection?.strategyId !== strategyId) continue;
-    for (const member of selection.members ?? []) {
-      if (!selection.signalDate || !selection.market || !member?.code) continue;
-      keys.add(recordKey(String(selection.signalDate), String(selection.market), String(member.code)));
-    }
-  }
-  return keys;
-}
-
-function intersect(left, right) {
-  return new Set([...left].filter((key) => right.has(key)));
-}
+import { followList } from "./follow-account.js";
 
 function finite(value) {
   return value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value));
@@ -47,28 +29,31 @@ function freshnessBucket(streak) {
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** The key of a record outside the 100 largest companies (no rs20): never a 핵심 candidate. */
-export function turnoverOnlyKey(row) {
-  return finite(row.factors?.rs20) ? null : recordKey(row.signalDate, row.market, row.code);
+/** The few fields of a record that decide whether it was on the home list. */
+export function rankedRow({ signalDate, market, code, name, factors }) {
+  return { signalDate, market, code, name, factors: { leaderRank: factors?.leaderRank, rs20: factors?.rs20 } };
 }
 
-/** Everything a freshness answer needs, small enough to keep precomputed. */
-export function buildFreshnessIndex(selections = [], turnoverOnly = new Set()) {
-  const coreKeys = [...intersect(
-    memberKeys(selections, "LEADER_TOP10"),
-    memberKeys(selections, "CONSENSUS_5S_3A")
-  )].filter((key) => !turnoverOnly.has(key));
-  const strongKeys = intersect(
-    memberKeys(selections, "LEADER_A_AND_RS80"),
-    memberKeys(selections, "CONSENSUS_AXIS_3_PLUS")
-  );
+/**
+ * Everything a freshness answer needs, small enough to keep precomputed: the recorded days,
+ * and for every stock the days it was on the home list (public/home-candidates.js).
+ */
+export function buildFreshnessIndex(selections = [], ranked = []) {
   const membership = {};
-  for (const key of new Set([...coreKeys, ...strongKeys])) {
-    const [memberDate, market, code] = key.split("|");
-    (membership[`${market}|${code}`] ??= []).push(memberDate);
+  const names = {};
+  const days = new Map();
+  for (const row of ranked) {
+    const key = `${row.signalDate}|${row.market}`;
+    if (!days.has(key)) days.set(key, []);
+    days.get(key).push(row);
+  }
+  for (const rows of days.values()) for (const row of followList(rows, rows[0].market)) {
+    const key = `${row.market}|${row.code}`;
+    (membership[key] ??= []).push(String(row.signalDate));
+    names[key] = row.name ?? names[key];
   }
   const dates = [...new Set((selections ?? []).map((row) => String(row?.signalDate ?? "")).filter((value) => DATE.test(value)))].sort();
-  return { dates, membership };
+  return { dates, membership, names };
 }
 
 /** Throws the request errors (bad date, code or market) before any lookup. */
@@ -160,7 +145,7 @@ export function freshnessFromIndex({ dates, membership: datesByStock }, { signal
 
 export function buildCandidateFreshness({ records = [], selections = [], signalDate, candidates = [] } = {}) {
   const request = parseFreshnessRequest({ signalDate, candidates });
-  const index = buildFreshnessIndex(selections, new Set((records ?? []).map(turnoverOnlyKey)));
+  const index = buildFreshnessIndex(selections, (records ?? []).map(rankedRow));
   const previousDate = previousDateOf(index.dates, request.signalDate);
   const ranks = new Map((records ?? [])
     .filter((row) => row.signalDate === previousDate)

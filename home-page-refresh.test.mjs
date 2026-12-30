@@ -160,7 +160,7 @@ test("the data state counts every day without a record and hides the words of th
 });
 
 test("a shortlist that changes during an AI review is reviewed right after it", async () => {
-  const { reviewCandidates, reviewBadgeHtml, reviewDetailHtml } = await import("./public/home-ai-review.js");
+  const { reviewCandidates, reviewDetailHtml } = await import("./public/home-ai-review.js");
   const pending = [];
   answers["/api/ai-review/status"] = { body: { enabled: true, maxCandidates: 5 } };
   answers["/api/ai-review"] = () => new Promise((resolve) => { pending.push(resolve); });
@@ -176,7 +176,7 @@ test("a shortlist that changes during an AI review is reviewed right after it", 
   await reviewCandidates(...list("000003"));
   finish(["000003"]);
   await first;
-  assert.equal(reviewBadgeHtml("000003", 0), "AI 긍정");
+  assert.match(reviewDetailHtml("000003", 0), />긍정</);
   assert.match(reviewDetailHtml("000003", 0), /확신 80/);
   assert.match(reviewDetailHtml("000003", 0), /요약[\s\S]*좋음[\s\S]*나쁨[\s\S]*&lt;급락&gt;[\s\S]*무효/);
   assert.match(reviewDetailHtml("000009", 5), /5번째 종목까지만/);

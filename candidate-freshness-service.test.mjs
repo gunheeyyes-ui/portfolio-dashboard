@@ -3,40 +3,18 @@ import test from "node:test";
 
 import { buildCandidateFreshness } from "./candidate-freshness-service.js";
 
-function selection(signalDate, strategyId, members) {
-  return {
-    signalDate,
-    market: "KOSPI",
-    strategyId,
-    members: members.map((code) => ({ code }))
-  };
-}
-
-function day(signalDate, { core = [], strong = [] } = {}) {
-  return [
-    selection(signalDate, "LEADER_TOP10", core),
-    selection(signalDate, "CONSENSUS_5S_3A", core),
-    selection(signalDate, "LEADER_A_AND_RS80", strong),
-    selection(signalDate, "CONSENSUS_AXIS_3_PLUS", strong)
-  ];
-}
+const record = (signalDate, code, leaderRank, rs20 = 90) => ({ signalDate, market: "KOSPI", code, name: code, factors: { leaderRank, rs20 } });
+// { "2026-09-01": ["000002"] }: the stocks on the home list of each recorded day, best rank first.
+const history = (days) => ({
+  selections: Object.keys(days).map((signalDate) => ({ signalDate, market: "KOSPI", strategyId: "LEADER_TOP10", members: [] })),
+  records: Object.entries(days).flatMap(([signalDate, codes]) => codes.map((code, index) => record(signalDate, code, index + 1)))
+});
+const ask = (days, signalDate, codes) => buildCandidateFreshness({
+  ...history(days), signalDate, candidates: codes.map((code, index) => ({ code, market: "KOSPI", leaderRank: index + 1 }))
+});
 
 test("classifies current candidates as 신규 / 유지 N일 / 재진입 on signal-day history", () => {
-  const selections = [
-    ...day("2026-09-01", { core: ["000002"] }),
-    ...day("2026-09-02"),
-    ...day("2026-09-03", { strong: ["000001"] }),
-    ...day("2026-09-04", { core: ["000001"] })
-  ];
-  const result = buildCandidateFreshness({
-    selections,
-    signalDate: "2026-09-05",
-    candidates: [
-      { code: "000001", market: "KOSPI", leaderRank: 4 },
-      { code: "000002", market: "KOSPI", leaderRank: 7 },
-      { code: "000003", market: "KOSPI", leaderRank: 8 }
-    ]
-  });
+  const result = ask({ "2026-09-01": ["000002"], "2026-09-02": [], "2026-09-03": ["000001"], "2026-09-04": ["000001"] }, "2026-09-05", ["000001", "000002", "000003"]);
   assert.equal(result.previousSignalDate, "2026-09-04");
   assert.deepEqual(result.rows.map((row) => [row.code, row.status, row.streakTradingDays]), [
     ["000001", "MAINTAIN", 3],
@@ -48,47 +26,24 @@ test("classifies current candidates as 신규 / 유지 N일 / 재진입 on signa
 });
 
 test("maintain streak crosses weekends because it follows recorded signal dates, not calendar days", () => {
-  const selections = [
-    ...day("2026-09-03", { core: ["000001"] }),
-    ...day("2026-09-04", { core: ["000001"] })
-  ];
-  const result = buildCandidateFreshness({
-    selections,
-    signalDate: "2026-09-07",
-    candidates: [{ code: "000001", market: "KOSPI", leaderRank: 5 }]
-  });
+  const result = ask({ "2026-09-03": ["000001"], "2026-09-04": ["000001"] }, "2026-09-07", ["000001"]);
   assert.equal(result.rows[0].status, "MAINTAIN");
   assert.equal(result.rows[0].streakTradingDays, 3);
 });
 
 test("reports previous-signal Leader rank delta without changing ranking logic", () => {
-  const selections = [
-    ...day("2026-09-03", { core: ["000001"] }),
-    ...day("2026-09-04", { core: ["000001"] })
-  ];
-  const records = [{
-    signalDate: "2026-09-04",
-    market: "KOSPI",
-    code: "000001",
-    factors: { leaderRank: 8 }
-  }];
-  const result = buildCandidateFreshness({
-    records,
-    selections,
-    signalDate: "2026-09-05",
-    candidates: [{ code: "000001", market: "KOSPI", leaderRank: 5 }]
-  });
-  assert.equal(result.rows[0].previousLeaderRank, 8);
-  assert.equal(result.rows[0].currentLeaderRank, 5);
-  assert.equal(result.rows[0].leaderRankDelta, -3);
+  const result = ask({ "2026-09-04": ["000009", "000008", "000001"] }, "2026-09-05", ["000001"]);
+  assert.equal(result.rows[0].previousLeaderRank, 3);
+  assert.equal(result.rows[0].currentLeaderRank, 1);
+  assert.equal(result.rows[0].leaderRankDelta, -2);
 });
 
-test("a stock listed only for its turnover was never a 핵심 candidate, so it cannot have left", () => {
-  const selections = [...day("2026-09-01", { core: ["000001", "000002"] }), ...day("2026-09-02")];
-  const record = (code, rs20) => ({ signalDate: "2026-09-01", market: "KOSPI", code, factors: { leaderRank: 3, rs20 } });
+test("a stock listed only for its turnover, or ranked eleventh, was not on the list", () => {
+  const { selections } = history({ "2026-09-01": [], "2026-09-02": [] });
+  const eleven = Array.from({ length: 11 }, (_, index) => record("2026-09-01", String(100001 + index), index + 1));
   const result = buildCandidateFreshness({
-    selections, records: [record("000001", 90), record("000002", null)], signalDate: "2026-09-02",
-    candidates: [{ code: "000001", market: "KOSPI" }, { code: "000002", market: "KOSPI" }]
+    selections, records: [...eleven, record("2026-09-01", "000002", 1, null)], signalDate: "2026-09-02",
+    candidates: ["100010", "100011", "000002"].map((code) => ({ code, market: "KOSPI" }))
   });
-  assert.deepEqual(result.rows.map((row) => row.status), ["MAINTAIN", "NEW"]);
+  assert.deepEqual(result.rows.map((row) => row.status), ["MAINTAIN", "NEW", "NEW"]);
 });

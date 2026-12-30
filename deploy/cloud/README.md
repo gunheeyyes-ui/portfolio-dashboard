@@ -75,8 +75,9 @@ The validation and paper-trading pages are served from precomputed files in `/va
 
 `radar-digest.timer` runs `notify/send-radar-digest.mjs` at 09:30 and 16:10 KST, Monday to Friday, as the user `gunhee-bot`. It asks `GET /api/radar-digest?slot=morning|close` on this machine and posts the text to the Telegram chat.
 
-- 09:30: the candidates of the previous close, in home page order, with this morning's prices.
-- 16:10: the list confirmed by the 15:50 refresh. The sender waits for it until 16:50.
+- Both start with what the followed method does next (`plan` of `/api/today`), then list the ten stocks of the market it follows; a market at rest is only named.
+- 09:30: the list of the previous close, in home page order, with this morning's prices.
+- 16:10: the list confirmed by the 15:50 refresh. The sender waits for it until 16:50, and for the plan made from it until 16:40.
 - Holidays and weekends: nothing. `server/alerts/krx-calendar.mjs` lists the KRX closed days through 2027; add the next year when KRX publishes it (December). A holiday that is not listed is recognised from quotes that did not move and costs one short notice at 10:25.
 - Radar not refreshed or not answering: one short warning (09:50 or 16:50) instead of the list. A refused dashboard login is reported at once.
 - Telegram not reachable: the unit starts again every 5 minutes (at most 6 starts) while the time window (09:00-12:00, 15:50-20:00) is open.

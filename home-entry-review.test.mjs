@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { buildHomeEntryCandidates } from "./public/home-candidates.js";
+import { buildHomeCandidates } from "./public/home-candidates.js";
+import { followList } from "./follow-account.js";
 import { freshnessView } from "./public/home-candidate-freshness.js";
 import { basisText, marketFacts, noteWords, reasonHtml, renderDetail, renderShortlist, renderShortlistRow, summaryHtml, whyHtml } from "./public/index-entry-review-core.js";
 
@@ -10,7 +11,7 @@ const html = read("index.html");
 const css = read("css/index.css");
 
 const candidate = {
-  code: "000001", name: "테스트<전자>", market: "KOSPI", coreCandidate: true, strongCandidate: false,
+  code: "000001", name: "테스트<전자>", market: "KOSPI", position: 3,
   price: 10000, changeRate: 1.2, changeRate3d: -3, drawdownFromHighPct: -7.5,
   leaderScore: 91, leaderGrade: "A", leaderRank: 3, timingScore: 40, rs20: 88,
   strategyCount: 7, axisCount: 3, rankingV2Tier: 3, rankingV2Rank: 4, scoutRank: 12,
@@ -23,14 +24,15 @@ const source = (tone, label, simCategory = {}) => ({ combined: { tone, label }, 
 const kept = { status: "MAINTAIN", streakTradingDays: 18, previousLeaderRank: 5, previousSignalDate: "2026-12-28" };
 const meta = { earliestSignalDate: "2026-08-24" };
 
-test("the shortlist stands before the market explorer, with one detail view and one glossary", () => {
-  assert.match(html, /<h1 id="picksTitle">먼저 볼 종목<\/h1>/);
+test("what to do comes first, then the shortlist, then the market explorer, with one detail view and one glossary", () => {
+  assert.ok(html.indexOf('id="todayTitle"') < html.indexOf('id="picksTitle"'));
+  assert.equal(html.match(/<h1/g).length, 1);
   assert.match(html, /<ol id="homeEntryCandidates"/);
   assert.equal(html.match(/id="pickDetail"/g).length, 1);
-  assert.ok(html.indexOf("homeEntryCandidates") < html.indexOf('<section id="explorer"'));
-  assert.ok(html.indexOf('<section id="explorer"') < html.indexOf('id="portfolioArea"'));
-  const help = html.slice(html.indexOf("picks-help"), html.indexOf('<section id="explorer"'));
-  for (const words of ["시가총액 100위 안에서 주도 순위도 10위 안이고, 전략 5개 이상, 계열 3개 이상", "상대강도 80 이상이고 계열 3개 이상", "최근 2년의 가장 높은 종가",
+  assert.ok(html.indexOf("homeEntryCandidates") < html.indexOf('<details id="explorer"'));
+  assert.ok(html.indexOf('<details id="explorer"') < html.indexOf('id="portfolioArea"'));
+  const help = html.slice(html.indexOf("picks-help"), html.indexOf('<details id="explorer"'));
+  for (const words of ["최근 2년의 가장 높은 종가",
     "기본 70점", "반등 30점", "위험 65 이상", "40점 이상만 순위", "직전 확정 거래일과 비교"]) {
     assert.ok(help.includes(words), words);
   }
@@ -43,27 +45,24 @@ test("every asset index.html names exists", () => {
 });
 
 test("a row says what, how much and why", () => {
-  const row = renderShortlistRow({ ...candidate, ...marketFacts(source("hold", "관망", { label: "관심 관찰" })) }, 3);
+  const row = renderShortlistRow({ ...candidate, ...marketFacts(source("hold", "관망", { label: "관심 관찰" })) });
   assert.match(row, /<button class="pick" type="button" aria-expanded="false" aria-controls="pickDetail">/);
   assert.match(row, /테스트&lt;전자&gt;/);
-  assert.match(text(row), /^4 테스트&lt;전자&gt; 진입판정 관심 관찰 코스피 주도 3위, 전략 7개 통과 10,000원 오늘 \+1\.2% 3일 -3\.0%$/);
+  assert.match(text(row), /^3 테스트&lt;전자&gt; 10,000원 오늘 \+1\.2%$/);
   assert.match(row, /pick-change up/);
-  assert.match(row, /<span class="down">-3\.0%/);
   assert.match(renderShortlistRow({ ...candidate, changeRate: 0 }), /pick-change flat"><span class="sr-only">오늘 <\/span>0%/);
 });
 
-test("a row warns when buying should wait, whatever else it passed", () => {
+test("진입판정 is the simulator's, and the detail view shows it", () => {
   const verdict = (row) => marketFacts(row).verdict;
   const highRisk = marketFacts(source("danger", "매수보류", { actionable: true, label: "분할 후보" }));
   assert.deepEqual(highRisk.verdict, { label: "분할 후보", tone: "strong" }, "진입판정 is the simulator's verdict");
-  assert.match(reasonHtml({ ...candidate, ...highRisk }), /^<span class="chip caution">진입 타이밍 매수 보류<\/span> /);
   const overheat = marketFacts(source("danger", "추격주의", { tone: "danger", label: "추격주의" }));
   assert.deepEqual(overheat.verdict, { label: "추격 주의", tone: "caution" });
-  assert.doesNotMatch(reasonHtml({ ...candidate, ...overheat }), /진입 타이밍/, "the same warning is not said twice");
   assert.deepEqual(verdict(source("buy", "종합 분할후보", { actionable: true, label: "분할 후보" })), { label: "분할 후보", tone: "strong" });
   assert.deepEqual(verdict(source("hold", "관망", { label: "관심 관찰" })), { label: "관심 관찰" }, "the word the simulator shows");
-  assert.match(text(renderDetail({ ...candidate, ...marketFacts(source("hold", "관망", { label: "관심 관찰" })) })), /진입판정 관심 관찰 .*진입 타이밍 관망 40/);
-  assert.match(renderShortlistRow({ ...candidate, ...marketFacts(source("danger", "매수보류", { tone: "danger", label: "매수보류" })) }), /class="chip caution">매수 보류</);
+  assert.match(text(renderDetail({ ...candidate, ...marketFacts(source("hold", "관망", { label: "관심 관찰" })) })), /진입판정 관심 관찰 모의투자가 쓰는 다른 기준.*진입 타이밍 관망 40/);
+  assert.match(renderDetail({ ...candidate, ...marketFacts(source("danger", "매수보류", { tone: "danger", label: "매수보류" })) }), /class="chip caution">매수 보류</);
 });
 
 test("notes of the server lose their shorthand", () => {
@@ -75,11 +74,12 @@ test("notes of the server lose their shorthand", () => {
   }
 });
 
-test("the reason uses the words of the Telegram digest", () => {
-  assert.equal(reasonHtml(candidate, kept, meta), "코스피 주도 5위에서 3위로, 전략 7개 통과, 18일째 유지");
-  assert.match(reasonHtml(candidate, { status: "NEW" }, meta), /^<span class="chip">새로 들어옴<\/span> 코스피 주도 3위, 전략 7개 통과$/);
+test("a row says only what changed and what the exchange warns of", () => {
+  assert.equal(reasonHtml(candidate, kept, meta), "18일째 목록에 있음");
+  assert.match(reasonHtml(candidate, { status: "NEW" }, meta), /^<span class="chip">새로 들어옴<\/span> $/);
   assert.match(reasonHtml(candidate, { status: "REENTRY" }, meta), /chip">돌아옴</);
-  assert.equal(reasonHtml({ ...candidate, leaderRank: null }), "코스피, 전략 7개 통과");
+  assert.match(reasonHtml({ ...candidate, marks: ["투자경고"] }), /chip caution">투자경고</);
+  assert.match(reasonHtml({ ...candidate, unchecked: true }), /거래소 지정 확인 전/, "not checked does not look clean");
   assert.match(reasonHtml({ ...candidate, quoteFailed: true }), /chip caution">이전 가격</);
 });
 
@@ -102,12 +102,17 @@ test("the detail view keeps every figure of the old table", () => {
   assert.match(text(renderDetail({ ...candidate, rs20: null, rankingV2Tier: null, rankingV2Rank: null })), /상대강도 - .*반등 우선 - /);
 });
 
-test("strong candidates are set apart from the core ones", () => {
-  const strong = { ...candidate, code: "000002", coreCandidate: false, strongCandidate: true };
-  assert.equal(renderShortlist([candidate, strong, strong]).match(/picks-group/g).length, 1);
-  assert.doesNotMatch(renderShortlist([candidate]), /picks-group/);
-  assert.match(whyHtml(candidate), /핵심 후보/);
-  assert.match(whyHtml(strong), /강한 후보/);
+test("the two markets are set apart, each with what the method does there", () => {
+  const other = { ...candidate, code: "000002", market: "KOSDAQ", position: 1 };
+  const states = { KOSPI: { above: false }, KOSDAQ: { above: true } };
+  const list = renderShortlist([other, { ...other, position: 2 }, candidate], null, states);
+  assert.equal(list.match(/<li class="picks-group/g).length, 2);
+  assert.match(text(list), /^코스닥 2종목 따라가는 구간 .*코스피 1종목 쉬는 구간 쉬는 구간이라 이 방법은 사지 않습니다/);
+  assert.equal(list.match(/class="rest-row"/g).length, 1, "the market at rest is folded");
+  assert.match(list, /<button class="picks-more" type="button" aria-expanded="false">코스피 1종목<\/button>/);
+  assert.doesNotMatch(renderShortlist([candidate], null, { KOSPI: { above: false }, KOSDAQ: { above: false } }), /rest-row|picks-more/);
+  assert.doesNotMatch(renderShortlist([candidate]), /undefined|null/);
+  assert.match(whyHtml(candidate), /코스피 시총 100위 안에서 주도 순위 3번째/);
 });
 
 test("the line under the title names the basis and counts what changed", () => {
@@ -117,11 +122,7 @@ test("the line under the title names the basis and counts what changed", () => {
   assert.equal(basisText(intraday), "12월 28일 마감 순위에 오전 11:45 가격");
   assert.equal(basisText({ ...intraday, marketDataAsOf: "2026-12-29" }), "12월 29일 장중 잠정 순위에 오전 11:45 가격");
   const rows = [candidate, candidate, { ...candidate, changeRate: -2 }, { ...candidate, changeRate: 0 }];
-  assert.equal(text(summaryHtml(rows, closed, null)), "12월 29일 마감 기준 4종목 중 진입판정 통과 0 새로 들어옴 - 돌아옴 - 오름 2 내림 1");
-  assert.match(text(summaryHtml([{ ...candidate, verdict: { label: "분할 후보", tone: "strong" } }], closed, null)), /1종목 중 진입판정 통과 1 /);
-  const market = { ...closed, rows: { KOSPI: [{ simCategory: { actionable: true } }, { simCategory: { actionable: false } }], KOSDAQ: [] } };
-  assert.match(summaryHtml(rows, market, null), /통과 <b>0<\/b>, <a href="#explorer">시장 전체 1종목<\/a>/);
-  assert.equal(text(summaryHtml([], market, null)), "12월 29일 마감 기준 진입판정 통과 시장 전체 1종목");
+  assert.equal(text(summaryHtml(rows, closed, null)), "12월 29일 마감 기준 새로 들어옴 - 돌아옴 - 오름 2 내림 1");
   const failed = text(summaryHtml(rows, closed, { failed: true }));
   assert.match(failed, /지난 기록을 받지 못해 새로 들어온 종목은 알 수 없음/);
   assert.doesNotMatch(failed, /돌아옴/);
@@ -131,19 +132,24 @@ test("the line under the title names the basis and counts what changed", () => {
 
 test("candidate selection is pure and tolerates an empty payload", () => {
   assert.equal(typeof globalThis.document, "undefined");
-  assert.deepEqual(buildHomeEntryCandidates({ rows: { KOSPI: [], KOSDAQ: [] } }), []);
+  assert.deepEqual(buildHomeCandidates({ rows: { KOSPI: [], KOSDAQ: [] } }), []);
   assert.doesNotMatch(read("home-candidates.js"), /\b(document|window|localStorage)\.|\bfetch\(/);
 });
 
-test("selection still goes through the engines the simulator uses", () => {
-  const source = read("home-candidates.js");
-  for (const name of ["buildStrategyCandidates", "buildEntryReviewCandidates", "mergeEntryCandidates"]) {
-    assert.ok(source.includes(name), name);
-  }
+test("the list is the one the one-year review followed", () => {
+  const rows = Object.fromEntries(["KOSPI", "KOSDAQ"].map((market, side) => [market, Array.from({ length: 14 }, (_, index) => ({
+    code: String(100000 + side * 100 + index), name: `s${index}`, market, price: 1000, changeRate: 1, live: true, quote: { price: 1000, changeRate: 1 },
+    // Two stocks are ranked for their turnover only, so they have no rs20.
+    leader: { rank: index + 1, score: 90 - index, grade: "A" }, scout: { rs20: index % 7 === 2 ? null : 80, riskScore: 10, stabilizeScore: 50 }, combined: {}, confirmation: {}, strategy: { flags: {} }, supply: {}, indicators: {}
+  }))]));
+  const list = buildHomeCandidates({ rows }, "KOSDAQ");
+  const records = Object.values(rows).flat().map((row) => ({ market: row.market, code: row.code, factors: { leaderRank: row.leader.rank, rs20: row.scout.rs20 } }));
+  assert.deepEqual(list.map((row) => row.code), ["KOSDAQ", "KOSPI"].flatMap((market) => followList(records, market).map((row) => row.code)));
+  assert.deepEqual(list.map((row) => row.position), [...Array(20)].map((_, index) => index % 10 + 1));
 });
 
 test("the list keeps the height of the last visit while data loads", () => {
   assert.match(html, /setProperty\("--shortlist-rows", localStorage\.getItem\("shortlistRows"\)/);
-  assert.match(css, /\.picks-list \{[^}]*min-height: calc\(var\(--shortlist-rows, 16\) \* var\(--pick-h\)\)/);
+  assert.match(css, /\.picks-list \{[^}]*min-height: calc\(var\(--shortlist-rows, 20\) \* var\(--pick-h\) \+ 2 \* 68px\)/);
   assert.match(read("index-entry-review.js"), /localStorage\.setItem\("shortlistRows"/);
 });

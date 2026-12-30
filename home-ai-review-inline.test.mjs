@@ -6,9 +6,8 @@ import { renderDetail, renderShortlistRow } from "./public/index-entry-review-co
 const read = (path) => readFileSync(new URL(`./public/${path}`, import.meta.url), "utf8");
 const base = { code: "000001", name: "테스트", market: "KOSPI", strategyCount: 5, axisCount: 3 };
 
-test("AI and freshness have their own slots, so late answers never re-render a row", () => {
+test("AI and freshness have slots of their own, so late answers never re-render a row", () => {
   const row = renderShortlistRow({ ...base, coreCandidate: true });
-  assert.match(row, /data-slot="ai"/);
   assert.match(row, /data-slot="why"/);
   const detail = renderDetail({ ...base, coreCandidate: true }, { aiHtml: "<h3>AI 검토</h3>" });
   assert.match(detail, /data-slot="detail-why"/);

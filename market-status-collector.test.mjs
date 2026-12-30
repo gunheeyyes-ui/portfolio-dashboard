@@ -6,6 +6,7 @@ import test from "node:test";
 
 import { buildMarketStatusFromKisQuote } from "./market-integrity.js";
 import { createMarketStatusCollector, phaseFor, readStatusCandidates, startMarketStatusCollector } from "./market-status-collector.mjs";
+import { createStatusCandidateCollector } from "./server/derived/status-candidates.mjs";
 
 test("reference-price discontinuity is a hard pre-entry block", () => {
   const status = buildMarketStatusFromKisQuote({
@@ -134,4 +135,13 @@ test("skip reasons: running, no history, no credentials", async (t) => {
   rmSync(path.join(f.dataDir, "strategy-oos-history.jsonl"));
   assert.deepEqual(await f.collector.collect(), { skipped: "NO_SIGNAL" });
   assert.deepEqual(await readStatusCandidates(f.dataDir), { signalDate: null, rows: [] });
+});
+
+test("the stocks on the home list are checked too, not only the paper candidates", () => {
+  const collector = createStatusCandidateCollector();
+  const add = (code, leaderRank, rs20) => collector.addRecord({ signalDate: SIGNAL_DATE, market: "KOSPI", code, name: code, factors: { leaderRank, rs20 } });
+  for (let rank = 1; rank <= 14; rank += 1) add(String(rank).padStart(6, "0"), rank, rank % 7 === 2 ? null : 50);
+  const { rows } = collector.result();
+  assert.deepEqual(rows.map((row) => Number(row.code)), [1, 3, 4, 5, 6, 7, 8, 10, 11, 12]);
+  assert.deepEqual(Object.keys(rows[0]), ["signalDate", "market", "code", "name"]);
 });

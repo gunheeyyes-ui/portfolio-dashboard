@@ -1,14 +1,20 @@
-// Home shortlist: paint the candidates first, then fill in freshness and AI.
+// Home shortlist: paint the stocks first, then fill in freshness and AI.
 // One detail view serves the whole list. Wide windows keep it beside the list;
 // narrow ones move it under the chosen row.
-import { buildHomeEntryCandidates } from "./home-candidates.js";
+import { buildHomeCandidates } from "./home-candidates.js";
 import { loadFreshness } from "./home-candidate-freshness.js";
-import { aiReviewDisabled, reviewBadgeHtml, reviewCandidates, reviewDetailHtml } from "./home-ai-review.js";
-import { marketFacts, messageRow, reasonHtml, renderDetail, renderShortlist, summaryHtml, whyHtml } from "./index-entry-review-core.js";
-import { allRows, loadMarketScreener, marketFailureText, onMarketScreener } from "./lib/market-data.js";
+import { reviewCandidates, reviewDetailHtml } from "./home-ai-review.js";
+import { marketFacts, messageRow, otherRanksHtml, reasonHtml, renderDetail, renderShortlist, summaryHtml, whyHtml } from "./index-entry-review-core.js";
+import { loadToday, paintToday } from "./home-today.js";
+import { allRows, loadMarketScreener, marketFailureText, onMarketScreener, signalDateOf } from "./lib/market-data.js";
+import { firstMarket, statesOn } from "./today-plan.js";
 
-const MAX_ROWS = 16;
-const title = document.querySelector("#picksTitle");
+// Long enough for the usual answer, short enough not to hold the list back.
+const PLAN_WAIT_MS = 1200;
+// After the close the server needs a few minutes to work out the next day.
+const PLAN_RETRY_MS = 90_000;
+const PLAN_SLOW_AFTER = 20;
+const PLAN_SLOW_MS = 600_000;
 const status = document.querySelector("#homeEntryStatus");
 const list = document.querySelector("#homeEntryCandidates");
 const side = document.querySelector("#picksSide");
@@ -19,6 +25,9 @@ let freshness = null;
 let selected = null;
 let generation = 0;
 let shownPayload = null;
+let today = null;
+let planTimer = null;
+let restOpen = false;
 
 const buttonOf = (code) => list.querySelector(`li[data-code="${code}"] > .pick`);
 const freshOf = (code) => freshness?.rows?.find((item) => item.code === code);
@@ -29,8 +38,6 @@ function fillSlot(root, slot, html) {
 }
 
 function paintReviews() {
-  list.classList.toggle("no-ai", aiReviewDisabled());
-  shown.forEach((row, index) => fillSlot(buttonOf(row.code), "ai", reviewBadgeHtml(row.code, index)));
   const index = shown.findIndex((row) => row.code === selected);
   if (index >= 0) fillSlot(detail, "detail-ai", reviewDetailHtml(selected, index));
 }
@@ -40,7 +47,10 @@ function paintFreshness() {
   for (const row of shown) {
     const item = freshOf(row.code);
     fillSlot(buttonOf(row.code), "why", reasonHtml(row, item, freshness));
-    if (row.code === selected) fillSlot(detail, "detail-why", whyHtml(row, item, freshness));
+    if (row.code === selected) {
+      fillSlot(detail, "detail-why", whyHtml(row, item, freshness));
+      fillSlot(detail, "detail-ranks", otherRanksHtml(row, item));
+    }
   }
 }
 
@@ -95,29 +105,49 @@ function render(payload) {
   const readingDetail = detail.contains(document.activeElement);
   // The detail view may sit inside the list that is about to be replaced.
   side.append(detail);
-  shown = buildHomeEntryCandidates(payload).slice(0, MAX_ROWS)
-    .map((row) => ({ ...row, ...marketFacts(sourceOf.get(row.code)), quoteFailed: quoteFailed.has(row.code) }));
+  const plan = currentPlan(payload);
+  const states = currentStates(payload);
+  const checked = new Set(today?.checked);
+  shown = buildHomeCandidates(payload, firstMarket(states)).map((row) => ({
+    ...row, ...marketFacts(sourceOf.get(row.code)), quoteFailed: quoteFailed.has(row.code), marks: today?.marks?.[`${row.market}|${row.code}`],
+    unchecked: checked.size > 0 && !checked.has(`${row.market}|${row.code}`)
+  }));
   freshness = null;
   list.classList.remove("failed");
   list.innerHTML = shown.length
-    ? renderShortlist(shown)
-    : messageRow("오늘은 핵심 후보나 강한 후보가 없습니다. 아래 시장 전체 목록에서 다른 종목을 볼 수 있습니다.");
-  title.textContent = `먼저 볼 종목 ${shown.length ? `${shown.length}개` : "없음"}`;
+    ? renderShortlist(shown, plan, states)
+    : messageRow("주도 순위를 계산하지 못했습니다. 아래에서 다른 조건으로 종목을 찾을 수 있습니다.");
   status.innerHTML = summaryHtml(shown, payload, null);
   side.hidden = !shown.length;
-  rememberRowCount(Math.max(1, shown.length));
-  const kept = shown.some((row) => row.code === keep) ? keep : null;
-  select(kept ?? (narrow.matches ? null : shown[0]?.code ?? null));
+  foldResting(restOpen);
+  const kept = shown.some((row) => row.code === keep) && (restOpen || !isResting(keep)) ? keep : null;
+  select(kept ?? (narrow.matches ? null : firstCode()));
   if (focused) buttonOf(focused)?.focus({ preventScroll: true });
   if (readingDetail && kept) focusDetail();
   paintReviews();
   if (!shown.length) return;
 
   requestFreshness();
-  reviewCandidates(shown, payload, paintReviews);
+}
+
+const firstCode = () => shown.find((row) => restOpen || !isResting(row.code))?.code ?? null;
+const isResting = (code) => Boolean(list.querySelector(`li[data-code="${code}"].rest-row`));
+
+// The method buys nothing in a market at rest, so its stocks wait behind a button.
+function foldResting(open) {
+  restOpen = open;
+  const rows = list.querySelectorAll(".rest-row");
+  for (const row of rows) row.hidden = !open;
+  list.querySelector(".picks-more")?.setAttribute("aria-expanded", String(open));
+  rememberRowCount(Math.max(1, shown.length - (open ? 0 : rows.length)));
 }
 
 list.addEventListener("click", (event) => {
+  if (event.target.closest(".picks-more")) {
+    foldResting(!restOpen);
+    if (!restOpen && isResting(selected)) select(narrow.matches ? null : firstCode());
+    return;
+  }
   const code = event.target.closest(".pick")?.parentElement.dataset.code;
   if (!code) return;
   select(narrow.matches && code === selected ? null : code);
@@ -133,7 +163,7 @@ list.addEventListener("keydown", (event) => {
   if (!step || !code) return;
   event.preventDefault();
   const next = shown[shown.findIndex((row) => row.code === code) + step];
-  if (!next) return;
+  if (!next || (!restOpen && isResting(next.code))) return;
   buttonOf(next.code).focus();
   if (!narrow.matches) select(next.code);
 });
@@ -148,7 +178,7 @@ document.querySelector("#refreshBtn").addEventListener("click", () => {
 });
 
 narrow.addEventListener("change", () => {
-  if (!narrow.matches && !selected && shown.length) select(shown[0].code);
+  if (!narrow.matches && !selected && shown.length) select(firstCode());
   else placeDetail();
 });
 
@@ -160,7 +190,77 @@ function showError(error) {
   list.innerHTML = messageRow(marketFailureText(error));
 }
 
-onMarketScreener((payload) => {
+const isClose = (payload) => String(payload?.dataMode ?? payload?.cloud?.dataMode ?? "") === "EOD_FULL";
+
+/** The plan, unless it was made before the close that is on the page. */
+function currentPlan(payload) {
+  const plan = today?.plan;
+  return plan?.ready && !(isClose(payload) && plan.basis < signalDateOf(payload)) ? plan : null;
+}
+
+// Without a plan only the states of the day on the page are told.
+function currentStates(payload) {
+  const plan = currentPlan(payload);
+  if (plan || !today) return plan?.markets;
+  if (payload && isClose(payload)) return statesOn(today.trend, signalDateOf(payload));
+  return today.plan ? statesOn(today.trend, today.plan.basis) : today.trend;
+}
+
+const planPending = (payload) => !today || today.planFailed || (Boolean(today.plan) && !currentPlan(payload));
+// What the list and its headings take from the answer: drawn again only when this changes.
+const planKey = (payload) => JSON.stringify([currentPlan(payload), currentStates(payload), today?.marks, today?.checked]);
+const paintTop = (payload) => paintToday(today, currentPlan(payload), currentStates(payload));
+
+async function askToday() {
+  today = await loadToday() ?? today;
+  paintTop(shownPayload);
+}
+
+function show(payload) {
+  if (today) paintTop(payload);
   try { render(payload); } catch (error) { showError(error); }
-});
+}
+
+// Until the plan is here, also without market data: the page says that it changes by itself.
+function askAgain(tries = 0) {
+  clearTimeout(planTimer);
+  if (!planPending(shownPayload)) return;
+  planTimer = setTimeout(async () => {
+    const payload = shownPayload;
+    const before = payload && planKey(payload);
+    await askToday();
+    if (payload && shownPayload === payload && planKey(payload) !== before) {
+      show(payload);
+      reviewCandidates(shown, payload, paintReviews);
+    }
+    askAgain(tries + 1);
+  }, tries < PLAN_SLOW_AFTER ? PLAN_RETRY_MS : PLAN_SLOW_MS);
+}
+
+// What to do does not depend on the market data, so it is asked for at once.
+let asking = askToday();
+asking.then(() => askAgain());
+
+// The list is right without the plan, only its order and headings wait for it.
+async function showWithPlan(payload) {
+  shownPayload = payload;
+  asking ??= askToday();
+  const asked = asking;
+  asking = null;
+  let waiting = true;
+  asked.then(() => { waiting = false; });
+  await Promise.race([asked, new Promise((resolve) => { setTimeout(resolve, PLAN_WAIT_MS); })]);
+  if (shownPayload !== payload) return;
+  show(payload);
+  if (waiting) {
+    const before = planKey(payload);
+    await asked;
+    if (shownPayload !== payload) return;
+    if (planKey(payload) !== before) show(payload);
+  }
+  if (shown.length) reviewCandidates(shown, payload, paintReviews);
+  askAgain();
+}
+
+onMarketScreener((payload) => { showWithPlan(payload); });
 loadMarketScreener().catch(showError);

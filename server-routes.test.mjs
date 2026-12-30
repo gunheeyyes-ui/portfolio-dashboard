@@ -78,6 +78,7 @@ const derived = {
   },
   async getObject(name, params) {
     derivedCalls.push({ name, params });
+    if (name === "scoreboard") return { plan: null };
     if (name === "previous-ranks") return { signalDate: "2026-09-03", ranks: { "KOSPI|000002": 1, "KOSPI|000001": 5 } };
     return { signalDate: params.signalDate, previousSignalDate: null, earliestSignalDate: null, rows: [] };
   }

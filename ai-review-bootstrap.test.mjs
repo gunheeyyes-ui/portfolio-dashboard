@@ -10,10 +10,8 @@ const homeFreshness = read("./public/home-candidate-freshness.js");
 
 test("the home shortlist is selected in one place, and freshness and AI review only decorate it", () => {
   assert.match(homeCandidates, /buildStrategyCandidates\(/);
-  assert.match(homeCandidates, /buildEntryReviewCandidates\(/);
-  assert.match(homeCandidates, /filter\(\(row\) => row\.coreCandidate \|\| row\.strongCandidate\)/);
-  assert.match(homePage, /buildHomeEntryCandidates\(/);
+  assert.match(homePage, /buildHomeCandidates\(/);
   for (const source of [homePage, homeAiReview, homeFreshness]) {
-    assert.doesNotMatch(source, /buildStrategyCandidates|buildEntryReviewCandidates|rankMarketRowsV2/);
+    assert.doesNotMatch(source, /buildStrategyCandidates|rankMarketRowsV2/);
   }
 });

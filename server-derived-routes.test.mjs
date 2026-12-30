@@ -73,6 +73,14 @@ test("candidate freshness works from existing OOS files even without an OpenAI k
   assert.equal((await post({ signalDate: "yesterday", candidates: [] })).status, 400);
 });
 
+test("today answers what is known, even without an index history", async () => {
+  const response = await fetch(`${base}/api/today`);
+  assert.equal(response.status, 200);
+  const { plan, planFailed, trend, marks, checked } = await response.json();
+  assert.equal(plan, null);
+  assert.deepEqual([planFailed, trend, marks, checked], [undefined, { KOSPI: null, KOSDAQ: null }, {}, []]);
+});
+
 test("the other history-based pages answer, and revalidate with an ETag", async () => {
   for (const target of [
     "simulation-integrity", "paper-auto", "strategy-validation?market=KOSPI", "strategy-validation/detail?id=CAFE",

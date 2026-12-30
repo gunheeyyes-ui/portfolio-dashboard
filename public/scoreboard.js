@@ -1,7 +1,7 @@
 import { fetchJson } from "./lib/api.js";
 import { dayText, escapeHtml, fmtInt, gapText, pct, pctTone, plainPct, price, stockLink, withParticle } from "./lib/format.js";
 import { accountName, accountRule, marketName, strategyName, strategyRule } from "./lib/words.js";
-import { barsHtml, chanceHtml, chanceText, followedHtml, followedText, followHtml, followText, headline, higherText, monthsHtml, neverSure, peakText, startMonthsHtml, strategiesHtml, trendHtml, wideText, yearAnswer, yearLead, yearsHtml, yearsText } from "./scoreboard-year.js";
+import { barsHtml, chanceHtml, chanceText, followHtml, followText, higherText, monthsHtml, neverSure, peakText, startMonthsHtml, strategiesHtml, wideText, yearAnswer, yearFactsHtml, yearsHtml, yearsText } from "./scoreboard-year.js";
 import { byId, cell, emptyRow, runPage } from "./research-view.js";
 
 const signed = (label, value, options) => cell(label, pct(value), { tone: pctTone(value), ...options });
@@ -86,7 +86,7 @@ function picksHtml(picks) {
 }
 
 const GROUP_ROWS = {
-  core: ["핵심 후보", "첫 화면 맨 앞"],
+  core: ["핵심 후보", "주도 10위 안에서 전략 5개 이상"],
   strong: ["강한 후보 전체", "핵심 후보와 겹친 종목도 넣음"],
   actual: ["진입판정", "진입판정을 통과한 종목"]
 };
@@ -138,7 +138,7 @@ function luckText(board) {
   return [
     `${hold}거래일 보유했을 때 목록 평균보다 얼마나 나았는지입니다.`,
     lucky && `${withParticle(`'${strategyName(board.lucky.name)}'`, "은", "는")} 평균만 보면 ${gapText(lucky.gapPct)}로 높지만 ${lucky.bestStock.name} 하나가 만든 성적입니다.`,
-    core?.days && `첫 화면 맨 앞에 뜬 핵심 후보들은 평균보다 ${shown(core.gapPct) > 0 ? "나았습니다" : "낫지 않았습니다"}(${gapText(core.gapPct)}).`
+    core?.days && `주도 10위 안에서 전략을 여럿 통과한 핵심 후보들은 평균보다 ${shown(core.gapPct) > 0 ? "나았습니다" : "낫지 않았습니다"}(${gapText(core.gapPct)}).`
   ].filter(Boolean).join(" ");
 }
 
@@ -164,21 +164,17 @@ function accountHtml(row, labels) {
 }
 
 function renderYear(review, board) {
-  byId("yearTitle").textContent = headline(review);
-  byId("yearLead").textContent = yearLead(review);
+  byId("yearFacts").innerHTML = yearFactsHtml(review);
   byId("yearAnswer").textContent = yearAnswer(review);
   byId("neverSure").textContent = neverSure(review);
   byId("peak").textContent = peakText(review);
   byId("months").innerHTML = monthsHtml(review);
-  byId("trend").innerHTML = trendHtml(board.trend);
   byId("bars").innerHTML = barsHtml(review);
   byId("startMonths").innerHTML = startMonthsHtml(review);
   byId("chanceNote").textContent = chanceText(review);
   byId("chances").innerHTML = chanceHtml(review);
   byId("yearsNote").textContent = yearsText(review);
   byId("years").innerHTML = yearsHtml(review);
-  byId("followed").innerHTML = followedHtml(board.followed, board.trend);
-  byId("followedNote").textContent = followedText(board.followed, board.trend);
   byId("follow").innerHTML = followHtml(board.follow);
   if (board.follow) byId("followTitle").textContent = `${dayText(board.follow.startDate)}부터 따라 했다고 치면`;
   byId("followNote").textContent = followText(board.follow);
@@ -186,17 +182,10 @@ function renderYear(review, board) {
   byId("limitWide").textContent = wideText(review);
   byId("strategies").innerHTML = strategiesHtml(review);
   byId("strategiesNote").textContent = `전략 ${review.strategies.length}개를 20거래일마다 갈아타는 같은 방식으로 계산했습니다. 거래대금 상위 종목도 섞인 순위라 맨 위의 주도주 숫자와는 다릅니다. 1년 동안 고른 종목이 없던 ${review.empty}개는 뺐습니다. 이 밖에 외국인과 기관이 얼마나 샀는지를 보는 ${review.skipped}개는 지난 자료를 믿을 만큼 되살리지 못해 뺐습니다.`;
-  byId("limitDrop").textContent = `가장 많이 보탠 3종목을 빼면 1년 성적이 ${pct(review.methods[0].year.avg)}에서 ${pct(review.withoutBest["3"])}로 줄어듭니다.`;
+  byId("limitDrop").textContent = `가장 많이 보탠 3종목을 빼면, 잘게 나눠 산 계산으로 1년 성적이 ${pct(review.split.best.avg)}에서 ${pct(review.split.withoutBest["3"])}로 줄어듭니다.`;
   const averages = Object.values(review.averages);
   byId("limitAverage").textContent = `평균을 내는 날수는 다섯 가지 가운데 성적이 가장 높은 값이고, 60일에서 200일까지 바꿔 보면 1년 성적이 ${pct(Math.min(...averages))}에서 ${pct(Math.max(...averages))} 사이입니다.`;
   byId("limitMade").textContent = dayText(review.madeOn);
-}
-
-// The last months and the year can name different winners; say why before someone wonders.
-function recentText({ steady: [best], rules }) {
-  const result = best?.holds[rules.mainHold];
-  if (!result) return "1년보다 짧아 참고로만 봅니다.";
-  return `여기서는 '${strategyName(best.name)}'이 가장 꾸준히 앞섰지만, 목록 평균보다 ${result.netPct > 0 ? "나았다" : "덜 잃었다"}는 뜻이고 1년보다 짧아 참고로만 봅니다.`;
 }
 
 function render([review, board]) {
@@ -204,7 +193,7 @@ function render([review, board]) {
   const { period, rules, accounts } = board;
   const [best] = board.steady;
   const { title, basis } = verdict(board);
-  byId("boardPeriod").textContent = !period.days ? "아직 견줄 기록이 없습니다." : `${dayText(period.firstDate)}부터 ${dayText(period.lastDate)}까지 레이더가 그날그날 남긴 ${period.days}일 기록입니다. ${recentText(board)}`;
+  byId("boardPeriod").textContent = !period.days ? "아직 견줄 기록이 없습니다." : `${dayText(period.firstDate)}부터 ${dayText(period.lastDate)}까지 레이더가 그날그날 남긴 ${period.days}일 기록입니다. 기간이 짧아 지금 따를 방법을 고르는 데는 쓰지 않았습니다.`;
   byId("bestTitle").textContent = title;
   byId("bestBasis").textContent = [basis, best && ruleText(best)].filter(Boolean).join(" ");
   byId("bestHolds").innerHTML = best

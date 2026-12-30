@@ -150,7 +150,8 @@ function failedCodes(payload) {
     .filter(Boolean));
 }
 
-export function buildStrategyCandidates(payload) {
+/** `unmatched` keeps the stocks that pass no strategy at all. */
+export function buildStrategyCandidates(payload, { unmatched = false } = {}) {
   const failed = failedCodes(payload);
   const result = [];
 
@@ -178,7 +179,7 @@ export function buildStrategyCandidates(payload) {
 
       const matches = orderMatches(ALL_STRATEGIES.filter((strategy) => strategyMatches(strategy, feature)));
       const featuredMatches = matches.filter((strategy) => FEATURED_SET.has(strategy.id));
-      if (!matches.length) continue;
+      if (!matches.length && !unmatched) continue;
 
       result.push({
         row,

@@ -5,6 +5,7 @@
 // The highest average is not the answer by itself. One stock that tripled can carry a
 // strategy that loses everywhere else, so a strategy has to pass every check below, at
 // every holding period, before it is called steady.
+import { closeState, nextTradingDay } from "./server/alerts/krx-calendar.mjs";
 import { aboveAverage, followAccount, followHistory, followList } from "./follow-account.js";
 import { marketStatusKey } from "./market-integrity.js";
 import { rowFlags } from "./simulation-integrity-service.js";
@@ -184,14 +185,47 @@ function latestPicks(strategyId, selections, index) {
   return { signalDate: signalDate || null, count: picks.length, ranked: picks.every(({ rank }) => rank !== null), rows };
 }
 
+/**
+ * What the best rule of the one-year review does next: at the open of `orderDate`, and on
+ * `decisionDate`, when the list is read again after the close (`buyDate` is the open after it).
+ */
+export function followPlan(history, follow, trend) {
+  if (!follow) return null;
+  const dashed = (date) => String(date).replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+  const { valuedDate } = follow;
+  const last = dashed(history.lastSession);
+  const left = history.sessionsLeft;
+  // A session that is over the 20 but not recorded yet is the deciding one itself.
+  const decisionDate = left > 0 ? nextTradingDay(last, left) : last > valuedDate ? last : nextTradingDay(last);
+  return {
+    basis: valuedDate,
+    // Without the index close of that day the orders would be made from the day before, and
+    // without the opens of a recorded day its trades are missing and its lists are passed over.
+    ready: !history.opensMissing && ["KOSPI", "KOSDAQ"].every((market) => trend[market] && dashed(trend[market].date) >= valuedDate),
+    orderDate: nextTradingDay(valuedDate),
+    decisionDate,
+    buyDate: nextTradingDay(decisionDate),
+    switchDays: follow.switchDays,
+    markets: Object.fromEntries(["KOSPI", "KOSDAQ"].map((market) => [market, {
+      above: follow.above[market],
+      gapPct: dashed(trend[market]?.date) === valuedDate ? trend[market].gapPct : null,
+      held: follow.rest.holding[market],
+      order: follow.rest.orders[market]
+    }]))
+  };
+}
+
 /** Index levels change all day and live in their own small file, so they join on the way out. */
 export function withMarketMoves({ followHistory: history, ...board }, indexData) {
   // Accounts are valued with the latest prices, which can be a session past the last signal.
   const moves = (startDate) => marketMoves(indexData, startDate, board.period.valuedDate);
+  const trend = marketTrend(indexData);
+  const follow = followAccount(history, settledIndex(indexData), TREND_DAYS);
   return {
     ...board,
-    trend: marketTrend(indexData),
-    follow: followAccount(history, settledIndex(indexData), TREND_DAYS),
+    trend,
+    follow,
+    plan: followPlan(history, follow, trend),
     period: { ...board.period, marketPct: moves(board.period.firstDate) },
     bestAccounts: board.bestAccounts && { ...board.bestAccounts, marketPct: moves(board.bestAccounts.startDate) },
     accounts: { ...board.accounts, marketPct: moves(board.accounts.startDate) }
@@ -201,10 +235,9 @@ export function withMarketMoves({ followHistory: history, ...board }, indexData)
 // The file also takes the unfinished bar of the day. It is a close only if it was fetched
 // after one: 15:40 in Seoul is 06:40 UTC.
 export function settledIndex(indexData) {
-  const at = new Date(indexData?.updatedAt ?? NaN);
-  if (Number.isNaN(at.getTime())) return indexData;
-  const today = new Date(at.getTime() + 9 * 3600_000).toISOString().slice(0, 10).replaceAll("-", "");
-  if (at.toISOString().slice(11, 16) >= "06:40" && at.toISOString().slice(11, 13) < "15") return indexData;
+  const at = closeState(indexData?.updatedAt);
+  if (!at || at.final) return indexData;
+  const today = at.date.replaceAll("-", "");
   return { ...indexData, markets: Object.fromEntries(Object.entries(indexData.markets ?? {}).map(([market, rows]) => [market, rows.filter(({ date }) => date !== today)])) };
 }
 
