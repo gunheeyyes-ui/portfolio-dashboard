@@ -33,6 +33,8 @@ const WORKER_FILE = fileURLToPath(new URL("./tracker-worker.mjs", import.meta.ur
 const WORKER_HEAP_MB = 640;
 // Far above a normal evaluation (about 80 s of KIS pacing plus the file work).
 const JOB_TIMEOUT_MS = 10 * 60 * 1000;
+const EVALUATE_RETRIES = 4;
+const EVALUATE_RETRY_MS = 5 * 60 * 1000;
 
 let rankingMaintenanceRunning = false;
 let strategyMaintenanceRunning = false;
@@ -155,7 +157,7 @@ export function scheduleRankingLiveMaintenance({ payload = null, historyByCode =
 // intraday refresh can never create a snapshot, and a day the server missed is
 // never back-filled. Evaluation reuses the already-loaded price history, so the
 // whole strategy registry costs no additional KIS calls for todays universe.
-export function scheduleStrategyOosMaintenance({ payload = null, historyByCode = null, record = false } = {}) {
+export function scheduleStrategyOosMaintenance({ payload = null, historyByCode = null, record = false, retries = record ? EVALUATE_RETRIES : 0 } = {}) {
   if (record && payload) {
     const recording = enqueue(recordJobs, recordMessage("strategy", payload, historyByCode));
     latestRecord.strategy = recording.then((outcome) => {
@@ -179,7 +181,11 @@ export function scheduleStrategyOosMaintenance({ payload = null, historyByCode =
     .then((result) => {
       if (result.updated) structuredLog("STRATEGY_OOS_EVALUATED", result);
     })
-    .catch(strategyTrackerError)
+    .catch((error) => {
+      strategyTrackerError(error);
+      // One failed price is enough to stop it, and the plan of the day waits for the opens.
+      if (retries > 0) setTimeout(scheduleStrategyOosMaintenance, EVALUATE_RETRY_MS, { retries: retries - 1 }).unref();
+    })
     .finally(() => {
       strategyMaintenanceRunning = false;
     });

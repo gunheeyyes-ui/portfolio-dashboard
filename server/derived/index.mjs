@@ -412,14 +412,13 @@ export function createDerivedStore({
 
   const freshness = (params) => dayBefore(params, ({ request, index, rankOf }) => freshnessFromIndex(index, request, rankOf));
 
-  const previousCandidates = ({ signalDate } = {}) => dayBefore({ signalDate }, async ({ request, pack, index, previousDate, rankOf }) => {
-    const names = await pack.memo("candidate-names");
+  const previousCandidates = ({ signalDate } = {}) => dayBefore({ signalDate }, ({ request, index, previousDate, rankOf }) => {
     return {
       signalDate: request.signalDate,
       previousSignalDate: previousDate,
       rows: Object.entries(index.membership).filter(([, dates]) => dates.includes(previousDate)).map(([key]) => {
         const [market, code] = key.split("|");
-        return { code, market, name: names[key] ?? null, previousLeaderRank: rankOf(market, code) };
+        return { code, market, name: index.names[key] ?? null, previousLeaderRank: rankOf(market, code) };
       })
     };
   });

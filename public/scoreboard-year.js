@@ -1,7 +1,7 @@
 // The one-year answer at the top of scoreboard.html. Numbers come from year-review.json
 // (made by research/year-review, not by the server); only the market state is live.
-import { dayText, escapeHtml, fmtInt, pct as shortPct, pctTone, plainPct, price, stockLink } from "./lib/format.js";
-import { FOLLOW_STATE, METHOD_NAMES, marketName, strategyName } from "./lib/words.js";
+import { dayText, escapeHtml, fmtInt, pct as shortPct, pctTone, plainPct } from "./lib/format.js";
+import { METHOD_NAMES, marketName, strategyName } from "./lib/words.js";
 
 // Columns of figures: always one decimal, so the points line up.
 const pct = (value) => shortPct(value).replace(/^([+-][\d,]+)%$/, "$1.0%");
@@ -9,7 +9,6 @@ const pct = (value) => shortPct(value).replace(/^([+-][\d,]+)%$/, "$1.0%");
 export const START_MONEY = 1000;
 export const BEST = "leaders-rest";
 const REBOUND = "rebound";
-const NEAR_LINE_PCT = 3;
 
 export const money = (returnPct) => Math.round(START_MONEY * (1 + returnPct / 100));
 export const moneyText = (returnPct) => `${fmtInt.format(money(returnPct))}만원`;
@@ -17,42 +16,39 @@ const method = (review, id) => review.methods.find((item) => item.id === id);
 const fullDay = (date) => `${date.slice(0, 4)}년 ${dayText(date)}`;
 export const timesOfHundred = (winPct) => `100번 중 ${Math.round(winPct)}번`;
 
-export function followState(trend, market) {
-  const state = trend?.[market];
-  if (!state) return null;
-  return { ...state, name: state.above ? FOLLOW_STATE.follow : FOLLOW_STATE.rest, near: Math.abs(state.gapPct) < NEAR_LINE_PCT };
-}
-
 const monthNumber = (yearMonth) => Number(yearMonth.slice(4, 6));
-
-export function yearLead(review) {
-  return `${fmtInt.format(START_MONEY)}만원으로 ${fullDay(review.firstBuy)}부터 하루씩 늦춰 ${review.starts}번 시작해 보고, 모두 ${fullDay(review.lastDay)}에 끝냈다고 친 계산입니다. 종목을 갈아탈 때마다 비용을 냈고, 마지막 날 들고 있던 종목은 그날 값으로 쳤습니다.`;
-}
 
 const COUNTS = ["", "첫째", "둘째", "셋째", "넷째", "다섯째", "여섯째"];
 
-/** The heading: the months in which every start won, and lost, most clearly. */
-export function headline(review) {
-  const months = review.startMonths.filter(([, starts]) => starts >= 5);
-  const won = months.filter(([, starts, win]) => win === starts).sort((a, b) => b[4] - a[4])[0];
-  const lost = months.filter(([, starts, , loss]) => loss === starts).sort((a, b) => a[4] - b[4])[0];
-  const said = won && lost ? ` ${monthNumber(won[0])}월에 시작했다면 벌었고, ${monthNumber(lost[0])}월에 시작했다면 잃었습니다.` : "";
-  return `주도주를 사고 내릴 때 쉬어도, 언제 시작했느냐에 달렸습니다.${said}`;
+/** What to know before trusting the method: [name, figure, note]. */
+export function yearFacts(review) {
+  const { year, long } = method(review, BEST);
+  const always = method(review, "leaders").long;
+  return [
+    [`지난 1년, ${fmtInt.format(START_MONEY)}만원으로 했다면`, moneyText(year.avg), `시작한 날 ${review.starts}가지의 평균. ${moneyText(year.min)}에서 ${moneyText(year.max)}까지`],
+    ["1년 뒤 이익이었던 때", timesOfHundred(long.winPct), `2020년부터 계산. 쉬지 않고 계속 샀다면 ${timesOfHundred(always.winPct)}`],
+    ["가장 나빴던 1년", pct(long.worstPct), `2020년부터 계산. 쉬지 않고 계속 샀다면 ${pct(always.worstPct)}`]
+  ];
+}
+
+export function yearFactsHtml(review) {
+  return yearFacts(review).map(([name, figure, note]) => `<div><dt>${escapeHtml(name)}</dt><dd><b>${escapeHtml(figure)}</b><small>${escapeHtml(note)}</small></dd></div>`).join("");
 }
 
 export function yearAnswer(review) {
-  const best = method(review, BEST).year;
   const rebound = method(review, REBOUND).year;
   const place = [...review.methods].sort((a, b) => b.year.avg - a.year.avg).findIndex(({ id }) => id === REBOUND) + 1;
   const flat = Math.abs(rebound.avg) < 5 ? "거의 제자리" : rebound.avg > 0 ? "번 쪽" : "잃은 쪽";
-  return `반등 우선은 1등이 아니었습니다. 1년으로 보면 아래 방법 ${review.methods.length}개 가운데 ${COUNTS[place]}로, ${fmtInt.format(START_MONEY)}만원이 평균 ${moneyText(rebound.avg)}이라 ${flat}였습니다. 가장 나았던 것은 꾸준히 오르는 큰 회사를 10종목씩 사고 시장이 내릴 때 쉬는 방법으로, 평균 ${moneyText(best.avg)}(${moneyText(best.min)}에서 ${moneyText(best.max)} 사이)이었습니다.`
-    + ` 다만 ${fmtInt.format(START_MONEY)}만원으로는 비싼 종목을 한 주도 못 사는 때가 있어, 1주 단위로만 살 수 있는 실제 계좌라면 평균 ${moneyText(review.wholeShares.avg)}(${moneyText(review.wholeShares.min)}에서 ${moneyText(review.wholeShares.max)} 사이)입니다.`;
+  return `${earnedText(review)} 반등 우선은 1등이 아니었습니다. 방법 ${review.methods.length}개 가운데 ${COUNTS[place]}로, 평균 ${moneyText(rebound.avg)}이라 ${flat}였습니다.`;
 }
 
 export function neverSure(review) {
-  const { long } = method(review, BEST);
-  const averages = Object.values(review.averages);
-  return `무조건 버는 방법은 없었습니다. 이 방법도 2020년부터 보면 1년을 채웠을 때 ${timesOfHundred(long.winPct)}만 이익이었고, 가장 나빴던 1년은 ${pct(long.worstPct)}였습니다. 게다가 ${moneyText(method(review, BEST).year.avg)}은 지난 결과를 보고 잘 맞는 기준(${review.averageDays}일 평균)을 고른 값입니다. 기준을 60~200일로 바꾸면 평균 ${moneyText(Math.min(...averages))}에서 ${moneyText(Math.max(...averages))} 사이였습니다.`;
+  const months = review.startMonths.filter(([, starts]) => starts >= 5);
+  const won = months.filter(([, starts, win]) => win === starts).sort((a, b) => b[4] - a[4])[0];
+  const lost = months.filter(([, starts, , loss]) => loss === starts).sort((a, b) => a[4] - b[4])[0];
+  const said = won && lost ? `언제 시작했느냐가 컸습니다. 올해 ${monthNumber(won[0])}월에 시작해 12월 말까지 했다면 모두 벌었지만, ${monthNumber(lost[0])}월에 시작했다면 모두 잃었습니다. ` : "";
+  const [days, worst] = Object.entries(review.averages).sort((a, b) => a[1] - b[1])[0];
+  return `${said}지난 결과를 보고 고른 규칙이라 앞으로는 더 못할 수 있습니다. 평균선을 ${review.averageDays}일에서 ${days}일로만 바꿔도 ${moneyText(worst)}이었습니다.`;
 }
 
 /** The same method, by the month of the first purchase, held to the last day. */
@@ -65,20 +61,29 @@ export function startMonthsHtml(review) {
   }).join("");
 }
 
-export function peakText(review) {
+/** When the money was made, and since when the method sits in cash; the line is flat from there. */
+function earned(review) {
   const values = review.months[BEST];
   const top = values.indexOf(Math.max(...values));
-  const month = monthNumber(review.months.dates[top]);
-  // From here on the line hardly moves: the method sat in cash.
   let still = values.length - 1;
   while (still > 0 && Math.abs(values[still - 1] - values.at(-1)) < 2) still -= 1;
-  const resting = values.length - still > 2 ? ` ${monthNumber(review.months.dates[still])}월 뒤로 선이 평평한 것은 시장이 평균 아래라 거의 다 팔고 현금으로 있었기 때문입니다.` : "";
-  return `번 돈은 거의 다 ${month}월까지 났습니다. ${month}월 말 ${moneyText(values[top])}까지 늘었다가 ${moneyText(values.at(-1))}으로 끝났습니다.${resting}`;
+  const month = (index) => monthNumber(review.months.dates[index]);
+  return { top: values[top], last: values.at(-1), topMonth: month(top), stillMonth: values.length - still > 2 ? month(still) : null };
+}
+
+export function earnedText(review) {
+  const { topMonth, stillMonth } = earned(review);
+  return `번 돈은 거의 다 ${topMonth}월까지 났${stillMonth ? `고, ${stillMonth}월 뒤로는 대부분 현금으로 쉬었습니다` : "습니다"}.`;
+}
+
+export function peakText(review) {
+  const { top, last, topMonth } = earned(review);
+  return `${earnedText(review)} ${topMonth}월 말 ${moneyText(top)}까지 늘었다가 ${moneyText(last)}으로 끝났습니다.`;
 }
 
 export function chanceText(review) {
   const [rest, always] = [BEST, "leaders"].map((id) => method(review, id).long);
-  return `없었습니다. 2020년부터 아무 날에나 시작해 1년씩 따라 한 결과입니다. 보통은 쉬지 않고 계속 산 쪽이 더 벌었고(${pct(always.medianPct)}, 쉬면 ${pct(rest.medianPct)}), 쉬는 쪽은 크게 잃는 일이 적었습니다(가장 나빴던 1년 ${pct(rest.worstPct)}, 쉬지 않으면 ${pct(always.worstPct)}). '가운데 성적'은 결과를 모두 줄 세웠을 때 한가운데 값이고, '가장 크게 빠진 폭'은 7년 내내 따라 했을 때 가장 높았던 금액에서 빠진 폭입니다.`;
+  return `늘 이익이었던 방법은 없었습니다. 2020년부터 아무 날에나 시작해 1년씩 따라 한 결과입니다. 보통은 쉬지 않고 계속 산 쪽이 더 벌었고(${pct(always.medianPct)}, 쉬면 ${pct(rest.medianPct)}), 쉬는 쪽은 크게 잃는 일이 적었습니다(가장 나빴던 1년 ${pct(rest.worstPct)}, 쉬지 않으면 ${pct(always.worstPct)}). '가운데 성적'은 결과를 모두 줄 세웠을 때 한가운데 값이고, '가장 크게 빠진 폭'은 7년 내내 따라 했을 때 가장 높았던 금액에서 빠진 폭입니다.`;
 }
 
 /** Years in which resting came out ahead of holding on. */
@@ -126,14 +131,6 @@ export function monthsHtml(review) {
       <div class="months-names">${labels}</div>
       <div class="months-axis">${dates.map((date) => `<span>${Number(date.slice(4, 6))}월</span>`).join("")}</div>
     </div>`;
-}
-
-export function trendHtml(trend) {
-  return ["KOSPI", "KOSDAQ"].map((market) => {
-    const state = followState(trend, market);
-    if (!state) return `<div><dt>${marketName(market)}</dt><dd>지수 기록이 120일보다 적어 아직 알 수 없습니다.</dd></div>`;
-    return `<div><dt>${marketName(market)}</dt><dd><b>${state.name}</b><small>${dayText(state.date)} ${fmtInt.format(state.close)}, 120일 평균 ${fmtInt.format(state.average)}보다 ${plainPct(Math.abs(state.gapPct))} ${state.above ? "위" : "아래"}${state.changed ? ". 이번에 바뀌었습니다" : ""}${state.near ? ". 경계에 가까워 곧 바뀔 수 있습니다" : ""}</small></dd></div>`;
-  }).join("");
 }
 
 export function barsHtml(review) {
@@ -218,25 +215,8 @@ export function wideText(review) {
 
 /** The chosen method was not the highest number: fewer stocks scored more, by more luck. */
 export function higherText(review) {
-  const own = method(review, BEST).year.avg;
+  const own = review.split.best.avg;
   const higher = review.strategies.filter(({ rest }) => rest.avg > own).slice(0, 3);
-  const said = [review.coreRest.avg > own && `핵심 후보 ${pct(review.coreRest.avg)}`, ...higher.map(({ name, rest }) => `${strategyName(name)} ${pct(rest.avg)}`)].filter(Boolean);
+  const said = [review.split.coreRest.avg > own && `핵심 후보 ${pct(review.split.coreRest.avg)}`, ...higher.map(({ name, rest }) => `${strategyName(name)} ${pct(rest.avg)}`)].filter(Boolean);
   return said.length ? `시장이 내릴 때 쉬면서 더 적은 종목만 샀다면 더 높기도 했습니다(${said.join(", ")}). 종목이 적을수록 한두 종목의 운에 좌우돼 10종목으로 잡았습니다.` : "";
-}
-
-export function followedText(followed, trend) {
-  if (!followed?.signalDate) return "";
-  const states = ["KOSPI", "KOSDAQ"].map((market) => [market, followState(trend, market)]).filter(([, state]) => state);
-  const resting = states.filter(([, state]) => !state.above).map(([market]) => marketName(market));
-  const now = !resting.length ? "" : resting.length === 2 ? " 두 시장 모두 쉬는 구간이라 이 방법대로면 지금은 사지 않습니다." : ` ${resting[0]}는 쉬는 구간이라 이 방법대로면 지금은 사지 않습니다.`;
-  return `${dayText(followed.signalDate)} 마감 기준입니다.${now} 주도주 화면에는 거래대금 상위 종목도 섞여 있어 순서가 다릅니다.`;
-}
-
-export function followedHtml(followed, trend) {
-  if (!followed?.rows.length) return '<p class="empty">마지막 마감에 고른 종목이 없습니다.</p>';
-  return ["KOSPI", "KOSDAQ"].map((market) => {
-    const state = followState(trend, market);
-    const rows = followed.rows.filter((row) => row.market === market);
-    return `<div><h3>${marketName(market)}${state ? ` <span class="chip">${state.name}</span>` : ""}</h3><ol>${rows.map((row, position) => `<li><span>${position + 1}</span>${stockLink(row)}<span>${price(row.price)}</span></li>`).join("") || "<li>없음</li>"}</ol></div>`;
-  }).join("");
 }

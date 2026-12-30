@@ -1,32 +1,63 @@
 /* index.html only. Shared parts are in /ui.css. */
 
+/* ---------- 오늘 할 일 ---------- */
+.today { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--s-4) var(--s-6); padding: var(--s-5); }
+.today-now { display: grid; align-content: start; gap: var(--s-4); }
+.today-by, .today-note, .picks-why { color: var(--ink-2); }
+.today-reason { margin-top: calc(var(--s-2) * -1); }
+.today-by b { color: var(--ink); }
+.today-markets { display: grid; gap: var(--s-2); min-height: 84px; }
+.today-markets > div { display: grid; grid-template-columns: 5ch max-content minmax(0, 1fr); align-items: baseline; gap: 0 var(--s-3); }
+.today-markets dd { display: contents; }
+.today-markets dt { font-weight: 600; }
+.today-markets dd > b { min-width: 104px; padding: 2px 10px; border: 1px solid var(--line-strong); border-radius: 99px; font-size: var(--t-sm); font-weight: 600; text-align: center; }
+.today-markets .follow dd > b { background: var(--solid); border-color: var(--solid); color: var(--on-solid); }
+.today-markets span { color: var(--ink-2); font-size: var(--t-sm); }
+/* A line of days: the first one is next. */
+.today-steps { display: grid; align-content: start; min-height: 146px; margin: 0; padding: 0; list-style: none; }
+.today-steps li { position: relative; display: grid; gap: 2px; padding: 0 0 var(--s-4) 26px; }
+.today-steps li::before { content: ""; position: absolute; left: 0; top: 5px; width: 12px; height: 12px; border: 2px solid var(--ink-3); border-radius: 50%; background: var(--surface); }
+.today-steps li:first-child::before { border-color: var(--ink); background: var(--ink); }
+.today-steps li:not(:last-child)::after { content: ""; position: absolute; left: 5px; top: 21px; bottom: -5px; width: 2px; background: var(--line-strong); }
+.today-steps span { color: var(--ink-2); }
+.today-note { grid-column: 1 / -1; padding-top: var(--s-3); border-top: 1px solid var(--line); font-size: var(--t-sm); text-wrap: pretty; }
+.picks-why { max-width: 110ch; min-height: 2lh; margin-top: var(--s-4); font-size: var(--t-sm); text-wrap: pretty; }
+.picks-why a { white-space: nowrap; }
+#picks { margin-top: var(--s-5); }
+@media (max-width: 1080px) { .today { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .today { gap: var(--s-4); padding: var(--s-4) var(--gutter); }
+  .picks-why { min-height: 6lh; padding-inline: var(--gutter); }
+  .picks-why a { display: inline-block; margin: -10px 0; padding: 10px 0; }
+}
+
 /* ---------- 먼저 볼 종목: list beside its detail view ---------- */
 .picks-summary { display: flex; flex-wrap: wrap; gap: 0 var(--s-4); margin-top: var(--s-1); color: var(--ink-2); }
 .picks-summary b { color: var(--ink); }
 .picks-summary b.up { color: var(--up); }
 .picks-summary b.down { color: var(--down); }
 
-/* Room for its lines before the answer arrives. */
-.best-line { min-height: calc(var(--lines, 2) * 1.55em); margin-top: var(--s-3); }
-@media (max-width: 1080px) { .best-line { --lines: 3; } }
-@media (max-width: 760px) { .best-line { --lines: 5; padding: 0 var(--gutter); }
-  .best-line a { display: inline-block; margin: -10px 0; padding: 10px 0; } }
-.best-line a { white-space: nowrap; }
-
 #picksStale { margin-top: var(--s-3); }
 .picks-layout { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: var(--s-4); align-items: start; margin-top: var(--s-4); }
 .picks-layout:has(> .picks-side[hidden]) { grid-template-columns: minmax(0, 1fr); }
 
 /* --shortlist-rows comes from the last visit, so the list opens at its final height. */
-.picks-list { --pick-h: 49px; container-type: inline-size; min-height: calc(var(--shortlist-rows, 16) * var(--pick-h)); overflow: hidden; }
+.picks-list { --pick-h: 49px; container-type: inline-size; min-height: calc(var(--shortlist-rows, 20) * var(--pick-h) + 2 * 68px); overflow: hidden; }
 .picks-list.failed { min-height: 0; }
 .picks-list > li + li { border-top: 1px solid var(--line); }
-.picks-group { padding: var(--s-2) var(--s-4); background: var(--sunken); color: var(--ink-2); font-size: var(--t-sm); }
+.picks-group { padding: var(--s-3) var(--s-4); background: var(--sunken); }
+.picks-group h3 { font-size: var(--t-lg); }
+.picks-group .chip { font-weight: 400; vertical-align: 2px; }
+.picks-group p { color: var(--ink-2); font-size: var(--t-sm); }
+
+.picks-more { padding: 0; background: none; border: 0; font: inherit; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
+.picks-more::after { content: " 보기"; }
+.picks-more[aria-expanded="true"]::after { content: " 접기"; }
+.picks-list > li[hidden] { display: none; }
 
 .pick {
   display: grid;
-  grid-template-columns: 20px 150px 68px minmax(0, 1fr) 62px 84px 64px 76px;
-  grid-template-areas: "no name verdict why ai price change days";
+  grid-template-columns: 24px 190px minmax(0, 1fr) 96px 72px;
   gap: 0 var(--s-3);
   align-items: center;
   width: 100%;
@@ -39,21 +70,13 @@
 .pick:hover, .pick[aria-expanded="true"] { background: var(--sunken); }
 .pick[aria-expanded="true"] { box-shadow: inset 3px 0 var(--ink); }
 .pick:focus-visible { outline-offset: -2px; }
-.no-ai .pick { grid-template-columns: 20px 150px 68px minmax(0, 1fr) 0 84px 64px 76px; }
-.pick-no { grid-area: no; color: var(--ink-2); font-size: var(--t-sm); }
-/* One line: its two parts are cells of their own. */
-.pick-head { display: contents; }
-.pick-name { grid-area: name; }
-.pick-verdict { grid-area: verdict; font-size: var(--t-sm); }
-.pick small { color: var(--ink-2); font-size: var(--t-xs); }
-.pick-ai { grid-area: ai; color: var(--ink-2); font-size: var(--t-xs); text-align: right; }
-.pick-why { grid-area: why; color: var(--ink-2); font-size: var(--t-sm); }
-.pick-price { grid-area: price; text-align: right; white-space: nowrap; }
-.pick-change { grid-area: change; text-align: right; font-size: var(--t-lg); font-weight: 600; white-space: nowrap; }
-.pick-3d { grid-area: days; text-align: right; font-size: var(--t-sm); white-space: nowrap; }
+.pick-no { color: var(--ink-2); font-size: var(--t-sm); }
+.pick-why { color: var(--ink-2); font-size: var(--t-sm); }
+.pick-price { text-align: right; white-space: nowrap; }
+.pick-change { text-align: right; font-size: var(--t-lg); font-weight: 600; white-space: nowrap; }
 
 /* ---------- detail view ---------- */
-.picks-side { --side-h: calc(100dvh - var(--bar-h) - var(--s-6)); position: sticky; top: calc(var(--bar-h) + var(--s-4)); min-height: min(800px, var(--side-h)); max-height: var(--side-h); overflow-y: auto; scrollbar-width: thin; }
+.picks-side { --side-h: calc(100dvh - var(--bar-h) - var(--s-6)); position: sticky; top: calc(var(--bar-h) + var(--s-4)); min-height: min(300px, var(--side-h)); max-height: var(--side-h); overflow-y: auto; scrollbar-width: thin; }
 .pick-detail { display: grid; gap: var(--s-4); padding: var(--s-4) var(--s-5) var(--s-5); }
 .pick-detail h3 { margin-bottom: var(--s-1); font-size: var(--t-md); }
 .pick-detail h3 :is(.muted, small) { font-weight: 400; }
@@ -64,6 +87,10 @@
 .detail-why { display: grid; gap: 2px; }
 .detail-why li { padding-left: 14px; text-indent: -14px; }
 .detail-why li::before { content: "•"; display: inline-block; width: 14px; text-indent: 0; color: var(--ink-3); }
+.detail-more > * + * { margin-top: var(--s-3); }
+.detail-more > summary { min-height: 40px; align-content: center; cursor: pointer; font-weight: 600; }
+[data-slot="detail-ai"]:empty { display: none; }
+.ex-status { padding: 0 var(--s-5) var(--s-3); color: var(--ink-2); font-size: var(--t-sm); }
 .detail-meters > div { display: grid; grid-template-columns: 140px minmax(0, 1fr); align-items: center; padding: 2px 0; }
 .detail-meters dd { display: flex; align-items: center; justify-content: flex-end; gap: var(--s-3); }
 .detail-meters b { flex: 0 0 4ch; text-align: right; }
@@ -78,29 +105,13 @@
 .picks-help { margin-top: var(--s-2); }
 
 /* Too narrow for one line per stock: name over reason, figures on the right. */
-@container (max-width: 919px) {
-  .pick, .no-ai .pick {
-    grid-template-columns: 20px minmax(0, 1fr) max-content;
-    grid-template-areas: "no head change" ". why price" ". why ai";
-    align-items: baseline;
-    align-content: center;
-  }
-  .pick-head { grid-area: head; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); }
-  /* The detail view has the 3-day move; without AI there is room for it here. */
-  .pick-3d { display: none; }
-  .no-ai .pick-3d { display: block; grid-area: ai; }
-}
-
-@container (min-width: 560px) and (max-width: 919px) {
-  .pick, .no-ai .pick {
-    grid-template-columns: 20px minmax(0, 1fr) max-content 84px;
-    grid-template-areas: "no head price change" ". why days ai";
-  }
-  .pick-3d, .no-ai .pick-3d { display: block; grid-area: days; }
-}
-/* The same two-line rows, as height to reserve before the list is there. */
-@media (min-width: 1081px) and (max-width: 1420px), (min-width: 761px) and (max-width: 975px) {
-  .picks-list { --pick-h: 63px; }
+@container (max-width: 640px) {
+  .pick { grid-template-columns: 24px minmax(0, 1fr) max-content; grid-template-areas: "no name change" ". why price"; align-items: baseline; align-content: center; }
+  .pick-no { grid-area: no; }
+  .pick-name { grid-area: name; }
+  .pick-why { grid-area: why; }
+  .pick-price { grid-area: price; }
+  .pick-change { grid-area: change; }
 }
 
 @media (max-width: 1080px) {
@@ -111,13 +122,12 @@
   .pick-detail .detail-head { display: none; }
 }
 @media (max-width: 760px) {
-  .picks-list { --pick-h: 88px; }
+  .picks-list { --pick-h: 63px; }
   .picks-layout { margin-top: var(--s-3); }
   .picks-summary > :first-child { flex-basis: 100%; }
-  .picks-summary { gap: 0 var(--s-2); min-height: 3lh; font-size: var(--t-sm); }
+  .picks-summary { gap: 0 var(--s-2); min-height: 2lh; font-size: var(--t-sm); }
   /* A finger needs 40px; the text keeps its line. */
-  .picks-summary a { display: inline-block; padding-block: 10px; margin-block: -10px; }
-  .picks-summary:empty { min-height: 0; }
+    .picks-summary:empty { min-height: 0; }
   .pick-detail { padding-left: var(--s-4); }
   .picks-help { padding: 0 var(--gutter); }
 }

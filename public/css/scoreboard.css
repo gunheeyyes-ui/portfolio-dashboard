@@ -5,27 +5,30 @@
 .verdict .tbl.holds :is(th, td):last-child { padding-right: 0; }
 .holds td { font-size: var(--t-md); white-space: nowrap; }
 
-.board-half { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); align-items: stretch; }
+/* What to know before trusting the method: three figures, nothing else at this size. */
+.year-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3) var(--s-5); }
+.year-facts > div + div { padding-left: var(--s-5); border-left: 1px solid var(--line); }
+.year-facts dt { color: var(--ink-2); font-size: var(--t-sm); }
+.year-facts b { display: block; font-size: var(--t-2xl, 28px); line-height: 1.4; }
+.year-facts small { color: var(--ink-2); font-size: var(--t-sm); }
+
+.more { margin-top: var(--s-4); font-size: var(--t-lg); }
+.fold-note { padding: 0 var(--s-5) var(--s-4); }
+.fold-note .basis { max-width: 110ch; color: var(--ink-2); font-size: var(--t-sm); text-wrap: pretty; }
 
 /* Room for the text and rows while they load, so nothing below moves. */
-#yearAnswer { min-height: 6.2em; }
-.panel-head p, .steps li, .points li, .trend small { text-wrap: pretty; }
-#trend { min-height: 132px; }
+#yearFacts { min-height: 88px; }
+#yearAnswer { min-height: 1.6em; }
+#yearTitle { --lines-mid: 1; }
+.page-head .lead { max-width: 110ch; text-wrap: pretty; }
+.panel-head p, .steps li, .points li { text-wrap: pretty; }
 #bars { min-height: 372px; }
-#followed { min-height: 353px; }
-.no-data :is(#yearAnswer, #trend, #bars, #followed) { min-height: 0; }
-
-.trend > div { display: flex; gap: var(--s-4); padding: var(--s-3) 0; border-top: 1px solid var(--line); }
-.trend > div:first-child { border-top: 0; padding-top: 0; }
-.trend dt { flex: none; width: 4em; color: var(--ink-2); }
-.trend b { font-size: var(--t-lg); }
-.trend small { display: block; color: var(--ink-2); font-size: var(--t-sm); }
-.basis.small { color: var(--ink-2); font-size: var(--t-sm); }
+.no-data :is(#yearFacts, #yearAnswer, #bars) { min-height: 0; }
 
 /* What 1,000만원 became: the bar grows from the money put in, the thin line spans the
    worst and best starting day. The amounts beside it say the same thing. */
 .won-rows { padding: 0 var(--s-5) var(--s-4); }
-.won-row { display: grid; grid-template-columns: 300px minmax(0, 1fr) 168px; align-items: center; gap: var(--s-4); min-height: 60px; border-top: 1px solid var(--line); }
+.won-row { display: grid; grid-template-columns: 300px minmax(0, 1fr) 168px; align-items: center; gap: var(--s-4); min-height: 60px; padding-block: var(--s-2); border-top: 1px solid var(--line); }
 .won-row:first-child { border-top: 0; }
 .won-row small { display: block; color: var(--ink-2); font-size: var(--t-xs); }
 .won { text-align: right; white-space: nowrap; }
@@ -56,11 +59,10 @@
 .months-axis span { flex: 1; text-align: right; white-space: nowrap; }
 
 .tbl tr.best td { background: var(--sunken); }
-/* Stacked cards: one background for the whole card, and four figures in even columns. */
 .months-plot { position: relative; }
 .months-plot .mark { position: absolute; transform: translateY(-100%); padding-bottom: 3px; color: var(--ink-2); font-size: var(--t-xs); white-space: nowrap; }
 .months-plot .mark.start { transform: none; padding: 3px 0 0; }
-.months-plot .mark.peak { transform: translate(-50%, -100%); color: var(--ink); }
+.months-plot .mark.peak { transform: translate(-50%, 8px); padding: 0 4px; background: var(--surface); color: var(--ink); }
 
 .steps { counter-reset: step; }
 .steps li { display: flex; gap: var(--s-3); padding: var(--s-3) 0; border-top: 1px solid var(--line); counter-increment: step; }
@@ -110,9 +112,9 @@
 .tbl tr.few td { color: var(--ink-2); }
 
 @media (max-width: 1080px) {
-  .board-top, .board-half { grid-template-columns: minmax(0, 1fr); }
-  .won-row { grid-template-columns: 220px minmax(0, 1fr) 150px; }
-  .won-rows { padding-inline: var(--gutter); }
+  .board-top { grid-template-columns: minmax(0, 1fr); }
+  .won-row { grid-template-columns: 260px minmax(0, 1fr) 150px; }
+  /* Stacked cards: one background for the whole card, and four figures in even columns. */
   .tbl.stack tr.best { background: var(--sunken); }
   .tbl.stack tr.best td { background: none; }
   .tbl.stack.fours tr { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -120,8 +122,17 @@
 }
 
 @media (max-width: 760px) {
-  .board-top, .board-half { gap: var(--s-3); }
-  #yearAnswer { min-height: 13.95em; }
+  .board-top { gap: var(--s-3); }
+  .year-facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .year-facts > div { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: baseline; padding: var(--s-3) 0; }
+  .year-facts > div + div { padding-left: 0; border-left: 0; border-top: 1px solid var(--line); }
+  .year-facts dd { display: contents; }
+  .year-facts dt { color: var(--ink); font-size: inherit; }
+  .year-facts b { font-size: var(--t-xl); }
+  .year-facts small { grid-column: 1 / -1; }
+  #yearFacts { min-height: 230px; }
+  #yearAnswer { min-height: 4.8em; }
+  .fold-note, .more { padding-inline: var(--gutter); }
   #bars { min-height: 560px; }
   .won-row { grid-template-columns: minmax(0, 1fr) max-content; gap: var(--s-1) var(--s-3); padding: var(--s-3) 0; }
   .months { grid-template-columns: minmax(0, 1fr); }
@@ -135,6 +146,9 @@
   .won-track .fill { inset-block: 3px; }
   .won-track .zero { inset-block: -2px; }
   .tbl.stack.fours tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .won-rows { padding-inline: var(--gutter); }
+  .record-picks { padding: var(--s-4) var(--gutter); }
+  .starts td { white-space: normal; }
   .years { font-size: var(--t-xs); }
   .years :is(th, td) { padding-inline: 4px; }
   .years th { white-space: normal; }

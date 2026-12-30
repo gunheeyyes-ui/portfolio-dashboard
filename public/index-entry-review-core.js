@@ -1,8 +1,8 @@
 // Markup of the home shortlist (먼저 볼 종목). Selection lives in home-candidates.js.
-import { freshnessCounts, freshnessView, rankDetail, rankText } from "./home-candidate-freshness.js";
+import { freshnessCounts, freshnessView, rankDetail } from "./home-candidate-freshness.js";
 import { dayText, escapeHtml, finite, fmtInt, momentText, naverStockUrl, price, toneClass } from "./lib/format.js";
-import { allRows } from "./lib/market-data.js";
-import { marketName, plainWords, reboundState, reboundStep, SIGNAL_NAMES } from "./lib/words.js";
+import { FOLLOW_STATE, marketName, plainWords, reboundState, reboundStep, SIGNAL_NAMES } from "./lib/words.js";
+import { listNote } from "./today-plan.js";
 
 const ABOVE_VWAP = "당일 평균가보다 위";
 const ABOVE_VWAP_AND_MA5 = "당일 평균가와 5일선보다 위";
@@ -84,52 +84,48 @@ function verdictHtml(verdict) {
     : `<span class="muted">${escapeHtml(verdict.label)}</span>`;
 }
 
-function strategyText(row) {
-  return `전략 ${row.strategyCount}개 통과`;
-}
+const cautionChip = (text) => `<span class="chip caution">${escapeHtml(text)}</span> `;
 
-// Only the timing verdict holds this stock back: say it, or the row reads as a go.
-function timingWarning(row) {
-  if (row.timing?.tone !== "caution" || row.verdict?.tone === "caution") return "";
-  return `<span class="chip caution">진입 타이밍 ${escapeHtml(row.timing.label)}</span> `;
-}
-
+/** One short line: what changed, and what the exchange warns of. */
 export function reasonHtml(row, item, meta) {
   const fresh = freshnessView(item, meta);
-  const text = [rankText(row, item), strategyText(row), fresh.text].filter(Boolean).join(", ");
-  return (row.quoteFailed ? '<span class="chip caution">이전 가격</span> ' : "")
-    + timingWarning(row)
+  return (row.quoteFailed ? cautionChip("이전 가격") : "")
+    + (row.marks ?? []).map(cautionChip).join("")
+    + (row.unchecked ? '<span class="chip">거래소 지정 확인 전</span> ' : "")
     + (fresh.chip ? `<span class="chip">${fresh.chip}</span> ` : "")
-    + escapeHtml(text);
+    + escapeHtml(fresh.text ?? "");
 }
 
-// data-slot elements are filled in place once freshness and AI answers arrive,
-// so late data never re-renders or moves a row.
-export function renderShortlistRow(row, index = 0) {
+// The data-slot element is filled in place once freshness arrives, so late data never
+// re-renders or moves a row.
+export function renderShortlistRow(row, resting = false) {
   const change = move(row.changeRate);
   return `
-    <li data-code="${escapeHtml(row.code)}">
+    <li data-code="${escapeHtml(row.code)}"${resting ? ' class="rest-row"' : ""}>
       <button class="pick" type="button" aria-expanded="false" aria-controls="pickDetail">
-        <span class="pick-no">${index + 1}</span>
-        <span class="pick-head">
-          <b class="pick-name">${escapeHtml(row.name)}</b>
-          <span class="pick-verdict"><span class="sr-only">진입판정 </span>${verdictHtml(row.verdict)}</span>
-        </span>
+        <span class="pick-no">${row.position}</span>
+        <b class="pick-name">${escapeHtml(row.name)}</b>
         <span class="pick-why" data-slot="why">${reasonHtml(row)}</span>
-        <span class="pick-ai" data-slot="ai"></span>
         <span class="pick-price">${price(row.price)}</span>
         <span class="pick-change ${change.tone}"><span class="sr-only">오늘 </span>${change.text}</span>
-        <span class="pick-3d"><small>3일</small> ${moveHtml(row.changeRate3d)}</span>
       </button>
     </li>`;
 }
 
-// 핵심 always sorts before 강한, so one divider is enough.
-export function renderShortlist(rows) {
-  const firstStrong = rows.findIndex((row) => !row.coreCandidate);
-  return rows.map((row, index) =>
-    (index === firstStrong ? '<li class="picks-group">여기부터 강한 후보: 주도 등급 A, 상대강도 80 이상</li>' : "")
-    + renderShortlistRow(row, index)).join("");
+/** The two markets one after the other, each under what the method does with it. */
+export function renderShortlist(rows, plan = null, states = plan?.markets) {
+  const above = (market) => states?.[market]?.above;
+  // With both at rest there is nothing better to show, so nothing is folded.
+  const folds = (market) => above(market) === false && Object.values(states).some((state) => state?.above);
+  return rows.map((row, index) => {
+    const { market } = row;
+    const line = renderShortlistRow(row, folds(market));
+    if (index && rows[index - 1].market === market) return line;
+    const count = rows.filter((item) => item.market === market).length;
+    const state = typeof above(market) === "boolean" ? `<span class="chip${above(market) ? " strong" : ""}">${above(market) ? FOLLOW_STATE.follow : FOLLOW_STATE.rest}</span>` : "";
+    const name = `${marketName(market)} ${count}종목`;
+    return `<li class="picks-group"><h3>${folds(market) ? `<button class="picks-more" type="button" aria-expanded="false">${name}</button>` : name} ${state}</h3><p>${escapeHtml(listNote(plan, market, above(market)))}</p></li>${line}`;
+  }).join("");
 }
 
 export function messageRow(text) {
@@ -138,14 +134,18 @@ export function messageRow(text) {
 
 /* ---------- detail view ---------- */
 
-export function whyHtml(row, item, meta) {
+/** What other pages and rules say of the stock, folded in the detail view. */
+export function otherRanksHtml(row, item) {
   const axes = (row.axisLabels ?? []).map(plainWords).join(", ");
+  return [rankDetail(row, item), `전략 ${row.strategyCount}개, 계열 ${row.axisCount}개 통과${axes ? `: ${axes}` : ""}`]
+    .filter(Boolean).map((line) => `<li>${escapeHtml(line)}</li>`).join("");
+}
+
+export function whyHtml(row, item, meta) {
   return [
-    row.coreCandidate
-      ? "핵심 후보: 시총 100위 안, 주도 순위 10위 안, 전략 5개 이상 통과"
-      : "강한 후보: 주도 등급 A, 상대강도 80 이상",
-    rankDetail(row, item),
-    `전략 ${row.strategyCount}개, 계열 ${row.axisCount}개 통과${axes ? `: ${axes}` : ""}`,
+    `${marketName(row.market)} 시총 100위 안에서 주도 순위 ${row.position}번째`,
+    finite(row.changeRate3d) ? `최근 3일 ${move(row.changeRate3d).text}` : "",
+    row.marks?.length ? `거래소 지정: ${row.marks.join(", ")}` : row.unchecked ? "거래소 지정 여부는 아직 확인 전" : "",
     freshnessView(item, meta).detail
   ].filter(Boolean).map((line) => `<li>${escapeHtml(line)}</li>`).join("");
 }
@@ -187,7 +187,7 @@ function notesHtml(row) {
     // The verdict says the same with the 5-day line added.
     .filter((note, _, all) => note !== ABOVE_VWAP || !all.includes(ABOVE_VWAP_AND_MA5));
   if (!row.verdict && !verdict && !notes.length) return "";
-  return `<section><h3>진입판정 ${verdictHtml(row.verdict)}</h3>
+  return `<section><h3>진입판정 ${verdictHtml(row.verdict)} <small>모의투자가 쓰는 다른 기준</small></h3>
     ${verdict ? `<p>${escapeHtml(verdict)}</p>` : ""}
     ${notes.length ? `<p class="muted">${escapeHtml(notes.join(", "))}</p>` : ""}</section>`;
 }
@@ -202,6 +202,9 @@ export function renderDetail(row, { item, meta, aiHtml = "" } = {}) {
       ${row.quoteFailed ? '<p class="warn-text">이번 가격 갱신에 실패해 앞서 받은 가격입니다.</p>' : ""}
     </header>
     <section><h3>왜 올라왔나</h3><ul class="detail-why" data-slot="detail-why">${whyHtml(row, item, meta)}</ul></section>
+    <details class="detail-more"><summary>다른 기준으로 본 점수</summary>
+    <p class="muted">위의 방법에는 쓰지 않는 수치입니다. 서로 다른 말을 하기도 합니다.</p>
+    <ul class="detail-why" data-slot="detail-ranks">${otherRanksHtml(row, item)}</ul>
     ${notesHtml(row)}
     <section><h3>핵심 수치</h3>
       <dl class="detail-meters">
@@ -226,6 +229,7 @@ export function renderDetail(row, { item, meta, aiHtml = "" } = {}) {
         ${pair("스탁이지", stockEasyText(row))}
       </dl>
     </section>
+    </details>
     <section data-slot="detail-ai">${aiHtml}</section>
     <a class="btn" href="${naverStockUrl(row.code)}" target="_blank" rel="noopener noreferrer">네이버 증권에서 보기</a>`;
 }
@@ -243,17 +247,8 @@ export function basisText(payload) {
   return mode === "EOD_FULL" ? `${day} 마감 기준` : `${day} 기준`;
 }
 
-// The list holds only a part of the market, so its 0 must not read as "nothing today".
-function passedHtml(rows, payload) {
-  const passed = rows.filter((row) => row.verdict?.tone === "strong").length;
-  const total = allRows(payload).filter((row) => row.simCategory?.actionable).length;
-  const whole = total ? `<a href="#explorer">시장 전체 ${total}종목</a>` : "";
-  if (!rows.length) return whole && `<span>진입판정 통과 ${whole}</span>`;
-  return `<span>${rows.length}종목 중 진입판정 통과 <b>${passed}</b>${whole ? `, ${whole}` : ""}</span>`;
-}
-
 export function summaryHtml(rows, payload, freshness) {
-  const basis = `<span>${escapeHtml(basisText(payload))}</span>${passedHtml(rows, payload)}`;
+  const basis = `<span>${escapeHtml(basisText(payload))}</span>`;
   if (!rows.length) return basis;
   const tones = rows.map((row) => move(row.changeRate).tone);
   const count = (tone) => tones.filter((item) => item === tone).length;

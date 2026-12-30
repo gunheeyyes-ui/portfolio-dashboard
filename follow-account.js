@@ -47,6 +47,7 @@ function basisChange(before, after, sessions = 1) {
  * note says OLD when even they are from before.
  */
 const EVALUATED_DAYS = 21;
+const OPENS_CHECKED_DAYS = 5;
 const OLD = 1;
 const HALTED = 2;
 const short = (value) => (value ? Number(value.toPrecision(6)) : null);
@@ -133,6 +134,12 @@ export function followHistory(records = [], sessions = [], switchDays = FOLLOW_S
     if (lists.every(usable)) switches.push({ day, lists: Object.fromEntries(MARKETS.map((market, index) => [market, lists[index].map(({ code }) => code)])) });
   });
 
+  // The opens of a day are written by the evaluation of the next evening, which can fail.
+  const opensMissing = days.slice(-1 - OPENS_CHECKED_DAYS, -1).some((date) => MARKETS.some((market) => {
+    const list = followList(byDay.get(date), market);
+    return list.length > 0 && !list.some((row) => positive(row.entryOpen));
+  }));
+
   // Prices from the first day a stock is listed until the switch that drops it.
   const range = new Map();
   switches.forEach(({ day, lists }, index) => MARKETS.forEach((market) => lists[market].forEach((code) => {
@@ -149,8 +156,11 @@ export function followHistory(records = [], sessions = [], switchDays = FOLLOW_S
   const lastSwitch = switches.at(-1);
   const at = (item) => position.get(compact(days[item.day]));
   return {
-    days, switches, prices,
+    days, switches, prices, opensMissing,
+    lastSession: calendar.at(-1) ?? null,
     sessions: lastSwitch ? calendar.length - at(switches[0]) : 0,
+    // Zero or less: the session is here, its list is not recorded yet.
+    sessionsLeft: lastSwitch ? switchDays - (calendar.length - 1 - at(lastSwitch)) : null,
     daysToSwitch: lastSwitch ? Math.max(1, switchDays - (calendar.length - 1 - at(lastSwitch))) : null
   };
 }
@@ -245,12 +255,20 @@ function runAccount({ days, switches, prices }, mayBuy, mustSell) {
   }
 
   const lastDay = days.length - 1;
+  const order = (market) => {
+    const { held, leaving } = halves[market];
+    if (switchOn.has(lastDay)) return mayBuy(market, lastDay) ? (held.size ? "SWITCH" : "BUY") : held.size ? "SELL" : "NONE";
+    if (!held.size) return "NONE";
+    return leaving || mustSell(market, lastDay) ? "SELL" : "KEEP";
+  };
   const oldPrices = MARKETS.reduce((count, market) => count + [...halves[market].held.keys()].filter((code) => quote(market, code, lastDay).note === OLD).length, 0);
   return {
     returnPct: round((equity.at(-1) - 1) * 100),
     maxDrawdownPct: round(drawdown(equity)),
     bought,
     oldPrices,
+    // What the rule does at the next open.
+    orders: Object.fromEntries(MARKETS.map((market) => [market, order(market)])),
     holding: Object.fromEntries(MARKETS.map((market) => [market, halves[market].held.size > 0]))
   };
 }
@@ -279,6 +297,7 @@ export function followAccount(history, indexData, trendDays) {
     sessions,
     switchDays: FOLLOW_SWITCH_DAYS,
     daysToSwitch,
+    above: Object.fromEntries(MARKETS.map((market) => [market, stateOn(market, days.length - 1)])),
     rest: runAccount(history, stateOn, fellSince),
     always: runAccount(history, () => true, () => false),
     index: { KOSPI: indexMove("KOSPI"), KOSDAQ: indexMove("KOSDAQ") }

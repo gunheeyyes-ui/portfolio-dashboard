@@ -1,5 +1,6 @@
-// Which stocks of the latest signal date need a market-status check before a
-// paper entry. Shared by the derived worker and the collector's own fallback.
+// Which stocks of the latest signal date need a market-status check: those a paper
+// account may enter, and the list on the home page. Shared by the derived worker and the collector's own fallback.
+import { followList } from "../../follow-account.js";
 import { marketStatusKey } from "../../market-integrity.js";
 
 const PAPER_SELECTION_IDS = new Set(["ACTIONABLE_ALL", "TIMING_TOP10", "RANKING_V2_TOP10", "LEADER_TOP10", "SCOUT_TOP10", "CAFE", "MTT"]);
@@ -35,7 +36,7 @@ export function createStatusCandidateCollector() {
   return {
     addRecord(row) {
       if (!row?.signalDate || !advance(row.signalDate)) return;
-      rows.push({ signalDate: row.signalDate, market: row.market, code: row.code, name: row.name, derived: derivedPaperCandidate(row) });
+      rows.push({ signalDate: row.signalDate, market: row.market, code: row.code, name: row.name, factors: row.factors, derived: derivedPaperCandidate(row) });
     },
     // Feed every record first: a selection never advances the date.
     addSelection(selection) {
@@ -44,12 +45,13 @@ export function createStatusCandidateCollector() {
     },
     result() {
       const wanted = new Set(selected);
-      for (const row of rows) if (row.derived) wanted.add(marketStatusKey(row.signalDate, row.market, row.code));
+      const home = ["KOSPI", "KOSDAQ"].flatMap((market) => followList(rows, market));
+      for (const row of [...rows.filter((item) => item.derived), ...home]) wanted.add(marketStatusKey(row.signalDate, row.market, row.code));
       return {
         signalDate,
         rows: rows
           .filter((row) => wanted.has(marketStatusKey(row.signalDate, row.market, row.code)))
-          .map(({ derived, ...row }) => row)
+          .map(({ derived, factors, ...row }) => row)
       };
     }
   };

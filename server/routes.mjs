@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { collectRadarDigest } from "./alerts/collect-digest.mjs";
 import { createMarketIndexTracker } from "../market-index-tracker.js";
 import { marketTrend } from "../strategy-scoreboard.js";
+import { officialMarks, statusByStock } from "./alerts/official-marks.mjs";
 import { DIGEST_SLOTS } from "./alerts/radar-digest.mjs";
 import { aiReviewStatus, handleReview } from "./ai-review.mjs";
 import {
@@ -49,6 +50,8 @@ function forceParam(url) {
  *   authFirst          answer 401 before 405; the other JSON routes do the opposite
  * A route with GET/POST answers any other method with 405; `any` ignores the method.
  */
+const INDEX_ASK_MS = 5 * 60 * 1000;
+
 export function createRoutes({ derived, views, cloudManager }) {
   async function sendDerived(req, res, name, params) {
     const { etag, json, gzip } = await derived.get(name, params);
@@ -189,6 +192,28 @@ export function createRoutes({ derived, views, cloudManager }) {
     }
   }
 
+  let indexAskedAt = 0;
+  // The market states need one small file only, so they are there even while the plan is not.
+  async function todayPlan() {
+    const trend = marketTrend(createMarketIndexTracker({ file: MARKET_INDEX_HISTORY_FILE }).read());
+    return derived.getObject("scoreboard").then(({ plan }) => {
+      // The evening's attempts can all have failed: whoever looks asks once more.
+      if (plan && !plan.ready && Date.now() - indexAskedAt > INDEX_ASK_MS) {
+        indexAskedAt = Date.now();
+        scheduleMarketIndexMaintenance({ force: true, retries: 0 });
+      }
+      return { plan, trend };
+    }, (error) => {
+      console.error(`[today] ${error?.stack || error}`);
+      return { plan: null, planFailed: true, trend };
+    });
+  }
+
+  async function today({ res }) {
+    const [answer, statuses] = await Promise.all([todayPlan(), readMarketStatuses({}).catch(() => [])]);
+    return sendJson(res, 200, { ...answer, marks: officialMarks(statuses), checked: [...statusByStock(statuses).keys()] });
+  }
+
   async function radarDigest({ res, url }) {
     const slot = url.searchParams.get("slot");
     if (!DIGEST_SLOTS.includes(slot)) return sendJson(res, 400, { error: "INVALID_SLOT", slots: DIGEST_SLOTS });
@@ -199,7 +224,7 @@ export function createRoutes({ derived, views, cloudManager }) {
       getFreshness: (params) => derived.getObject("candidate-freshness", params),
       getPreviousCandidates: (params) => derived.getObject("previous-candidates", params),
       getMarketStatuses: readMarketStatuses,
-      getMarketTrend: () => marketTrend(createMarketIndexTracker({ file: MARKET_INDEX_HISTORY_FILE }).read()),
+      getToday: todayPlan,
       radarUrl: process.env.RADAR_PUBLIC_URL || null,
       log: (message) => console.error(`[radar-digest] ${message}`)
     }));
@@ -249,6 +274,7 @@ export function createRoutes({ derived, views, cloudManager }) {
     "/api/strategy-paper-lab": {
       login: "json", failure: "STRATEGY_PAPER_LAB_FAILED", authFirst: true, GET: derivedRoute("strategy-paper-lab")
     },
+    "/api/today": { login: "json", failure: "TODAY_FAILED", GET: today },
     "/api/scoreboard": { login: "json", failure: "SCOREBOARD_FAILED", GET: derivedRoute("scoreboard") },
     "/api/entry-transition-history": {
       login: "json", failure: "ENTRY_TRANSITION_HISTORY_FAILED", GET: derivedRoute("entry-transition-history")

@@ -168,3 +168,10 @@ test("a price from a record older than the listing is used when it is the newest
     .map((row) => (row.signalDate < day(3) ? { ...row, factors: { leaderRank: 1, rs20: null } } : row)).filter((row) => row.signalDate !== day(23) || row.code !== "200000");
   assert.ok(run(rows, indexes(24)).always.returnPct > 20);
 });
+
+test("a recorded day whose opens were not written is told, the newest one is not", () => {
+  const rows = flat(12, () => 100);
+  assert.equal(followHistory(rows).opensMissing, false);
+  const failed = rows.map((row) => (row.signalDate === day(10) && row.market === "KOSDAQ" ? { ...row, entryOpen: null } : row));
+  assert.equal(followHistory(failed).opensMissing, true);
+});

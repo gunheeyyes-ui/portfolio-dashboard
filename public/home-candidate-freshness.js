@@ -9,14 +9,6 @@ function statusOf(item, meta) {
   return item && meta?.earliestSignalDate ? item.status : null;
 }
 
-// Same words as the Telegram digest (server/alerts/radar-digest.mjs).
-export function rankText(row, item) {
-  if (!finite(row.leaderRank)) return marketName(row.market);
-  const previous = item?.previousLeaderRank;
-  const moved = finite(previous) && Number(previous) !== Number(row.leaderRank);
-  return `${marketName(row.market)} 주도 ${moved ? `${previous}위에서 ${row.leaderRank}위로` : `${row.leaderRank}위`}`;
-}
-
 export function rankDetail(row, item) {
   if (!finite(row.leaderRank)) return "";
   const text = `${marketName(row.market)} 주도 순위 ${row.leaderRank}위`;
@@ -32,7 +24,7 @@ export function freshnessView(item, meta) {
   if (meta?.failed) return { detail: "지난 기록을 받지 못해 새로 들어온 종목인지 알 수 없음" };
   const status = statusOf(item, meta);
   if (status === "MAINTAIN") {
-    return { text: `${item.streakTradingDays}일째 유지`, detail: `${item.streakTradingDays}거래일째 목록에 유지` };
+    return { text: `${item.streakTradingDays}일째 목록에 있음`, detail: `${item.streakTradingDays}거래일째 목록에 유지` };
   }
   if (status === "REENTRY") {
     const gap = Number(item.gapTradingDays || 0);
@@ -43,7 +35,7 @@ export function freshnessView(item, meta) {
     return { chip: "새로 들어옴", detail: `기록을 시작한 ${dayText(meta.earliestSignalDate)} 뒤로 처음 들어옴` };
   }
   return meta && !meta.earliestSignalDate
-    ? { detail: "후보 기록이 아직 없어 새로 들어온 종목인지 알 수 없음" }
+    ? { detail: "지난 기록이 아직 없어 새로 들어온 종목인지 알 수 없음" }
     : {};
 }
 

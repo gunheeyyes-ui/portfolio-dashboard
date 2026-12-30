@@ -1,0 +1,98 @@
+// What the best method of the one-year review does next, in words: for the top of the home
+// page and for the Telegram digest. Pure: no DOM, no fetch; the server imports this file too.
+// `plan` is followPlan() of strategy-scoreboard.js.
+import { dayText, fmtNum } from "./lib/format.js";
+import { FOLLOW_STATE, marketName } from "./lib/words.js";
+
+export const LIST_SIZE = 10;
+const MARKETS = ["KOSPI", "KOSDAQ"];
+const NEAR_LINE_PCT = 3;
+const HOLDS = ["BUY", "SWITCH", "KEEP"];
+
+const weekday = (date) => "일월화수목금토"[new Date(`${date}T00:00:00Z`).getUTCDay()];
+export const dayWithWeekday = (date) => `${dayText(date)}(${weekday(date)})`;
+
+// In the order they are done: selling pays for buying.
+const ACTIONS = [
+  ["SELL", (names) => `${names} 모두 팔기`],
+  ["SWITCH", (names) => `${names} 새 목록으로 갈아타기`],
+  ["BUY", (names, each) => `${names} ${LIST_SIZE}종목${each} 사기`]
+];
+
+const joined = (names) => (names.length > 1 ? "두 시장" : marketName(names[0]));
+
+/** The market to show first: the one the method follows. */
+export function firstMarket(states) {
+  return !states?.KOSPI?.above && states?.KOSDAQ?.above ? "KOSDAQ" : "KOSPI";
+}
+
+export function gapWords(gapPct) {
+  if (!Number.isFinite(gapPct)) return "";
+  const near = Math.abs(gapPct) < NEAR_LINE_PCT ? ", 곧 바뀔 수 있음" : "";
+  return `평균선보다 ${fmtNum.format(Math.abs(gapPct))}% ${gapPct > 0 ? "위" : "아래"}${near}`;
+}
+
+/** The market states without those from before `date`: an old one can be the wrong way round. */
+export function statesOn(trend, date) {
+  return Object.fromEntries(Object.entries(trend ?? {}).filter(([, state]) => String(state?.date ?? "").replaceAll("-", "") >= date.replaceAll("-", "")));
+}
+
+/** Both markets in the order of the list: { market, name, above, state, gap }. */
+export function marketStates(states) {
+  const first = firstMarket(states);
+  return [first, ...MARKETS.filter((market) => market !== first)]
+    .filter((market) => typeof states?.[market]?.above === "boolean")
+    .map((market) => {
+      const { above, gapPct } = states[market];
+      return { market, name: marketName(market), above, state: above ? FOLLOW_STATE.follow : FOLLOW_STATE.rest, gap: gapWords(gapPct) };
+    });
+}
+
+/**
+ * { title, reason, steps: [{ when, what }], late } — `today` is a KST date. `late` when the open
+ * the plan is about has passed by a day or more: newer data did not arrive.
+ */
+export function planView(plan, today = "") {
+  if (!plan) return null;
+  const { orderDate, decisionDate, buyDate, switchDays, markets } = plan;
+  const by = (...orders) => MARKETS.filter((market) => orders.includes(markets[market].order));
+  const acting = ACTIONS.map(([order, words]) => [by(order), words]).filter(([names]) => names.length)
+    .map(([names, words]) => words(joined(names), names.length > 1 ? "씩" : "")).join(", ");
+  const holding = by(...HOLDS);
+  const decision = `${dayWithWeekday(decisionDate)} 마감 뒤`;
+
+  const title = acting ? `${dayWithWeekday(orderDate)} 아침: ${acting}`
+    : holding.length ? "지금은 그대로 들고 있습니다"
+      : "지금은 사지 않고 기다립니다";
+  const selling = by("SELL");
+  // Above the line only a stock that could not be traded on its day is still to be sold.
+  const rests = selling.some((market) => markets[market].above === false);
+  const reasons = [
+    ...(selling.length ? [rests ? "지수가 평균선 아래에서 마감한 시장은 팔고 쉽니다." : "거래가 멈춰 팔지 못했던 종목을 마저 팝니다."] : []),
+    ...(by("BUY", "SWITCH").length ? ["시장마다 전체 돈의 절반까지, 종목마다 같은 금액으로 삽니다."] : [])
+  ];
+  const reason = reasons.join(" ") || `이 방법은 종목을 ${switchDays}거래일에 한 번만 정합니다. 다음은 ${decision}입니다.`;
+
+  const steps = [];
+  if (holding.length) {
+    steps.push({ when: "그 사이", what: `${joined(holding)} 지수가 평균선 아래에서 마감하면 다음 날 아침 ${holding.length > 1 ? "그 시장을 " : ""}모두 팔기` });
+  }
+  steps.push({ when: decision, what: `평균선 위에서 마감한 시장만 그날 순위로 ${LIST_SIZE}종목 정하기` });
+  steps.push({
+    when: `${dayWithWeekday(buyDate)} 아침`,
+    what: holding.length ? "정한 시장은 전체 돈의 절반씩 새 목록으로 맞추기. 정하지 않은 시장은 모두 팔고 쉬기" : `정한 시장마다 전체 돈의 절반으로 ${LIST_SIZE}종목을 똑같이 나눠 사기. 정한 시장이 없으면 계속 쉬기`
+  });
+  return { title, reason, steps, late: Boolean(today) && today > orderDate };
+}
+
+/** What the list of one market is for, under its heading. */
+export function listNote(plan, market, above = plan?.markets?.[market]?.above) {
+  if (above === false) return "쉬는 구간이라 이 방법은 사지 않습니다. 참고로만 봅니다.";
+  if (above === undefined) return "지수 자료를 받지 못해 살지 쉴지 알 수 없습니다.";
+  if (!plan) return "이 방법이 따라가는 시장입니다.";
+  const { order } = plan.markets[market];
+  if (["BUY", "SWITCH"].includes(order)) return `${dayWithWeekday(plan.basis)} 마감 순위로 정한 목록을 ${dayWithWeekday(plan.orderDate)} 아침에 삽니다.`;
+  if (order === "SELL") return "이 방법은 이 시장 종목을 팝니다. 참고로만 봅니다.";
+  const decision = `${dayWithWeekday(plan.decisionDate)} 마감`;
+  return order === "KEEP" ? `순위가 바뀌어도 ${decision}까지는 바꾸지 않습니다.` : `아직 사지 않습니다. 지금 정한다면 이 종목들이고, 실제로는 ${decision} 순위로 정합니다.`;
+}

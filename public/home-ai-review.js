@@ -40,15 +40,7 @@ export function aiReviewModel() {
   return state.meta?.model ?? "";
 }
 
-export function reviewBadgeHtml(code, index) {
-  if (aiReviewDisabled() || index >= reviewedCount()) return "";
-  const review = state.reviews.get(code);
-  if (review) return `AI ${verdictLabel(review)}`;
-  return state.inFlight ? "AI 검토 중" : state.failed ? "AI 검토 실패" : "AI 대기";
-}
-
 function missingReviewText(index) {
-  if (aiReviewDisabled()) return "AI 검토가 꺼져 있습니다. 서버에 API 키를 넣으면 켜집니다.";
   if (index >= reviewedCount()) return `AI는 위에서 ${reviewedCount()}번째 종목까지만 검토합니다.`;
   if (state.inFlight) return "AI가 검토하고 있습니다. 1분쯤 걸릴 수 있습니다.";
   if (state.failed) return "AI 검토를 받지 못했습니다. 화면을 다시 열면 한 번 더 요청합니다.";
@@ -57,6 +49,7 @@ function missingReviewText(index) {
 
 export function reviewDetailHtml(code, index) {
   const review = state.reviews.get(code);
+  if (!review && aiReviewDisabled()) return "";
   if (!review) return `<h3>AI 검토</h3><p class="muted">${missingReviewText(index)}</p>`;
   const risks = (review.key_risks ?? []).map(escapeHtml).join(", ") || "따로 짚은 위험이 없습니다.";
   return `
@@ -76,8 +69,8 @@ function candidateFromSource(source, row) {
     code: String(source.code ?? ""),
     name: source.name ?? "",
     market: source.market ?? null,
-    candidateLabel: row.coreCandidate ? "core" : "strong",
-    candidateDisplay: row.coreCandidate ? "🔥핵심" : "⭐강한",
+    candidateLabel: row.coreCandidate ? "core" : row.strongCandidate ? "strong" : "unknown",
+    candidateDisplay: "시총 100위 안 주도 상위 10",
     price: num(source.price ?? source.quote?.price),
     changeRate: num(source.changeRate ?? source.quote?.changeRate ?? source.strategy?.dayChangePct),
     changeRate3d: num(source.changeRate3d ?? source.strategy?.change3dPct),

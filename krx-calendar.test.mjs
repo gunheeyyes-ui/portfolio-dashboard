@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { closedReason, kstDateTime, previousTradingDay, sessionHours, weekdayLabel } from "./server/alerts/krx-calendar.mjs";
+import { closedReason, closeState, kstDateTime, nextTradingDay, previousTradingDay, sessionHours, weekdayLabel } from "./server/alerts/krx-calendar.mjs";
 
 function weekdayClosures(year) {
   const closed = [];
@@ -51,4 +51,15 @@ test("KST conversion, weekday label and shifted sessions", () => {
   assert.equal(weekdayLabel("2026-12-24"), "목");
   assert.deepEqual(sessionHours("2027-01-04"), { open: "10:00", close: "15:30" });
   assert.deepEqual(sessionHours("2027-01-05"), { open: "09:00", close: "15:30" });
+});
+
+test("the next trading day skips the year-end, and several can be counted", () => {
+  assert.deepEqual([nextTradingDay("2026-12-30"), nextTradingDay("2026-12-30", 2), nextTradingDay("2027-01-08")], ["2027-01-04", "2027-01-05", "2027-01-11"]);
+});
+
+test("an index value is a close ten minutes after the closing time of its day", () => {
+  const final = (value) => closeState(value).final;
+  assert.deepEqual([final("2026-12-30T06:39:00Z"), final("2026-12-30T06:40:00Z"), final("2026-12-30T15:30:00Z")], [false, true, false]);
+  assert.deepEqual([final("2027-11-18T06:50:00Z"), final("2027-11-18T07:40:00Z")], [false, true], "the exam day closes an hour later");
+  assert.equal(closeState(null), null);
 });

@@ -96,6 +96,24 @@ export function previousTradingDay(date) {
   return day;
 }
 
+export function nextTradingDay(date, count = 1) {
+  let day = date;
+  for (let left = count; left > 0; left -= 1) do day = shiftDays(day, 1); while (closedReason(day));
+  return day;
+}
+
 export function sessionHours(date) {
   return SHIFTED_SESSIONS.get(date) ?? { open: "09:00", close: "15:30" };
+}
+
+// The index still moves in the closing auction, and its last value arrives a little later.
+const FINAL_AFTER_MINUTES = 10;
+
+/** { date, final }: the KST day of `value`, and whether an index value of that moment is a close. */
+export function closeState(value = new Date()) {
+  const at = kstDateTime(value);
+  if (!at) return null;
+  const [hour, minute] = sessionHours(at.date).close.split(":").map(Number);
+  const [nowHour, nowMinute] = at.time.split(":").map(Number);
+  return { date: at.date, final: nowHour * 60 + nowMinute >= hour * 60 + minute + FINAL_AFTER_MINUTES };
 }
