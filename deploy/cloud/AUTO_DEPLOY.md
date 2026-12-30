@@ -45,7 +45,7 @@ persistent-data backup
 → automatic git rollback + restart on failure
 ```
 
-Automatic deployment is deferred on weekdays from **15:20 through 16:29 KST** so the 15:50 EOD full refresh and immutable OOS snapshots cannot be interrupted by a restart. A deferred commit is picked up automatically after 16:30 KST.
+Automatic deployment is deferred on weekdays from **08:30 through 10:59 KST**, so the screen does not change or restart while the market opens, and from **15:20 through 16:29 KST**, so the 15:50 EOD full refresh and immutable OOS snapshots cannot be interrupted by a restart. A deferred commit is picked up automatically after 11:00 or 16:30 KST.
 
 If a commit fails syntax/tests/health, its SHA is quarantined in `/var/lib/portfolio-dashboard/auto-deploy-failed-sha`. The timer will not retry that same bad commit every two minutes; it waits until GitHub `main` advances to a newer SHA, then makes one fresh attempt.
 

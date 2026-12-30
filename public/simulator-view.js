@@ -1,5 +1,6 @@
 // Small DOM helpers shared by the modules of simulator.html.
 import { dayText, finite, pct } from "./lib/format.js";
+import { PASSWORD_NEEDED } from "./lib/words.js";
 
 export function day(date) {
   return dayText(date) || "-";
@@ -10,10 +11,11 @@ export function pctPoint(value) {
   return finite(value) ? `${pct(value)}p` : "-";
 }
 
-// Stays on screen until clearFailure(), whatever else is redrawn.
-export function showFailure(id, what, stale = false) {
+// Stays on screen until clearFailure(), whatever else is redrawn. A refusal (403) is no
+// passing failure: another try does not help.
+export function showFailure(id, what, stale = false, error = null) {
   const box = document.querySelector(id);
-  box.textContent = `${what} 불러오지 못했습니다. 위쪽 새로고침을 눌러 주세요.${stale ? " 지금 보이는 내용은 앞서 받은 자료입니다." : ""}`;
+  box.textContent = error?.status === 403 ? PASSWORD_NEEDED : `${what} 불러오지 못했습니다. 위쪽 새로고침을 눌러 주세요.${stale ? " 지금 보이는 내용은 앞서 받은 자료입니다." : ""}`;
   box.hidden = false;
 }
 

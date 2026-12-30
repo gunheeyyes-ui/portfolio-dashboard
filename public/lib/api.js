@@ -10,7 +10,7 @@ export async function fetchJson(url, { timeoutMs = 30000, errorText = "데이터
   }
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
-    throw new Error(payload.message || payload.error || `${errorText} (HTTP ${response.status})`);
+    throw Object.assign(new Error(payload.message || payload.error || `${errorText} (HTTP ${response.status})`), { status: response.status });
   }
   return response.json();
 }

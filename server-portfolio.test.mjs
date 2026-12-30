@@ -42,7 +42,8 @@ test("an account without holdings is an answer, one without the list is not", as
 
   answers["inquire-balance"] = { output2: [{}] };
   await assert.rejects(fetchAccountHoldings(true), /without a holdings list/);
-  assert.deepEqual((await buildSnapshot(true, true)).errors.map(({ type }) => type), ["balance"]);
+  const { source, rows, errors } = await buildSnapshot(true, true);
+  assert.deepEqual([source, rows, errors.map(({ type }) => type)], ["none", [], ["balance"]]);
 
   answers["inquire-balance"] = { output1: [], output2: [{ pchs_amt_smtl_amt: "1,000" }] };
   await assert.rejects(fetchAccountHoldings(true), /empty list although money is invested/);

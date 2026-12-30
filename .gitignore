@@ -19,6 +19,7 @@ data/strategy-oos-state.json
 data/latest-snapshot.json
 data/refresh-state.json
 data/*.tmp
+data/my-*
 node_modules/
 .DS_Store
 Thumbs.db

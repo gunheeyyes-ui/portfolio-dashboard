@@ -130,7 +130,9 @@ async function collectSimulationCandidates({ force = false, limit = 100, cloudSn
   ];
   const leaderByCode = new Map(marketRows.filter((row) => row.leader).map((row) => [row.code, row.leader]));
   // While the account does not answer, the holdings on hand may be earlier ones at the prices of then.
-  const held = snapshot.errors?.some(({ type }) => type === "balance") ? [] : snapshot.rows ?? [];
+  // One without candles cannot be judged: signals.js would take its unknown 3-day change for 0%.
+  const held = snapshot.errors?.some(({ type }) => type === "balance") ? []
+    : (snapshot.rows ?? []).filter((row) => !row.indicators?.synthetic);
   const holdings = held.map((row) => normalizeSimulationCandidate(row, "holding", leaderByCode.get(row.code) ?? null));
   const market = marketRows.map((row) => normalizeSimulationCandidate(row, "market"));
   return {

@@ -32,6 +32,20 @@ export function isAuthorized(req) {
     && decoded.slice(separator + 1) === password;
 }
 
+const THIS_COMPUTER = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
+
+/**
+ * Without a password the holdings go to this computer, and to a visitor named by `tailscale serve`.
+ * That name can be trusted: serve removes one the visitor made up and puts in its own, and gives
+ * none to Funnel, which is open to everyone. This holds while the app listens on loopback with only
+ * serve in front: another proxy could let a made-up name through, or pass for this computer itself.
+ */
+export function mayReadHoldings(req) {
+  if (process.env.DASHBOARD_PASSWORD) return true;
+  if (!THIS_COMPUTER.includes(req.socket.remoteAddress)) return false;
+  return req.headers["x-forwarded-for"] === undefined || Boolean(req.headers["tailscale-user-login"]);
+}
+
 export function requestLogin(res, format = "text") {
   const asJson = format === "json";
   res.writeHead(401, {

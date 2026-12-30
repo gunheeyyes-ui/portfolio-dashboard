@@ -266,11 +266,14 @@ test("the simulator opens positions only on its own actionable verdict", async (
   assert.equal(intraday.eodConfirmed, false);
 });
 
-test("the simulator takes no price from holdings kept while the account does not answer", async () => {
+test("the simulator leaves out holdings kept while the account does not answer, and one without candles", async () => {
   const { buildSimulation } = await import("./server/simulation-ledger.mjs");
-  const held = { ...row("KOSPI", "000001"), price: 5000 };
-  const price = async (errors) => (await buildSimulation({ cloudSnapshot: { ...snapshot, portfolio: { rows: [held], errors } } }))
-    .todayCandidates.find(({ code }) => code === "000001").price;
+  const price = async (errors, indicators) => {
+    const held = { ...row("KOSPI", "000001"), price: 5000, indicators };
+    const { todayCandidates } = await buildSimulation({ cloudSnapshot: { ...snapshot, portfolio: { rows: [held], errors } } });
+    return todayCandidates.find(({ code }) => code === "000001").price;
+  };
   assert.equal(await price([]), 5000);
   assert.equal(await price([{ type: "balance", message: "refused" }]), 10_000);
+  assert.equal(await price([], { synthetic: true }), 10_000);
 });

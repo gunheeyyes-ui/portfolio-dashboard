@@ -197,17 +197,6 @@ async function fetchHoldingHistories(holdings, errors) {
   return historyMap;
 }
 
-function fallbackHistory(item) {
-  const rows = [];
-  for (let i = 90; i >= 0; i -= 1) {
-    const progress = 1 - i / 90;
-    const wave = Math.sin((90 - i + item.code.charCodeAt(0)) / 7) * item.fallbackPrice * 0.018;
-    const close = Math.max(1, Math.round(item.avgPrice + (item.fallbackPrice - item.avgPrice) * progress + wave));
-    rows.push({ date: "", close, volume: 100000 + (90 - i) * 900 });
-  }
-  return rows;
-}
-
 function buildMarketContext(items) {
   const changes = items.map((item) => item.quote?.changeRate).filter(Number.isFinite);
   const avgChange = changes.length ? changes.reduce((sum, value) => sum + value, 0) / changes.length : 0;
@@ -237,6 +226,12 @@ function buildMarketContext(items) {
   };
 }
 
+// signals.js reads an unknown 3-day change as 0%. Here it stays unknown.
+function classify(holding, total, marketContext) {
+  const row = classifyHolding(holding, total, marketContext);
+  return { ...row, strategy: { ...row.strategy, change3dPct: holding.indicators.change3dPct } };
+}
+
 export async function buildSnapshot(useLive, force = false) {
   const quoteMap = new Map();
   const historyMap = new Map();
@@ -244,12 +239,15 @@ export async function buildSnapshot(useLive, force = false) {
   const investorMap = new Map();
   const programMap = new Map();
   const errors = [];
-  let holdings = portfolio;
-  let holdingsSource = "screenshot";
+  // The list typed in by hand never stands in for an account that does not answer.
+  const hasAccount = hasKisAccountConfig();
+  let holdings = hasAccount ? [] : portfolio;
+  let holdingsSource = hasAccount ? "none" : "screenshot";
   let accountSummary = null;
   if (force) clearLiveSnapshotCache();
-  if (useLive && hasKisAccountConfig()) {
+  if (hasAccount) {
     try {
+      if (!useLive) throw new Error("KIS account balance was not asked for");
       const accountData = await fetchAccountHoldings(force);
       holdings = await applyQuoteValuation(accountData.holdings, errors, force);
       holdingsSource = "kis-balance";
@@ -330,8 +328,9 @@ export async function buildSnapshot(useLive, force = false) {
   const prepared = holdings.map((item) => {
     const quote = quoteMap.get(item.code) ?? item.quote;
     const price = quote?.price ?? item.fallbackPrice;
-    const history = historyMap.get(item.code) ?? fallbackHistory(item);
-    const indicators = { ...buildIndicators(history), synthetic: !quote };
+    // Without candles every indicator is null.
+    const history = historyMap.get(item.code) ?? [];
+    const indicators = { ...buildIndicators(history), synthetic: !quote || !history.length };
     return {
       ...item,
       freeFloatRate: FREE_FLOAT_RATES[item.code] ?? null,
@@ -350,10 +349,10 @@ export async function buildSnapshot(useLive, force = false) {
   });
   const total = prepared.reduce((sum, item) => sum + (item.accountValue ?? item.price * item.qty), 0);
   const marketContext = buildMarketContext(prepared);
-  const rows = prepared.map((holding) => classifyHolding(holding, total, marketContext)).sort((a, b) => b.priority - a.priority || b.value - a.value);
+  const rows = prepared.map((holding) => classify(holding, total, marketContext)).sort((a, b) => b.priority - a.priority || b.value - a.value);
   const payload = {
     asOf: new Date().toISOString(),
-    source: useLive && holdingsSource === "kis-balance" ? "kis-balance" : (useLive && errors.length < holdings.length ? "kis" : "fallback"),
+    source: hasAccount ? holdingsSource : (useLive && errors.length < holdings.length ? "kis" : "fallback"),
     holdingsSource,
     accountSummary,
     judal: { source: judal.source, fetchedAt: judal.fetchedAt },

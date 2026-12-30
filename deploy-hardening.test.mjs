@@ -60,6 +60,13 @@ test("deployment source requires CI before backup/merge and confirms the running
   assert.match(update, /startupGitCommit/);
 });
 
+test("on weekdays a deploy waits while the market opens and while the close is worked out", () => {
+  const script = readFileSync(new URL("./deploy/cloud/auto-update.sh", import.meta.url), "utf8");
+  const waits = [...script.matchAll(/if \[ "\$dow" -le 5 \] && \[ "\$minute_of_day" -ge (\d+) \] && \[ "\$minute_of_day" -lt (\d+) \]; then\n  echo .+\n  exit 0\nfi/g)];
+  assert.deepEqual(waits.map(([, from, to]) => [Number(from), Number(to)]), [[8 * 60 + 30, 11 * 60], [15 * 60 + 20, 16 * 60 + 30]]);
+  assert.ok(script.lastIndexOf("exit 0") < script.indexOf("update.sh"));
+});
+
 test("a child killed for memory does not stop the web server", () => {
   const unit = readFileSync(new URL("./deploy/cloud/portfolio-dashboard.service", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   assert.match(unit, /^OOMPolicy=continue$/m);
