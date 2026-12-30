@@ -458,12 +458,27 @@ function mergeHistoryRows(...groups) {
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
+/**
+ * Cached bars with the latest ones put in, so that a price from the middle of a session does not
+ * stand as the close of that day. Null when the two do not fit: a split changed the basis.
+ */
+export function withRecentBars(cached, recentRows) {
+  const last = cached.at(-1)?.date;
+  const recent = (recentRows ?? []).filter((row) => row?.date && Number.isFinite(Number(row.close)));
+  if (!last || !recent.length) return cached;
+  const before = new Map(cached.map((row) => [row.date, row.close]));
+  const shared = recent.filter((row) => row.date < last && before.has(row.date)).at(-1);
+  if (!shared || Math.abs(Number(shared.close) / before.get(shared.date) - 1) > 0.005) return null;
+  return mergeHistoryRows(cached, recent.filter((row) => row.date >= last));
+}
+
 export async function fetchTwoYearHistory(code, force = false, recentRows = null) {
   const cacheKey = `history-2y:${code}`;
   // A manual refresh must update current market data, but it should not download
   // two years of immutable daily candles again for every candidate.
   const cached = cacheGet(cacheKey, 1000 * 60 * 60 * 6);
-  if (cached) return cached;
+  const current = cached && withRecentBars(cached, recentRows);
+  if (current) return current;
   const end = new Date();
   const start = new Date();
   start.setDate(end.getDate() - 365 * 2 - 10);

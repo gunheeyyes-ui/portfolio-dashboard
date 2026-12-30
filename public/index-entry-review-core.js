@@ -1,5 +1,5 @@
 // Markup of the home shortlist (먼저 볼 종목). Selection lives in home-candidates.js.
-import { freshnessCounts, freshnessView, rankDetail } from "./home-candidate-freshness.js";
+import { freshnessView, rankDetail } from "./home-candidate-freshness.js";
 import { dayText, escapeHtml, finite, fmtInt, momentText, naverStockUrl, price, toneClass } from "./lib/format.js";
 import { FOLLOW_STATE, marketName, plainWords, reboundState, reboundStep, SIGNAL_NAMES } from "./lib/words.js";
 import { listNote } from "./today-plan.js";
@@ -91,7 +91,7 @@ export function reasonHtml(row, item, meta) {
   const fresh = freshnessView(item, meta);
   return (row.quoteFailed ? cautionChip("이전 가격") : "")
     + (row.marks ?? []).map(cautionChip).join("")
-    + (row.unchecked ? '<span class="chip">거래소 지정 확인 전</span> ' : "")
+    + (row.unchecked ? '<span class="chip">투자경고인지 확인 전</span> ' : "")
     + (fresh.chip ? `<span class="chip">${fresh.chip}</span> ` : "")
     + escapeHtml(fresh.text ?? "");
 }
@@ -248,18 +248,11 @@ export function basisText(payload) {
 }
 
 export function summaryHtml(rows, payload, freshness, hot = []) {
-  const basis = `<span>${escapeHtml(basisText(payload))}</span>`;
-  if (!rows.length) return basis;
-  const tones = rows.map((row) => move(row.changeRate).tone);
-  const count = (tone) => tones.filter((item) => item === tone).length;
-  const fresh = freshnessCounts(freshness);
-  const parts = [
-    ...(freshness && !fresh ? [] : [["새로 들어옴", fresh?.added ?? "-"], ["돌아옴", fresh?.returned ?? "-"]]),
-    ["오름", count("up"), "up"],
-    ["내림", count("down"), "down"]
+  const said = [
+    basisText(payload),
+    rows.length && freshness && !freshness.earliestSignalDate && `${freshness.failed ? "지난 기록을 받지 못해" : "비교할 지난 기록이 없어"} 새로 들어온 종목은 알 수 없음`,
+    hot.length && `급하게 올라 뺀 종목: ${hot.map(({ name }) => name).join(", ")}`,
+    rows.some((row) => row.marks?.length) && "투자경고 같은 표시가 있어도 이 방법은 빼지 않습니다"
   ];
-  return basis
-    + parts.map(([label, value, tone = ""]) => `<span>${label} <b class="${tone}">${value}</b></span>`).join("")
-    + (freshness && !fresh ? `<span>${freshness.failed ? "지난 기록을 받지 못해" : "비교할 지난 기록이 없어"} 새로 들어온 종목은 알 수 없음</span>` : "")
-    + (hot.length ? `<span>급하게 올라 뺀 종목: ${hot.map(({ name }) => escapeHtml(name)).join(", ")}</span>` : "");
+  return said.filter(Boolean).map((text) => `<span>${escapeHtml(text)}</span>`).join("");
 }

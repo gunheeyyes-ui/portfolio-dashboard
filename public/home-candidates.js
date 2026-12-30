@@ -40,9 +40,12 @@ export function buildHomeCandidates(payload, first = "KOSPI") {
     .flatMap((market) => inOrder(items, market).filter(calm).slice(0, HOME_TOP).map(homeRow));
 }
 
-/** The stocks that would be on a list had they not shot up: [{ market, code, name }]. */
+/** The stocks passed over on the way to a full list because they shot up: [{ market, code, name }]. */
 export function overheatedOut(payload) {
   const items = buildStrategyCandidates(payload, { unmatched: true });
-  return ["KOSPI", "KOSDAQ"].flatMap((market) => inOrder(items, market).slice(0, HOME_TOP).filter((item) => !calm(item))
-    .map(({ feature }) => ({ market, code: feature.code, name: feature.name })));
+  return ["KOSPI", "KOSDAQ"].flatMap((market) => {
+    let listed = 0;
+    return inOrder(items, market).filter((item) => listed < HOME_TOP && (calm(item) ? (listed += 1, false) : true))
+      .map(({ feature }) => ({ market, code: feature.code, name: feature.name }));
+  });
 }

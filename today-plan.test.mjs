@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { firstMarket, gapWords, listNote, marketStates, planView, statesOn } from "./public/today-plan.js";
-import { marketsHtml, stepsHtml, whyText } from "./public/home-today.js";
+import { marketsHtml, stepsHtml, stocksHtml, whyText } from "./public/home-today.js";
 import { followPlan } from "./strategy-scoreboard.js";
+import { riskText } from "./public/scoreboard-year.js";
 import { readFileSync } from "node:fs";
 
 const market = (order, above = order !== "NONE" && order !== "SELL", gapPct = above ? 5 : -5) => ({ order, above, gapPct, held: ["KEEP", "SELL", "SWITCH"].includes(order) });
@@ -12,8 +13,10 @@ test("waiting: says why, then the day to decide and the day to buy", () => {
   const view = planView(plan(market("NONE"), market("NONE", true, 0.9)), "2026-12-31");
   assert.equal(view.title, "지금은 사지 않고 기다립니다");
   assert.equal(view.reason, "이 방법은 종목을 10거래일에 한 번만 정합니다. 다음은 1월 5일(화) 마감 뒤입니다.");
-  assert.deepEqual(view.steps.map(({ when }) => when), ["1월 5일(화) 마감 뒤", "1월 6일(수) 아침"]);
-  assert.match(view.steps[1].what, /전체 돈의 절반으로 10종목을 똑같이 나눠 사기.*없으면 계속 쉬기/);
+  assert.deepEqual(view.steps.map(({ when }) => when), ["그때까지", "1월 5일(화) 마감 뒤", "1월 6일(수) 아침"]);
+  assert.match(view.steps[1].what, /레이더가 .*정합니다/, "the reader does not have to pick");
+  assert.match(view.steps[2].what, /전체 돈의 절반으로 10종목을 똑같이 나눠 사기.*한 종목에 50만원.*없으면 계속 쉬기/);
+  assert.deepEqual(view.stocks, []);
   assert.deepEqual([view.late, planView(plan(market("NONE"), market("NONE")), "2027-01-05").late], [false, true]);
 });
 
@@ -29,7 +32,8 @@ test("an order names the market, sells first, and says how much", () => {
 
 test("holding: keep, and the rule that would end it", () => {
   const view = planView(plan(market("KEEP"), market("NONE")));
-  assert.equal(view.title, "지금은 그대로 들고 있습니다");
+  assert.equal(view.title, "이 방법은 지금 그대로 들고 있습니다");
+  assert.match(view.reason, /아직 안 샀다면 그때까지 기다립니다/);
   assert.match(view.steps[0].what, /코스피 지수가 평균선 아래에서 마감하면 다음 날 아침 모두 팔기/);
   assert.match(view.steps.at(-1).what, /절반씩 새 목록으로 맞추기\. 정하지 않은 시장은 모두 팔고 쉬기/);
 });
@@ -37,7 +41,7 @@ test("holding: keep, and the rule that would end it", () => {
 test("without a plan there are no invented words", () => {
   assert.equal(planView(null), null);
   assert.match(listNote(null, "KOSPI"), /알 수 없습니다/);
-  assert.match(listNote(null, "KOSPI", false), /쉬는 구간/);
+  assert.match(listNote(null, "KOSPI", false), /평균선 아래라/);
   assert.equal(marketsHtml(null), "");
 });
 
@@ -46,27 +50,42 @@ test("the followed market comes first, and closeness to the line is said", () =>
   assert.equal(firstMarket(states), "KOSDAQ");
   assert.equal(firstMarket({ KOSPI: { above: true }, KOSDAQ: { above: true } }), "KOSPI");
   assert.equal(firstMarket(undefined), "KOSPI");
-  assert.deepEqual(marketStates(states).map(({ name, state }) => [name, state]), [["코스닥", "따라가는 구간"], ["코스피", "쉬는 구간"]]);
-  assert.equal(gapWords(0.9), "평균선보다 0.9% 위, 곧 바뀔 수 있음");
+  assert.deepEqual(marketStates(states).map(({ name, state }) => [name, state]), [["코스닥", "평균선 위"], ["코스피", "평균선 아래"]]);
+  assert.equal(gapWords(0.9), "0.9% 차이, 곧 바뀔 수 있음");
   assert.equal(gapWords(null), "");
 });
 
 test("the list says whether it is bought, kept or only for reference", () => {
   const note = (item) => listNote(plan(item, market("NONE")), "KOSPI");
-  assert.match(note(market("BUY")), /12월 30일\(수\) 마감 순위로 정한 목록을 1월 4일\(월\) 아침에 삽니다/);
-  assert.match(note(market("KEEP")), /1월 5일\(화\) 마감까지는 바꾸지 않습니다/);
+  assert.match(note(market("BUY")), /12월 30일\(수\) 마감 순위로 정한 살 종목은 맨 위에 있습니다/);
+  assert.match(note(market("KEEP")), /들고 있는 종목과 다를 수 있습니다.*1월 5일\(화\) 마감까지는 바꾸지 않습니다/);
   assert.match(note(market("NONE", true)), /실제로는 1월 5일\(화\) 마감 순위로 정합니다/);
   assert.match(note(market("SELL")), /참고로만/);
 });
 
 test("the page says the money, the bad year and that it is over", () => {
   const review = JSON.parse(readFileSync(new URL("./public/year-review.json", import.meta.url), "utf8"));
-  assert.match(whyText(review), /평균 1,561만원.*5월까지 났고, 7월 뒤로는 대부분 현금.*84번.*-18\.2%.*앞으로도 번다는 뜻이 아닙니다/);
+  assert.match(whyText(review), /평균 1,577만원.*5월까지 났고, 7월 뒤로는 대부분 현금.*앞으로도 번다는 뜻이 아닙니다/);
   assert.equal(stepsHtml([{ when: "<a>", what: "b" }]), "<li><b>&lt;a&gt;</b><span>b</span></li>");
 });
 
+test("the bad news stands on the home page in plain sight, with the numbers of the review", () => {
+  const review = JSON.parse(readFileSync(new URL("./public/year-review.json", import.meta.url), "utf8"));
+  const home = readFileSync(new URL("./public/index.html", import.meta.url), "utf8");
+  assert.match(riskText(review), /100번 중 18번은 손해.*818만원.*2010~2019년.*767만원으로 줄었습니다/);
+  assert.ok(home.includes(`<span id="todayRisk">${riskText(review)}</span>`), "written by hand, so it must be renewed with the review");
+  assert.ok(home.indexOf('id="todayRisk"') < home.indexOf('id="picks"'));
+});
+
+test("what to sell, buy and keep is told by name", () => {
+  const stocks = (sell, buy, keep) => ({ sell, buy, keep });
+  const view = planView(plan({ ...market("SWITCH"), stocks: stocks(["가"], ["나"], ["다", "라"]) }, { ...market("KEEP"), stocks: stocks([], [], ["마"]) }));
+  assert.deepEqual(view.stocks.map(({ label }) => label), ["코스피 팔 종목", "코스피 살 종목", "코스피 그대로 둘 종목", "코스닥 들고 있는 종목"]);
+  assert.equal(stocksHtml([{ label: "x", names: ["<b>", "나"] }]), "<div><dt>x</dt><dd>&lt;b&gt;, 나</dd></div>");
+});
+
 test("the days of the plan are trading days", () => {
-  const follow = { valuedDate: "2026-12-30", switchDays: 20, above: { KOSPI: false, KOSDAQ: true }, rest: { holding: { KOSPI: false, KOSDAQ: false }, orders: { KOSPI: "NONE", KOSDAQ: "NONE" } } };
+  const follow = { valuedDate: "2026-12-30", switchDays: 20, above: { KOSPI: false, KOSDAQ: true }, rest: { holding: { KOSPI: false, KOSDAQ: false }, held: { KOSPI: [], KOSDAQ: [] }, orders: { KOSPI: "NONE", KOSDAQ: "NONE" } } };
   const trend = { KOSPI: { date: "20261230", gapPct: -14.9 }, KOSDAQ: { date: "20261229", gapPct: 0.9 } };
   const days = (sessionsLeft, lastSession = "20261230") => {
     const { basis, orderDate, decisionDate, buyDate } = followPlan({ lastSession, sessionsLeft }, follow, trend);
@@ -81,7 +100,7 @@ test("the days of the plan are trading days", () => {
 });
 
 test("without the index close of the day the plan is not ready", () => {
-  const follow = { valuedDate: "2026-12-30", switchDays: 20, above: {}, rest: { holding: {}, orders: {} } };
+  const follow = { valuedDate: "2026-12-30", switchDays: 20, above: {}, rest: { holding: {}, held: { KOSPI: [], KOSDAQ: [] }, orders: { KOSPI: "NONE", KOSDAQ: "NONE" } } };
   const ready = (KOSPI, KOSDAQ) => followPlan({ lastSession: "20261230", sessionsLeft: 2 }, follow, { KOSPI: KOSPI && { date: KOSPI }, KOSDAQ: KOSDAQ && { date: KOSDAQ } }).ready;
   assert.deepEqual([ready("20261230", "20261230"), ready("20261230", "20261229"), ready("20261230", null)], [true, false, false]);
   const index = { KOSPI: { date: "20261230" }, KOSDAQ: { date: "20261230" } };

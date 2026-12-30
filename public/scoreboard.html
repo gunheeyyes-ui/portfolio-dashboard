@@ -52,8 +52,8 @@
         <div class="fold-note"><p class="basis">위 계산에 쓴 규칙이며, 사라는 권유가 아닙니다.</p></div>
         <div class="panel-body"><ol class="steps">
             <li>돈을 코스피 몫과 코스닥 몫으로 반씩 나눕니다. 장이 끝나면 지수가 최근 120일 평균보다 위인지 시장마다 따로 봅니다.</li>
-            <li>평균보다 위인 시장만, 시가총액 100위 안에서 주도 순위가 높은 10종목을, 5거래일에 60%나 15거래일에 100% 넘게 급하게 오른 종목은 건너뛰고, 다음 날 아침 같은 금액씩 삽니다. 두 시장 모두 위면 20종목입니다. 아래인 시장의 돈은 현금으로 둡니다.</li>
-            <li>10거래일(약 2주)마다 순위를 다시 보고, 빠진 종목을 팔고 새로 든 종목을 삽니다.</li>
+            <li>평균보다 위인 시장만, 시가총액 100위 안에서 주도 순위가 높은 10종목을 다음 날 아침 같은 금액씩 삽니다. 5거래일에 60%나 15거래일에 100% 이상 오른 종목은 빼고 다음 순위로 채웁니다. 두 시장 모두 위면 20종목입니다. 아래인 시장의 돈은 현금으로 둡니다.</li>
+            <li>10거래일(약 2주)마다 순위를 다시 보고, 빠진 종목을 팔고 새로 든 종목을 삽니다. 가진 종목이 급하게 올랐어도 이날 팝니다. 2주가 한 달보다 낫다는 근거는 약합니다. <span id="followBought"></span></li>
             <li>그 사이에 지수가 평균 아래로 내려가면 다음 날 아침 그 시장 종목을 모두 팔고 쉽니다.</li>
             <li>쉬다가 지수가 다시 평균 위로 올라와도 바로 사지 않습니다. 다음에 목록을 갈아타는 날에도 위면 그때 삽니다.</li>
           </ol></div>
@@ -64,12 +64,51 @@
         <div class="panel-body" id="months"></div>
       </details>
       <details class="panel fold">
-        <summary><h2>몇 월에 시작했느냐에 따라</h2></summary>
-        <div class="fold-note"><p class="basis">주도주 + 내릴 때 쉬기를 그 달에 시작해 끝까지 했다면. 그 달의 거래일마다 1,000만원으로 한 번씩, 1주 단위로 사 봤습니다.</p></div>
-        <table class="tbl years starts">
-            <thead><tr><th class="l">시작한 달</th><th>결과</th><th>평균</th><th>1,000만원이</th></tr></thead>
-            <tbody id="startMonths"><tr><td class="empty" colspan="4">불러오는 중입니다.</td></tr></tbody>
-          </table>
+        <summary><h2>더 옛날에는? 10년 동안 잃은 때도 있었습니다</h2></summary>
+        <div class="fold-note"><p class="basis" id="indexNote">규칙을 정할 때 보지 않은 옛 지수로 쉬는 규칙만 따로 시험했습니다.</p></div>
+        <table class="tbl years">
+          <thead><tr><th class="l">기간</th><th>들고만 있었다면</th><th>평균선 아래서 쉬었다면</th></tr></thead>
+          <tbody id="indexTest"><tr><td class="empty" colspan="3">불러오는 중입니다.</td></tr></tbody>
+        </table>
+      </details>
+      <details class="panel fold method" id="method">
+        <summary><h2>계산 방법과 한계</h2></summary>
+        <div class="panel-body"><div class="grid-2">
+          <div><h3>한계</h3><ul class="points">
+            <li><b>실제로 투자해 본 성적이 아닙니다.</b> 주도 순위 규칙은 2026년 8월에 만들었습니다. 그 전 성적은 지난 시세에 규칙을 거꾸로 대어 본 계산이라 실제보다 좋게 나왔을 수 있습니다.</li>
+            <li><b>규칙은 모두 결과를 본 뒤에 골랐습니다.</b> 주도 순위, 10종목, 10거래일, 급등 종목 빼기, 120일 평균 모두 여러 가지를 견준 뒤 정했습니다. <span id="limitAverage"></span></li>
+            <li><b>좋았던 방법이 계속 좋지는 않았습니다.</b> 고르는 방법과 종목 수를 바꿔 1,368가지를 견줬더니(주도 순위는 2020년부터라 여기에 없습니다), 2019~2022년 순위와 2023~2026년 순위는 거의 관계가 없었습니다(상관 0.1 아래). 그래서 순위가 아니라 두 기간 모두에서, 비용을 두 배로 잡아도 나은 것을 규칙에 넣었습니다.</li>
+            <li><b>2주마다 갈아타는 것은 근거가 약합니다.</b> 20거래일을 10거래일로 바꾸면 조금 나았지만 우연이라고 해도 이상하지 않은 차이입니다. 쉬는 규칙과 함께 쓸 때만 나았고, 2022년과 2025년에는 오히려 못했으며, 5종목으로 줄이면 2020~2022년에는 못했습니다. 급등 종목 빼기는 이보다 고르게 나았지만 이득은 작습니다. 둘 다 새 기간에서는 아직 확인하지 못했습니다.</li>
+            <li><b>종목 수는 가장 높은 것을 고르지 않았습니다.</b> <span id="limitHigher"></span></li>
+            <li><b>갈아타는 날에 따라 달라집니다.</b> 같은 규칙도 며칠 먼저 시작했느냐 늦게 시작했느냐로 성적이 크게 갈립니다. 그래서 1년 성적은 20번을 평균하고 범위를 함께 적었습니다.</li>
+            <li><b>거래대금 상위 종목은 뺐습니다.</b> <span id="limitWide"></span></li>
+            <li><b>몇 종목 덕이 큽니다.</b> <span id="limitDrop"></span></li>
+            <li><b>실제 체결과 다릅니다.</b> 비용은 살 때 0.115%, 팔 때 0.315%(세금 포함)로 잡았고 배당은 넣지 않았습니다. 1년 금액은 1주 단위로 산 계산이고, 해마다의 성적, 전략 표, 이 한계 목록의 퍼센트는 주식을 한 주보다 잘게 나눠 산 것으로 친 계산이라 더 높게 나옵니다. 1,000만원을 20종목에 나누면 한 종목에 50만원쯤이라 그보다 비싼 주식은 살 수 없습니다. 지수에는 비용을 넣지 않았습니다. <span id="limitMade"></span>에 계산한 값이며 저절로 바뀌지 않습니다.</li>
+            <li><b>지난 성적입니다.</b> 앞으로도 앞선다는 뜻이 아니며 매수 추천이 아닙니다.</li>
+            <li><b>실제 기록은 짧습니다.</b> <span id="limitDays">기록한 날이 아직 적습니다.</span></li>
+            <li><b>많이 견줄수록 우연이 섞입니다.</b> <span id="limitCount">전략 수가 많아</span> 하나쯤은 운으로도 좋아 보일 수 있습니다. 그래서 평균 하나가 아니라 꾸준함의 다섯 가지 기준을 모두 봅니다.</li>
+            <li><b>평균과 계좌는 다릅니다.</b> 평균은 고른 종목을 모두 산 셈이고, 계좌는 최대 10종목만 사서 체결 차이까지 뺀 값이라 더 낮게 나오기 쉽습니다.</li>
+            <li id="limitHalted" hidden></li>
+          </ul></div>
+          <div><h3>실제 기록에서 꾸준하다고 보는 기준</h3><ul class="points">
+            <li><b>충분한 기록.</b> <span id="ruleEnough">30일, 30종목 이상</span></li>
+            <li><b>평균보다 나음.</b> 같은 날 같은 시장 목록에 있던 종목을 고르게 산 것보다 더 벌었음</li>
+            <li><b>앞뒤로 모두 나음.</b> 기록을 앞 절반과 뒤 절반으로 나눠도 둘 다 평균을 앞섬</li>
+            <li><b>자주 이김.</b> <span id="ruleOften">평균을 앞선 날이 55% 이상</span></li>
+            <li><b>몇 종목 덕이 아님.</b> 가장 많이 보탠 3종목을 빼도 평균을 앞섬</li>
+            <li>5, 10, 20거래일 보유에서 이 다섯 가지를 모두 통과한 순서로 고르고, 같은 순위표에서 성적이 비슷하면 종목 수가 적은 쪽을 고릅니다. 수익은 신호 다음 거래일 시가에 사서 왕복 비용 0.23%를 뺀 값입니다.</li>
+          </ul></div>
+        </div></div>
+      </details>
+
+      <h2 class="more">더 자세한 숫자 (안 봐도 됩니다)</h2>
+      <details class="panel fold">
+        <summary><h2>방법마다 1년 뒤 이익이었던 비율</h2></summary>
+        <div class="fold-note"><p class="basis" id="chanceNote">2020년부터 아무 날에나 시작해 1년씩 따라 한 결과입니다.</p></div>
+        <table class="tbl stack fours">
+          <thead><tr><th class="l">방법</th><th>1년 뒤 이익</th><th>가운데 성적</th><th>가장 나빴던 1년</th><th>가장 크게 빠진 폭</th></tr></thead>
+          <tbody id="chances"><tr><td class="empty" colspan="5">불러오는 중입니다.</td></tr></tbody>
+        </table>
       </details>
       <details class="panel fold">
         <summary><h2>해마다 어땠나</h2></summary>
@@ -80,20 +119,12 @@
           </table>
       </details>
       <details class="panel fold">
-        <summary><h2>더 옛날 코스피에서도 통했나</h2></summary>
-        <div class="fold-note"><p class="basis" id="indexNote">규칙을 정할 때 보지 않은 옛 지수로 쉬는 규칙만 따로 시험했습니다.</p></div>
-        <table class="tbl years">
-          <thead><tr><th class="l">기간</th><th>들고만 있었다면</th><th>평균선 아래서 쉬었다면</th></tr></thead>
-          <tbody id="indexTest"><tr><td class="empty" colspan="3">불러오는 중입니다.</td></tr></tbody>
-        </table>
-      </details>
-      <details class="panel fold">
-        <summary><h2>방법마다 1년에 몇 번이나 벌었나</h2></summary>
-        <div class="fold-note"><p class="basis" id="chanceNote">2020년부터 아무 날에나 시작해 1년씩 따라 한 결과입니다.</p></div>
-        <table class="tbl stack fours">
-          <thead><tr><th class="l">방법</th><th>1년 뒤 이익</th><th>가운데 성적</th><th>가장 나빴던 1년</th><th>가장 크게 빠진 폭</th></tr></thead>
-          <tbody id="chances"><tr><td class="empty" colspan="5">불러오는 중입니다.</td></tr></tbody>
-        </table>
+        <summary><h2>몇 월에 시작했느냐에 따라</h2></summary>
+        <div class="fold-note"><p class="basis">주도주 + 내릴 때 쉬기를 그 달에 시작해 끝까지 했다면. 그 달의 거래일마다 1,000만원으로 한 번씩, 1주 단위로 사 봤습니다.</p></div>
+        <table class="tbl years starts">
+            <thead><tr><th class="l">시작한 달</th><th>결과</th><th>평균</th><th>1,000만원이</th></tr></thead>
+            <tbody id="startMonths"><tr><td class="empty" colspan="4">불러오는 중입니다.</td></tr></tbody>
+          </table>
       </details>
       <details class="panel fold">
         <summary><h2><span id="followTitle">기록을 시작한 날부터 따라 했다고 치면</span></h2></summary>
@@ -103,7 +134,6 @@
           <tbody id="follow"><tr><td class="empty" colspan="4">불러오는 중입니다.</td></tr></tbody>
         </table>
       </details>
-
       <details class="panel fold">
         <summary><div><h2>다른 전략은 1년 동안 어땠나</h2><p id="strategiesNote">같은 방법으로 전략마다 계산했습니다.</p></div></summary>
         <div class="tbl-wrap"><table class="tbl stack fours">
@@ -111,7 +141,6 @@
           <tbody id="strategies"></tbody>
         </table></div>
       </details>
-
       <details class="panel fold">
         <summary><div><h2>다른 전략들의 최근 넉 달 성적</h2><p id="boardPeriod">위는 지난 시세로 되짚은 계산이고, 이것은 그날그날 남긴 기록입니다.</p></div></summary>
         <div class="record">
@@ -153,39 +182,9 @@
 
         </div>
       </details>
-
-      <details class="panel fold method" id="method">
-        <summary><h2>계산 방법과 한계</h2></summary>
-        <div class="panel-body"><div class="grid-2">
-          <div><h3>한계</h3><ul class="points">
-            <li><b>실제로 투자해 본 성적이 아닙니다.</b> 주도 순위 규칙은 2026년 8월에 만들었습니다. 그 전 성적은 지난 시세에 규칙을 거꾸로 대어 본 계산이라 실제보다 좋게 나왔을 수 있습니다.</li>
-            <li><b>규칙은 모두 결과를 본 뒤에 골랐습니다.</b> 주도 순위, 10종목, 10거래일, 급등 종목 빼기, 120일 평균 모두 여러 가지를 견준 뒤 정했습니다. <span id="limitAverage"></span></li>
-            <li><b>좋았던 방법이 계속 좋지는 않았습니다.</b> 고르는 방법과 종목 수를 바꿔 1,368가지를 견줬더니, 2019~2022년 순위와 2023~2026년 순위는 거의 관계가 없었습니다(상관 0.1 아래). 그래서 순위가 아니라 두 기간 모두에서, 값을 조금 바꿔도, 비용을 두 배로 잡아도 나은 것만 규칙에 넣었습니다.</li>
-            <li><b>2주마다 갈아타는 것은 근거가 약합니다.</b> 20거래일을 10거래일로 바꾸면 조금 나았지만, 급등 종목 빼기와 쉬는 규칙을 함께 쓸 때만 그랬고 2022년과 2025년에는 오히려 못했습니다. 새로 사는 횟수도 한 해 120번쯤에서 190번쯤으로 늘어납니다. 급등 종목 빼기는 이보다 고르게 나았지만 이득은 작습니다. 둘 다 새 기간에서는 아직 확인하지 못했습니다.</li>
-            <li><b>종목 수는 가장 높은 것을 고르지 않았습니다.</b> <span id="limitHigher"></span></li>
-            <li><b>갈아타는 날에 따라 달라집니다.</b> 같은 규칙도 며칠 먼저 시작했느냐 늦게 시작했느냐로 성적이 크게 갈립니다. 그래서 1년 성적은 20번을 평균하고 범위를 함께 적었습니다.</li>
-            <li><b>거래대금 상위 종목은 뺐습니다.</b> <span id="limitWide"></span></li>
-            <li><b>몇 종목 덕이 큽니다.</b> <span id="limitDrop"></span></li>
-            <li><b>실제 체결과 다릅니다.</b> 비용은 살 때 0.115%, 팔 때 0.315%로 잡았고 배당은 넣지 않았습니다. 1년 금액은 1주 단위로 산 계산이고, 해마다의 성적, 전략 표, 이 한계 목록의 퍼센트는 주식을 한 주보다 잘게 나눠 산 것으로 친 계산이라 더 높게 나옵니다. 1,000만원을 20종목에 나누면 한 종목에 50만원쯤이라 그보다 비싼 주식은 살 수 없습니다. 지수에는 비용을 넣지 않았습니다. <span id="limitMade"></span>에 계산한 값이며 저절로 바뀌지 않습니다.</li>
-            <li><b>지난 성적입니다.</b> 앞으로도 앞선다는 뜻이 아니며 매수 추천이 아닙니다.</li>
-            <li><b>실제 기록은 짧습니다.</b> <span id="limitDays">기록한 날이 아직 적습니다.</span></li>
-            <li><b>많이 견줄수록 우연이 섞입니다.</b> <span id="limitCount">전략 수가 많아</span> 하나쯤은 운으로도 좋아 보일 수 있습니다. 그래서 평균 하나가 아니라 꾸준함의 다섯 가지 기준을 모두 봅니다.</li>
-            <li><b>평균과 계좌는 다릅니다.</b> 평균은 고른 종목을 모두 산 셈이고, 계좌는 최대 10종목만 사서 체결 차이까지 뺀 값이라 더 낮게 나오기 쉽습니다.</li>
-            <li id="limitHalted" hidden></li>
-          </ul></div>
-          <div><h3>실제 기록에서 꾸준하다고 보는 기준</h3><ul class="points">
-            <li><b>충분한 기록.</b> <span id="ruleEnough">30일, 30종목 이상</span></li>
-            <li><b>평균보다 나음.</b> 같은 날 같은 시장 목록에 있던 종목을 고르게 산 것보다 더 벌었음</li>
-            <li><b>앞뒤로 모두 나음.</b> 기록을 앞 절반과 뒤 절반으로 나눠도 둘 다 평균을 앞섬</li>
-            <li><b>자주 이김.</b> <span id="ruleOften">평균을 앞선 날이 55% 이상</span></li>
-            <li><b>몇 종목 덕이 아님.</b> 가장 많이 보탠 3종목을 빼도 평균을 앞섬</li>
-            <li>5, 10, 20거래일 보유에서 이 다섯 가지를 모두 통과한 순서로 고르고, 같은 순위표에서 성적이 비슷하면 종목 수가 적은 쪽을 고릅니다. 수익은 신호 다음 거래일 시가에 사서 왕복 비용 0.23%를 뺀 값입니다.</li>
-          </ul></div>
-        </div></div>
-      </details>
       <details class="panel fold">
-        <summary><div><h2>연구 자료</h2><p>지금 따르는 방법과는 상관없는 기록과 실험입니다. 안 봐도 됩니다.</p></div></summary>
-        <div class="panel-body"><ul class="points">
+        <summary><div><h2>연구 자료</h2><p>지금 따르는 방법과는 상관없는 기록과 실험입니다.</p></div></summary>
+        <div class="panel-body"><ul class="points links">
           <li><a href="/simulator.html">모의투자</a> 여러 고르는 법을 짧게 사고판 연습 계좌</li>
           <li><a href="/strategy-paper-lab.html">107개 전략 계좌</a> 전략마다 따로 굴린 연습 계좌</li>
           <li><a href="/ranking-validation.html">반등 우선 순위 기록</a> 순위에 든 종목의 그 뒤 수익률</li>

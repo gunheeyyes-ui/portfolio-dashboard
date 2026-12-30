@@ -23,7 +23,7 @@ for y in range(2020,2027):
     for d,b,rows in json.load(open(f"sel-{y}.json")):
         t=DI[d]; full=b.get("FOLLOW",[]); SEL[t]["FOLLOW_ALL"]=[CI[m[1]] for m in full]; SEL[t]["FOLLOW"]=[]
         for k in(0,1):
-            rank={m[1]:m[2] for m in full if m[0]==k}      # 동점은 앱이 매긴 순위대로
+            rank={m[1]:m[2] for m in b.get("LEADER_TOP20",[])+full if m[0]==k}      # 동점은 앱이 매긴 순위대로
             r=sorted((x for x in rows if x[0]==k and x[2] is not None and x[3] is not None),key=lambda x:(-x[2],rank.get(x[1],99),x[1]))
             SEL[t]["FOLLOW"]+=[CI[x[1]] for x in r if not HOT[t,CI[x[1]]]][:10]
 IDS=sorted({k for v in SEL.values() for k in v if k!="FOLLOW_ALL"})

@@ -12,7 +12,6 @@
 /* ---------- folded parts ---------- */
 .fold > summary:hover { background: var(--sunken); }
 .fold > summary:focus-visible { outline-offset: -2px; }
-.fold > summary p { color: var(--ink-2); font-size: var(--t-sm); }
 .panel.fold > summary { border-radius: var(--r-panel); }
 .panel.fold > .panel-tools { justify-content: space-between; }
 .panel.fold > .panel-tools p { max-width: 78ch; color: var(--ink-2); font-size: var(--t-sm); }

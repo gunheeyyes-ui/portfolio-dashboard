@@ -22,6 +22,8 @@
 #yearTitle { --lines-mid: 1; }
 .page-head .lead { max-width: 110ch; text-wrap: pretty; }
 .panel-head p, .steps li, .points li { text-wrap: pretty; }
+.won-row small { text-wrap: balance; }
+.links a { display: inline-block; margin-right: var(--s-2); padding: 11px 0; }
 #bars { min-height: 372px; }
 .no-data :is(#yearFacts, #yearAnswer, #bars) { min-height: 0; }
 
@@ -148,7 +150,7 @@
   .tbl.stack.fours tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .won-rows { padding-inline: var(--gutter); }
   .record-picks { padding: var(--s-4) var(--gutter); }
-  .starts td { white-space: normal; }
+  .tbl.starts td:not(.l, .empty, :first-child) { white-space: normal; }
   .years { font-size: var(--t-xs); }
   .years :is(th, td) { padding-inline: 4px; }
   .years th { white-space: normal; }

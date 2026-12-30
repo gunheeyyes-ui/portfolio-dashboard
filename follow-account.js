@@ -149,7 +149,13 @@ export function followHistory(records = [], sessions = [], switchDays = FOLLOW_S
     range.set(key, { from: range.get(key)?.from ?? day, to: switches[index + 1]?.day ?? days.length - 1 });
   })));
   const rows = new Map([...range.keys()].map((key) => [key, []]));
-  for (const row of records) rows.get(`${row.market}|${row.code}`)?.push(row);
+  const names = {};
+  for (const row of records) {
+    const key = `${row.market}|${row.code}`;
+    if (!rows.has(key)) continue;
+    rows.get(key).push(row);
+    if (row.name) names[key] = row.name;
+  }
   // Begun a little earlier, because older records can hold the newest price of a stock.
   const prices = Object.fromEntries([...range].map(([key, { from, to }]) => {
     const begin = Math.max(0, from - EVALUATED_DAYS);
@@ -158,7 +164,7 @@ export function followHistory(records = [], sessions = [], switchDays = FOLLOW_S
   const lastSwitch = switches.at(-1);
   const at = (item) => position.get(compact(days[item.day]));
   return {
-    days, switches, prices, opensMissing,
+    days, switches, prices, names, opensMissing,
     lastSession: calendar.at(-1) ?? null,
     sessions: lastSwitch ? calendar.length - at(switches[0]) : 0,
     // Zero or less: the session is here, its list is not recorded yet.
@@ -271,7 +277,9 @@ function runAccount({ days, switches, prices }, mayBuy, mustSell) {
     oldPrices,
     // What the rule does at the next open.
     orders: Object.fromEntries(MARKETS.map((market) => [market, order(market)])),
-    holding: Object.fromEntries(MARKETS.map((market) => [market, halves[market].held.size > 0]))
+    holding: Object.fromEntries(MARKETS.map((market) => [market, halves[market].held.size > 0])),
+    // `leaving`: could not be traded on the day it should have been sold.
+    held: Object.fromEntries(MARKETS.map((market) => [market, [...halves[market].held].map(([code, { leaving }]) => ({ code, leaving: Boolean(leaving) }))]))
   };
 }
 

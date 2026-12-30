@@ -4,6 +4,7 @@ import { FOLLOW_COST, aboveAverage, followAccount, followHistory, followList } f
 import { isOverheated } from "./public/lib/overheat.js";
 import { calcScoutBase } from "./server/scout.mjs";
 import { featureFromRow } from "./strategy-oos-tracker.js";
+import { followPlan } from "./strategy-scoreboard.js";
 
 const MARKETS = ["KOSPI", "KOSDAQ"];
 const day = (index) => new Date(Date.UTC(2026, 0, 1 + index)).toISOString().slice(0, 10);
@@ -207,4 +208,23 @@ test("a recorded day whose opens were not written is told, the newest one is not
   assert.equal(followHistory(rows).opensMissing, false);
   const failed = rows.map((row) => (row.signalDate === day(10) && row.market === "KOSDAQ" ? { ...row, entryOpen: null } : row));
   assert.equal(followHistory(failed).opensMissing, true);
+});
+
+test("the plan names what is held, and on the switch day what goes, comes and stays", () => {
+  // KOSPI holds A and B; on day 20 C takes the place of B. KOSDAQ keeps its one stock.
+  const days = (count) => Array.from({ length: count }, (_, index) => {
+    const price = 100 + index;
+    const open = index === count - 1 ? null : price;
+    const row = (code, leaderRank, rs20 = 90) => record(index, "KOSPI", code, price, open, { leaderRank, rs20 }, { name: `이름${code}` });
+    return [row("A", 1), row("B", 2, index < 20 ? 90 : null), row("C", 3, index < 20 ? null : 90), record(index, "KOSDAQ", "D", price, open)];
+  }).flat();
+  const planOf = (count) => {
+    const history = followHistory(days(count), Array.from({ length: count }, (_, index) => compact(index)), CYCLE);
+    const { markets } = followPlan(history, followAccount(history, indexes(count), 5), { KOSPI: { date: compact(count - 1), gapPct: 1 }, KOSDAQ: { date: compact(count - 1), gapPct: 1 } });
+    return Object.values(markets).map(({ order, stocks }) => [order, stocks]);
+  };
+  const keepD = { sell: [], buy: [], keep: ["D"] };
+  assert.deepEqual(planOf(11), [["KEEP", { sell: [], buy: [], keep: ["이름A", "이름B"] }], ["KEEP", keepD]]);
+  assert.deepEqual(planOf(21), [["SWITCH", { sell: ["이름B"], buy: ["이름C"], keep: ["이름A"] }], ["SWITCH", keepD]]);
+  assert.deepEqual(planOf(25)[0], ["KEEP", { sell: [], buy: [], keep: ["이름A", "이름C"] }]);
 });

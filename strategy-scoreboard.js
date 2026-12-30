@@ -210,8 +210,26 @@ export function followPlan(history, follow, trend) {
       above: follow.above[market],
       gapPct: dashed(trend[market]?.date) === valuedDate ? trend[market].gapPct : null,
       held: follow.rest.holding[market],
-      order: follow.rest.orders[market]
+      order: follow.rest.orders[market],
+      stocks: planStocks(history, follow, market)
     }]))
+  };
+}
+
+/** The names behind an order: { sell, buy, keep }. The list of the switch day is fixed until the next. */
+function planStocks(history, follow, market) {
+  const order = follow.rest.orders[market];
+  const names = (codes) => codes.map((code) => history.names?.[`${market}|${code}`] ?? code);
+  const held = follow.rest.held[market];
+  const codes = held.map(({ code }) => code);
+  if (order === "SELL") return { sell: names(codes), buy: [], keep: [] };
+  if (order === "KEEP") return { sell: names(held.filter(({ leaving }) => leaving).map(({ code }) => code)), buy: [], keep: names(held.filter(({ leaving }) => !leaving).map(({ code }) => code)) };
+  if (order === "NONE") return { sell: [], buy: [], keep: [] };
+  const list = history.switches.at(-1).lists[market];
+  return {
+    sell: names(codes.filter((code) => !list.includes(code))),
+    buy: names(list.filter((code) => !codes.includes(code))),
+    keep: names(list.filter((code) => codes.includes(code)))
   };
 }
 

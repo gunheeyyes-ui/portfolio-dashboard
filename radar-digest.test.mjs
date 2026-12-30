@@ -137,13 +137,26 @@ test("close: the list is the one of the home page, with link, price and change",
 test("what to do comes first, then the followed market; the resting one is only named", () => {
   const result = digest({ screener: screener(), plan: PLAN });
   const text = plain(result.text);
-  assert.match(text, /마감\n\n🚦 지금은 사지 않고 기다립니다\n이 방법은 종목을 10거래일에 한 번만 정합니다\. 다음은 12월 28일\(월\) 마감 뒤입니다\.\n코스닥 따라가는 구간 \(평균선보다 0\.9% 위, 곧 바뀔 수 있음\)\n코스피 쉬는 구간 \(평균선보다 15\.5% 아래\)\n• 12월 28일\(월\) 마감 뒤: .*\n• 12월 29일\(화\) 아침: .*전체 돈의 절반으로/);
+  assert.match(text, /마감\n\n🚦 지금은 사지 않고 기다립니다\n이 방법은 종목을 10거래일에 한 번만 정합니다\. 다음은 12월 28일\(월\) 마감 뒤입니다\.\n코스닥 평균선 위 \(0\.9% 차이, 곧 바뀔 수 있음\)\n코스피 평균선 아래 \(15\.5% 차이\)\n• 그때까지: 할 일이 없습니다\n• 12월 28일\(월\) 마감 뒤: .*\n• 12월 29일\(화\) 아침: .*전체 돈의 절반으로/);
   assert.match(text, /코스닥 먼저 볼 종목 10\n아직 사지 않습니다\. .*실제로는 12월 28일\(월\) 마감 순위로 정합니다/);
-  assert.match(text, /코스피: 쉬는 구간이라 사지 않습니다\. 종목은 레이더에서 볼 수 있습니다/);
+  assert.match(text, /코스피: 평균선 아래라 사지 않고 쉽니다\. 종목은 레이더에서 볼 수 있습니다/);
   assert.doesNotMatch(text, /종목1 /);
   assert.equal(text.match(/^\d+\. /gm).length, 10);
   assert.equal(result.items[0].market, "KOSDAQ");
   assertValidTelegramHtml(result.text);
+});
+
+test("an order names its stocks, and names from outside are escaped", () => {
+  const stocks = { sell: ["가<나"], buy: ["다"], keep: ["라", "마"] };
+  const result = digest({ screener: screener(), plan: { ...PLAN, markets: { ...PLAN.markets, KOSDAQ: { ...PLAN.markets.KOSDAQ, order: "SWITCH", stocks } } } });
+  assert.match(plain(result.text), /코스닥 팔 종목: 가&lt;나\n코스닥 살 종목: 다\n코스닥 그대로 둘 종목: 라, 마\n/);
+  assertValidTelegramHtml(result.text);
+});
+
+test("a stock passed over is named, also when it was not on the list before", () => {
+  const hot = screener({ edit: (value) => { value.rows.KOSDAQ.find((item) => item.code === code(103)).scout.ret5 = 80; } });
+  assert.match(plain(digest({ screener: hot, plan: PLAN }).text), /급하게 올라 뺀 종목: 종목103/);
+  assert.doesNotMatch(plain(digest({ screener: screener(), plan: PLAN }).text), /급하게 올라 뺀 종목/);
 });
 
 test("an order is the headline and is not repeated as a step", () => {
@@ -151,7 +164,7 @@ test("an order is the headline and is not repeated as a step", () => {
   const buy = order("NONE", "BUY");
   assert.match(buy, /🚦 12월 24일\(목\) 아침: 코스닥 10종목 사기\n시장마다 전체 돈의 절반까지/);
   assert.equal(buy.match(/코스닥 10종목 사기/g).length, 1);
-  assert.match(buy, /12월 23일\(수\) 마감 순위로 정한 목록을 12월 24일\(목\) 아침에 삽니다/);
+  assert.match(buy, /12월 23일\(수\) 마감 순위로 정한 살 종목은 맨 위에 있습니다/);
 });
 
 test("after a late close the message waits for the plan of the day, but not past the deadline", () => {
@@ -160,11 +173,11 @@ test("after a late close the message waits for the plan of the day, but not past
   assert.deepEqual([early.action, early.reason, early.waitUntil], ["WAIT", "PLAN_NOT_READY", "16:50"]);
   const late = digest({ screener: screener(), plan: old, marketTrend: { KOSPI: { date: "20261223", above: true, gapPct: 4 }, KOSDAQ: null }, now: new Date("2026-12-23T07:41:00Z") });
   assert.equal(late.action, "SEND");
-  assert.match(plain(late.text), /🚦 오늘 할 일은 아직 계산 전입니다\n코스피 따라가는 구간/);
+  assert.match(plain(late.text), /🚦 오늘 할 일은 아직 계산 전입니다\n코스피 평균선 위/);
   assert.doesNotMatch(late.text, /12월 2[0-9]일/, "an old plan names the wrong days");
   const noIndex = digest({ screener: screener(), plan: old, marketTrend: { KOSPI: { date: "20261222", above: true, gapPct: 4 } }, now: new Date("2026-12-23T07:41:00Z") });
   assert.match(plain(noIndex.text), /오늘 할 일을 정하지 못했습니다\n지수 종가를 아직 받지 못했습니다/);
-  assert.doesNotMatch(noIndex.text, /따라가는 구간/, "the state of the day before is not told as today's");
+  assert.doesNotMatch(noIndex.text, /평균선 위/, "the state of the day before is not told as today's");
   assert.equal(digest({ screener: screener(), plan: null }).action, "SEND");
   assert.equal(digest({ screener: screener(), plan: null, planFailed: true }).action, "WAIT");
   assert.equal(digest({ screener: screener(), plan: { ...PLAN, ready: false } }).action, "WAIT", "no index close of today yet");
@@ -198,7 +211,7 @@ test("new and returning names are marked in the list, or named when both markets
   assert.doesNotMatch(text, /바뀐 것|종목3</, "nothing is told of a market the method leaves alone");
   const markets = { ...PLAN.markets, KOSDAQ: { ...PLAN.markets.KOSDAQ, above: false } };
   const resting = digest({ screener: payload, plan: { ...PLAN, markets }, freshness: freshnessFor(payload, { [code(3)]: { status: "NEW" } }) }).text;
-  assert.match(plain(resting), /코스피: 쉬는 구간이라 참고만\n종목1 ▲1\.5%, 종목2/);
+  assert.match(plain(resting), /코스피: 평균선 아래라 참고만\n종목1 ▲1\.5%, 종목2/);
   assert.match(resting, /바뀐 것<\/b>\n• 새로 들어오거나 돌아옴: 종목3\n\n/);
 });
 
@@ -212,7 +225,7 @@ test("yesterday's stocks that are gone are named with the cause, in the evening 
   const result = digest({ screener: payload, previousCandidates: gone(payload) });
   assert.deepEqual(result.dropped.map((item) => item.name), ["종목151", "한일시멘트", "종목51"]);
   assert.match(result.text, /• 빠짐: 종목151\(시총 100위 밖\), 한일시멘트\(순위권 밖\), 종목51\(주도 20위로 밀림\)/);
-  const hot = screener({ edit: (value) => { Object.assign(value.rows.KOSPI.find((item) => item.code === code(51)).scout, { rs20: 99, ret15: 120 }); } });
+  const hot = screener({ edit: (value) => { Object.assign(value.rows.KOSPI.find((item) => item.code === code(51)).scout, { rs20: 99, ret15: 120 }); value.rows.KOSPI.find((item) => item.code === code(51)).leader.rank = 1; } });
   assert.match(digest({ screener: hot, previousCandidates: gone(hot) }).text, /종목51\(급하게 올라 뺌\)/);
   const morning = morningScreener();
   assert.doesNotMatch(digest({ slot: "morning", screener: morning, previousCandidates: gone(morning) }).text, /빠짐/);

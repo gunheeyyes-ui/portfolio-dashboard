@@ -32,11 +32,15 @@ out = {"schemaVersion": "year-review-v1", "madeOn": sys.argv[2] if len(sys.argv)
        "methods": [{"id": i, "year": whole(s, r), "long": long(s, r)} for i, s, r in METHODS],
        "months": {"dates": f["months"]["dates"], "leaders-rest": f["wholeCurves"]["FOLLOW|120"], "rebound": f["wholeCurves"]["RANKING_V2_TOP10|0"], "kospi": f["months"]["KOSPI"]},
        "anyStart": {i: f["starts"][s] for i, s in (("leaders-rest", "FOLLOW|120"), ("rebound", "RANKING_V2_TOP10|0"), ("kospi", "KOSPI"))},
-       "universe": {"capped": f["year"]["FOLLOW"]["120"]["avg"], "wide": f["year"]["LEADER_TOP10"]["120"]["avg"], "years": 7, "cappedBetterYears": sum(f["long"]["FOLLOW|120"]["years"][y] > f["long"]["LEADER_TOP10|120"]["years"][y] for y in f["long"]["FOLLOW|120"]["years"])},
+       "universe": {"capped": f["year"]["FOLLOW_ALL"]["120"]["avg"], "wide": f["year"]["LEADER_TOP10"]["120"]["avg"], "years": 7, "cappedBetterYears": sum(f["long"]["FOLLOW_ALL|120"]["years"][y] > f["long"]["LEADER_TOP10|120"]["years"][y] for y in f["long"]["FOLLOW_ALL|120"]["years"])},
        # 처음 산 달마다, 지금까지 왔다면: [달, 시작일 수, 이익, 손해, 평균, 최악, 최고]
        "startMonths": [[m, v["n"], v["win"], v["loss"], v["avg"], v["worst"], v["best"]] for m, v in sorted(f["wholeMonths"].items())],
-       # 옛 코스피로 한 시험: [첫해, 끝해, 들고만 있을 때 한 해 평균, 가장 크게 빠진 폭, 쉴 때 한 해 평균, 폭]
+       # 옛 지수로 쉬는 규칙만 한 시험: 한 해 평균(yearly), 가장 크게 빠진 폭(worst), 돈이 몇 배가 됐나(times)
        "index": f["index"],
+       # 한 해에 새로 사는 횟수. 갈아타는 날수마다
+       "bought": f["bought"],
+       # 규칙을 고치기 전(20거래일마다, 급등 종목도 삼) 같은 기간의 값: main f1419e7의 year-review.json
+       "before": {"avg": 50.2, "winPct": 74.2, "worstPct": -28.7},
        "empty": len(empty), "tried": len(listed),
        # 잘게 나눠 살 수 있다고 친 계산: 전략 표와 견줄 때만 쓴다.
        "split": {"best": f["year"]["FOLLOW"]["120"], "coreRest": f["year"]["HOME_CORE_CAP"]["120"], "withoutBest": f["drop"]},

@@ -80,7 +80,7 @@ test("a row says only what changed and what the exchange warns of", () => {
   assert.match(reasonHtml(candidate, { status: "NEW" }, meta), /^<span class="chip">새로 들어옴<\/span> $/);
   assert.match(reasonHtml(candidate, { status: "REENTRY" }, meta), /chip">돌아옴</);
   assert.match(reasonHtml({ ...candidate, marks: ["투자경고"] }), /chip caution">투자경고</);
-  assert.match(reasonHtml({ ...candidate, unchecked: true }), /거래소 지정 확인 전/, "not checked does not look clean");
+  assert.match(reasonHtml({ ...candidate, unchecked: true }), /투자경고인지 확인 전/, "not checked does not look clean");
   assert.match(reasonHtml({ ...candidate, quoteFailed: true }), /chip caution">이전 가격</);
 });
 
@@ -108,7 +108,7 @@ test("the two markets are set apart, each with what the method does there", () =
   const states = { KOSPI: { above: false }, KOSDAQ: { above: true } };
   const list = renderShortlist([other, { ...other, position: 2 }, candidate], null, states);
   assert.equal(list.match(/<li class="picks-group/g).length, 2);
-  assert.match(text(list), /^코스닥 2종목 따라가는 구간 .*코스피 1종목 쉬는 구간 쉬는 구간이라 이 방법은 사지 않습니다/);
+  assert.match(text(list), /^코스닥 2종목 평균선 위 .*코스피 1종목 평균선 아래 평균선 아래라 이 방법은 사지 않고 쉽니다/);
   assert.equal(list.match(/class="rest-row"/g).length, 1, "the market at rest is folded");
   assert.match(list, /<button class="picks-more" type="button" aria-expanded="false">코스피 1종목<\/button>/);
   assert.doesNotMatch(renderShortlist([candidate], null, { KOSPI: { above: false }, KOSDAQ: { above: false } }), /rest-row|picks-more/);
@@ -123,11 +123,11 @@ test("the line under the title names the basis and counts what changed", () => {
   assert.equal(basisText(intraday), "12월 28일 마감 순위에 오전 11:45 가격");
   assert.equal(basisText({ ...intraday, marketDataAsOf: "2026-12-29" }), "12월 29일 장중 잠정 순위에 오전 11:45 가격");
   const rows = [candidate, candidate, { ...candidate, changeRate: -2 }, { ...candidate, changeRate: 0 }];
-  assert.equal(text(summaryHtml(rows, closed, null)), "12월 29일 마감 기준 새로 들어옴 - 돌아옴 - 오름 2 내림 1");
+  assert.equal(text(summaryHtml(rows, closed, null)), "12월 29일 마감 기준");
   const failed = text(summaryHtml(rows, closed, { failed: true }));
   assert.match(failed, /지난 기록을 받지 못해 새로 들어온 종목은 알 수 없음/);
-  assert.doesNotMatch(failed, /돌아옴/);
-  assert.match(text(summaryHtml(rows, closed, { ...meta, rows: [{ status: "NEW" }, { status: "NEW" }, { status: "REENTRY" }, kept] })), /새로 들어옴 2 돌아옴 1/);
+  assert.equal(text(summaryHtml(rows, closed, meta)), "12월 29일 마감 기준");
+  assert.match(text(summaryHtml([{ ...rows[0], marks: ["투자경고"] }], closed, meta)), /표시가 있어도 이 방법은 빼지 않습니다/);
   assert.equal(text(summaryHtml([], closed, null)), "12월 29일 마감 기준");
 });
 
@@ -138,17 +138,17 @@ test("candidate selection is pure and tolerates an empty payload", () => {
 });
 
 test("the list is the one the one-year review followed", () => {
-  const rows = Object.fromEntries(["KOSPI", "KOSDAQ"].map((market, side) => [market, Array.from({ length: 14 }, (_, index) => ({
+  const rows = Object.fromEntries(["KOSPI", "KOSDAQ"].map((market, side) => [market, Array.from({ length: 16 }, (_, index) => ({
     code: String(100000 + side * 100 + index), name: `s${index}`, market, price: 1000, changeRate: 1, live: true, quote: { price: 1000, changeRate: 1 },
     // Two stocks are ranked for their turnover only, so they have no rs20.
-    leader: { rank: index + 1, score: 90 - index, grade: "A" }, scout: { rs20: index % 7 === 2 ? null : 80, ret5: index === 1 ? 70 : 3, ret15: 5, riskScore: 10, stabilizeScore: 50 }, combined: {}, confirmation: {}, strategy: { flags: {} }, supply: {}, indicators: {}
+    leader: { rank: index + 1, score: 90 - index, grade: "A" }, scout: { rs20: index % 7 === 2 ? null : 80, ret5: index === 1 ? 70 : 3, ret15: index === 12 ? 120 : 5, riskScore: 10, stabilizeScore: 50 }, combined: {}, confirmation: {}, strategy: { flags: {} }, supply: {}, indicators: {}
   }))]));
   const list = buildHomeCandidates({ rows }, "KOSDAQ");
   const records = Object.values(rows).flat().map((row) => ({ market: row.market, code: row.code, factors: { leaderRank: row.leader.rank, rs20: row.scout.rs20, overheated: isOverheated(row.scout) } }));
   assert.deepEqual(list.map((row) => row.code), ["KOSDAQ", "KOSPI"].flatMap((market) => followList(records, market).map((row) => row.code)));
-  assert.ok(!list.some((row) => row.code.endsWith("01")), "the stock that shot up is out");
-  assert.deepEqual(overheatedOut({ rows }).map((row) => row.code), ["100001", "100101"]);
-  assert.match(text(summaryHtml(list, { rows }, null, overheatedOut({ rows }))), /급하게 올라 뺀 종목: s1, s1/);
+  assert.ok(!list.some((row) => row.code.endsWith("01") || row.code.endsWith("12")), "the stocks that shot up are out, also on the way to the tenth");
+  assert.deepEqual(overheatedOut({ rows }).map((row) => row.code), ["100001", "100012", "100101", "100112"]);
+  assert.match(text(summaryHtml(list, { rows }, null, overheatedOut({ rows }))), /급하게 올라 뺀 종목: s1, s12, s1, s12/);
   assert.deepEqual(list.map((row) => row.position), [...Array(20)].map((_, index) => index % 10 + 1));
 });
 

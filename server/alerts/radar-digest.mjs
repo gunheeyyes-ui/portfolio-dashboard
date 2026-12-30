@@ -8,8 +8,7 @@
 // `previewText` holds the digest that could be built anyway, for --dry-run and debugging.
 //
 // The list is the one of the home page: what the best method of the one-year review buys.
-import { buildHomeCandidates } from "../../public/home-candidates.js";
-import { isOverheated } from "../../public/lib/overheat.js";
+import { buildHomeCandidates, overheatedOut } from "../../public/home-candidates.js";
 import { firstMarket, listNote, marketStates, planView, statesOn } from "../../public/today-plan.js";
 import {
   closedReason, isDateText, kstDateTime, previousTradingDay, sessionHours, weekdayLabel
@@ -175,6 +174,7 @@ function droppedStocks({ candidates, previousCandidates, screener }) {
   const current = new Set(candidates.map(stockKey));
   // The candidate engine leaves out a stock whose indicators failed in this refresh.
   const failed = new Set((screener?.errors ?? []).map((error) => error?.code));
+  const hot = new Set(overheatedOut(screener).map(stockKey));
   const ranked = new Map(allRows(screener).map((row) => [stockKey(row), row]));
   return (previousCandidates?.rows ?? [])
     .filter((row) => !current.has(stockKey(row)))
@@ -188,7 +188,7 @@ function droppedStocks({ candidates, previousCandidates, screener }) {
         ranked: Boolean(now),
         leaderRank: num(now?.leader?.rank),
         inTop100: num(now?.scout?.rs20) !== null,
-        overheated: isOverheated(now?.scout),
+        overheated: hot.has(stockKey(row)),
         previousLeaderRank: num(row.previousLeaderRank)
       };
     })
@@ -310,7 +310,7 @@ function minutesBefore(time, minutes) {
 }
 
 const METHOD = "주도주 + 내릴 때 쉬기";
-const WARNING_NOTE = "투자경고는 짧은 기간에 급하게 올라 거래소가 조심하라고 알린 종목입니다. 지난 성적 계산에서는 따로 빼지 않았습니다.";
+const WARNING_NOTE = "투자경고는 짧은 기간에 급하게 올라 거래소가 조심하라고 알린 종목입니다. 이 방법은 이 표시만으로는 빼지 않습니다.";
 
 function planLines({ plan, states, expected }) {
   const view = planView(plan);
@@ -322,6 +322,7 @@ function planLines({ plan, states, expected }) {
     `🚦 <b>${view?.title ?? "오늘 할 일은 아직 계산 전입니다"}</b>`,
     ...(view ? [view.reason] : []),
     ...known,
+    ...(view?.stocks ?? []).map(({ label, names }) => `${label}: <b>${names.map(escapeHtml).join(", ")}</b>`),
     ...(view?.steps ?? []).map(({ when, what }) => `• <b>${when}</b>: ${what}`)
   ];
 }
@@ -333,7 +334,7 @@ function compose({ slot, today, signalDate, screener, freshness, previousCandida
     lines.push(`가격은 ${at && at.date !== today ? `${shortDate(at.date)} ` : ""}${at?.time ?? "시각 미상"}, 순위는 ${rankingBasis(signalDate, today)}`);
   }
   const radar = radarUrl ? `<a href="${escapeHtml(radarUrl)}">레이더 열기</a>` : null;
-  const method = `<i>견줘 본 6가지 가운데 지난 1년 성적이 1위였던 방법(${METHOD})의 규칙입니다. 지난 기록에 맞춘 것이며 매수 추천이 아닙니다.</i>`;
+  const method = `<i>1,000가지 넘게 견줘 보고 고른 방법(${METHOD})의 규칙입니다. 급하게 오른 종목(5거래일 60%, 15거래일 100% 이상)은 뺍니다. 지난 기록에 맞춘 것이라 앞으로는 더 못할 수 있고 매수 추천이 아닙니다.</i>`;
   const now = planLines({ plan, states, expected });
   if (now.length) lines.push("", ...now);
 
@@ -346,7 +347,7 @@ function compose({ slot, today, signalDate, screener, freshness, previousCandida
     const group = items.filter((item) => item.market === market);
     const name = MARKET_LABEL[market];
     if (resting(market)) {
-      lines.push("", followed ? `<b>${name}</b>: 쉬는 구간이라 사지 않습니다. 종목은 레이더에서 볼 수 있습니다.` : `<b>${name}</b>: 쉬는 구간이라 참고만`);
+      lines.push("", followed ? `<b>${name}</b>: 평균선 아래라 사지 않고 쉽니다. 종목은 레이더에서 볼 수 있습니다.` : `<b>${name}</b>: 평균선 아래라 참고만`);
       if (!followed) lines.push(nameList(group, caps.rest, nameWithChange));
       continue;
     }
@@ -367,6 +368,9 @@ function compose({ slot, today, signalDate, screener, freshness, previousCandida
   }
 
   const special = items.length ? specialLines({ slot, items: items.filter(told), freshness, previousCandidates, signalDate, today, caps }) : [];
+  const leftKeys = new Set(left.map(stockKey));
+  const hot = followed ? overheatedOut(screener).filter((item) => told(item) && !leftKeys.has(stockKey(item))) : [];
+  if (hot.length) special.push(`급하게 올라 뺀 종목: ${nameList(hot.map(({ name }) => ({ name: clipName(name) })), caps.names)}`);
   if (special.length) lines.push("", "⚠️ <b>알아 둘 것</b>", ...special.map((line) => `• ${line}`));
   lines.push("", ...(radar ? [radar] : []), method);
   return lines.join("\n");

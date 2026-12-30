@@ -1,6 +1,6 @@
 """화면에 쓸 최종 숫자. 10거래일마다 갈아타고, 시작일을 하루씩 옮긴 20번을 평균한다."""
 from roll import *
-import roll, collections
+import roll, collections, inspect
 H=10; P=20; S1=YEAR0-1; W=242
 for d,b in SEL.items():                      # 첫 화면 '핵심 후보' = 주도 상위 10 ∩ 전략 5개 이상·3계열 이상
     c=set(b.get("CONSENSUS_5S_3A",[])); b["HOME_CORE"]=[j for j in b.get("LEADER_TOP10",[]) if j in c]
@@ -18,13 +18,19 @@ def drop(a):
     for t in list(SEL):
         if t>=S1-1 and sid in SEL[t]: SEL[t]={**SEL[t],sid+"_X":[j for j in SEL[t][sid] if CS[j] not in ex]}
     return a,float(clean(run(sid+"_X",H,p,None,flt,first=S1))[-1]-1)*100
+# 새로 사는 횟수: 갈아타는 날 갖고 있지 않던 종목을 산 것만 센다.
+src=inspect.getsource(run); a="                else: hold[j]=w/O[t,j]"; assert src.count(a)==1
+NEW=[]; exec(src.replace(a,"                else:\n                    if j not in hold: NEW.append(j)\n                    hold[j]=w/O[t,j]").replace("def run(","def run_counted("))
+def bought(a):
+    h,p=a; NEW.clear(); e=clean(run_counted("FOLLOW" if h==H else "FOLLOW_ALL",h,p,None,120)); return h,len(NEW)/(len(e)/W)
 def main():
     r1=lambda x:round(float(x),1)
-    ids=IDS+["HOME_CORE","HOME_CORE_CAP","FOLLOW","_ALL"]; KEY=[("FOLLOW",120),("FOLLOW",None),("RANKING_V2_TOP10",None),("HOME_CORE_CAP",None),("HOME_CORE",None),("HOME_CORE_CAP",120),("LEADER_TOP10",120),("LEADER_TOP10",None),("_ALL",None),("LEADER_TOP5",120),("LEADER_TOP20",120),("FOLLOW",60),("FOLLOW",200),("FOLLOW",100),("FOLLOW",150),("RANKING_V2_TOP10",120),("LEADER_TOP5",None),("LEADER_TOP20",None)]
+    ids=IDS+["HOME_CORE","HOME_CORE_CAP","FOLLOW","FOLLOW_ALL","_ALL"]; KEY=[("FOLLOW",120),("FOLLOW",None),("RANKING_V2_TOP10",None),("HOME_CORE_CAP",None),("HOME_CORE",None),("HOME_CORE_CAP",120),("LEADER_TOP10",120),("LEADER_TOP10",None),("_ALL",None),("LEADER_TOP5",120),("LEADER_TOP20",120),("FOLLOW",60),("FOLLOW",200),("FOLLOW",100),("FOLLOW",150),("RANKING_V2_TOP10",120),("LEADER_TOP5",None),("LEADER_TOP20",None),("FOLLOW_ALL",120)]
     out={}
     with ProcessPoolExecutor(12) as ex:
         Y=dict(ex.map(year,[(s,f,p) for s in ids for f in(None,120) for p in range(P)]+[(s,f,p) for s,f in KEY if f not in(None,120) for p in range(P)],chunksize=20))
         L=dict(ex.map(long,[(s,f,p) for s,f in KEY for p in range(0,P,2)],chunksize=2))
+        BY=list(ex.map(bought,[(h,p) for h in(10,20) for p in range(0,h,2)]))
         CV={s+"|"+str(f or 0):np.mean(list(ex.map(curve,[(s,f,p) for p in range(P)])),axis=0) for s,f in KEY[:3]}
         K=dict(ex.map(start,[(s,f,k) for s,f in KEY[:4] for k in range(0,222)],chunksize=10))
         picks=sorted({CS[j] for t in SEL if t>=S1 for j in SEL[t].get("FOLLOW",[])})
@@ -65,6 +71,7 @@ def main():
     out["months"]={"dates":[D[k] for k in ends if k>S1+1],**{n:[r1((e[k]-1)*100) for k in ends if k>S1+1] for n,e in CV.items()}}
     a0=[(S1+1+k,ix["KOSPI"][D[S1+1+k]][0]) for k in range(P)]
     out["months"]["KOSPI"]=[r1((np.mean([ix["KOSPI"][D[e]][1]/v if e>=k else 1 for k,v in a0])-1)*100) for e in ends if e>S1+1]
+    out["bought"]={str(h):round(float(np.mean([v for x,v in BY if x==h]))) for h in(10,20)}; print("한 해 새로 사는 횟수",out["bought"])
     out["drop"]={str(k):r1(v) for k,v in DR.items()}; out["first"]=D[S1+1]; out["last"]=D[END]
     json.dump(out,open("final.json","w"),ensure_ascii=False)
     for k in("FOLLOW","HOME_CORE_CAP","LEADER_TOP10","LEADER_TOP5","LEADER_TOP20","RANKING_V2_TOP10","HOME_CORE","_ALL","KOSPI","KOSDAQ"): print(k,out["year"][k])
