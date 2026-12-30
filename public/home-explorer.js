@@ -485,7 +485,7 @@ function applyDefaultView({ keepSort }) {
     const mode = has("new") ? "entry-new"
       : has("reentry") ? "entry-reentry"
         : has("maintain") ? "entry-maintain"
-          : actionable.length ? "entry-all" : "rebound";
+          : actionable.length ? "entry-all" : "leader";
     if (mode !== state.mode) setMode(mode);
   }
   // The other market may be the only one with something in this view.

@@ -283,6 +283,7 @@ details.help dt { color: var(--ink); font-weight: 600; }
 /* Folded section with the same head as a panel: <details class="panel fold"><summary>..</summary><div class="panel-body"> */
 .fold > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: 56px; padding: var(--s-3) var(--s-5); cursor: pointer; list-style: none; }
 .fold > summary::-webkit-details-marker { display: none; }
+.fold > summary p { color: var(--ink-2); font-size: var(--t-sm); text-wrap: pretty; }
 .fold > summary::after { content: ""; flex: none; width: 9px; height: 9px; margin: -4px 4px 0; border: solid var(--ink-2); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .fold[open] > summary::after { margin-top: 5px; transform: rotate(225deg); }
 

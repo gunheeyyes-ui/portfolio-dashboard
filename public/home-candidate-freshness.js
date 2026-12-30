@@ -39,12 +39,6 @@ export function freshnessView(item, meta) {
     : {};
 }
 
-export function freshnessCounts(result) {
-  if (!result?.earliestSignalDate) return null;
-  const count = (status) => (result.rows ?? []).filter((item) => item.status === status).length;
-  return { added: count("NEW"), returned: count("REENTRY") };
-}
-
 export function loadFreshness(rows, payload) {
   const byCode = new Map(allRows(payload).map((row) => [String(row.code ?? ""), row]));
   const candidates = rows.map(({ code }) => {

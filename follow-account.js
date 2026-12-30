@@ -7,7 +7,7 @@
 //
 // Two steps, because the records are large and change once a day while index levels change
 // all day: followHistory() keeps the few prices the account needs, followAccount() runs it.
-export const FOLLOW_SWITCH_DAYS = 20;
+export const FOLLOW_SWITCH_DAYS = 10;
 export const FOLLOW_COST = Object.freeze({ buy: 0.00115, sell: 0.00315 });
 export const FOLLOW_TOP = 10;
 const MARKETS = ["KOSPI", "KOSDAQ"];
@@ -23,10 +23,12 @@ const round = (value) => Number(value.toFixed(3));
  * The followed list of one day: the highest leader ranks among the 100 largest companies of
  * each market. Stocks that are only in the screener for their turnover are left out; in the
  * year review they made the list worse in every year. A record of such a stock has no rs20,
- * because relative strength is measured inside the 100 largest only.
+ * because relative strength is measured inside the 100 largest only. Stocks that shot up in a
+ * few sessions are passed over (public/lib/overheat.js); records from before 2027 do not
+ * say so and are taken as they are.
  */
 export function followList(rows, market) {
-  return rows.filter((row) => row.market === market && Number(row.factors?.leaderRank) > 0 && row.factors.rs20 !== null && row.factors.rs20 !== undefined)
+  return rows.filter((row) => row.market === market && Number(row.factors?.leaderRank) > 0 && row.factors.rs20 !== null && row.factors.rs20 !== undefined && row.factors.overheated !== true)
     .sort((a, b) => a.factors.leaderRank - b.factors.leaderRank || a.code.localeCompare(b.code))
     .slice(0, FOLLOW_TOP);
 }
@@ -112,7 +114,7 @@ function priceRow(stockRows, days, from, to, position) {
 
 /**
  * Recorded days, the switch days with their lists, and the prices of the listed stocks.
- * `sessions` are the index dates: records can miss days, and 20 sessions are 20 sessions.
+ * `sessions` are the index dates: records can miss days, and ten sessions are ten sessions.
  * A day without a usable list (no ranks recorded, nothing tradable) is no switch day.
  */
 export function followHistory(records = [], sessions = [], switchDays = FOLLOW_SWITCH_DAYS) {
@@ -147,7 +149,13 @@ export function followHistory(records = [], sessions = [], switchDays = FOLLOW_S
     range.set(key, { from: range.get(key)?.from ?? day, to: switches[index + 1]?.day ?? days.length - 1 });
   })));
   const rows = new Map([...range.keys()].map((key) => [key, []]));
-  for (const row of records) rows.get(`${row.market}|${row.code}`)?.push(row);
+  const names = {};
+  for (const row of records) {
+    const key = `${row.market}|${row.code}`;
+    if (!rows.has(key)) continue;
+    rows.get(key).push(row);
+    if (row.name) names[key] = row.name;
+  }
   // Begun a little earlier, because older records can hold the newest price of a stock.
   const prices = Object.fromEntries([...range].map(([key, { from, to }]) => {
     const begin = Math.max(0, from - EVALUATED_DAYS);
@@ -156,7 +164,7 @@ export function followHistory(records = [], sessions = [], switchDays = FOLLOW_S
   const lastSwitch = switches.at(-1);
   const at = (item) => position.get(compact(days[item.day]));
   return {
-    days, switches, prices, opensMissing,
+    days, switches, prices, names, opensMissing,
     lastSession: calendar.at(-1) ?? null,
     sessions: lastSwitch ? calendar.length - at(switches[0]) : 0,
     // Zero or less: the session is here, its list is not recorded yet.
@@ -269,7 +277,9 @@ function runAccount({ days, switches, prices }, mayBuy, mustSell) {
     oldPrices,
     // What the rule does at the next open.
     orders: Object.fromEntries(MARKETS.map((market) => [market, order(market)])),
-    holding: Object.fromEntries(MARKETS.map((market) => [market, halves[market].held.size > 0]))
+    holding: Object.fromEntries(MARKETS.map((market) => [market, halves[market].held.size > 0])),
+    // `leaving`: could not be traded on the day it should have been sold.
+    held: Object.fromEntries(MARKETS.map((market) => [market, [...halves[market].held].map(([code, { leaving }]) => ({ code, leaving: Boolean(leaving) }))]))
   };
 }
 

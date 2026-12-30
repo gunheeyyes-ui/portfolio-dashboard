@@ -31,7 +31,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The few fields of a record that decide whether it was on the home list. */
 export function rankedRow({ signalDate, market, code, name, factors }) {
-  return { signalDate, market, code, name, factors: { leaderRank: factors?.leaderRank, rs20: factors?.rs20 } };
+  return { signalDate, market, code, name, factors: { leaderRank: factors?.leaderRank, rs20: factors?.rs20, overheated: factors?.overheated } };
 }
 
 /**

@@ -1,6 +1,6 @@
 /* scoreboard.html only. .verdict, .method and .points come from css/research.css. */
 
-.board-top { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--s-4); align-items: stretch; }
+.board-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); align-items: stretch; }
 .verdict .tbl.holds :is(th, td):first-child { padding-left: 0; }
 .verdict .tbl.holds :is(th, td):last-child { padding-right: 0; }
 .holds td { font-size: var(--t-md); white-space: nowrap; }
@@ -12,7 +12,7 @@
 .year-facts b { display: block; font-size: var(--t-2xl, 28px); line-height: 1.4; }
 .year-facts small { color: var(--ink-2); font-size: var(--t-sm); }
 
-.more { margin-top: var(--s-4); font-size: var(--t-lg); }
+.more { margin: var(--s-5) 0 calc(var(--s-2) * -1); font-size: var(--t-lg); }
 .fold-note { padding: 0 var(--s-5) var(--s-4); }
 .fold-note .basis { max-width: 110ch; color: var(--ink-2); font-size: var(--t-sm); text-wrap: pretty; }
 
@@ -22,6 +22,8 @@
 #yearTitle { --lines-mid: 1; }
 .page-head .lead { max-width: 110ch; text-wrap: pretty; }
 .panel-head p, .steps li, .points li { text-wrap: pretty; }
+.won-row small { text-wrap: balance; }
+.links a { display: inline-block; margin-right: var(--s-2); padding: 11px 0; }
 #bars { min-height: 372px; }
 .no-data :is(#yearFacts, #yearAnswer, #bars) { min-height: 0; }
 
@@ -148,7 +150,7 @@
   .tbl.stack.fours tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .won-rows { padding-inline: var(--gutter); }
   .record-picks { padding: var(--s-4) var(--gutter); }
-  .starts td { white-space: normal; }
+  .tbl.starts td:nth-child(2):not(.l, .empty) { white-space: normal; }
   .years { font-size: var(--t-xs); }
   .years :is(th, td) { padding-inline: 4px; }
   .years th { white-space: normal; }

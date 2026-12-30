@@ -37,7 +37,7 @@ test("simulator clearly separates current signals, held positions, and closed hi
   assert.match(html, /<h2>오늘 검토할 후보<\/h2>/);
   assert.match(html, /<h2 id="holdingsTitle" tabindex="-1">지금 들고 있는 종목<\/h2>/);
   assert.match(html, /오늘 새로 살 후보가 아닙니다/);
-  assert.match(html, /다음 거래일에 살 주문/);
+  assert.match(html, /연습 계좌가 다음 거래일에 살 것/);
   assert.match(html, /<h2>최근에 판 종목<\/h2>/);
   assert.match(html, /옛 방식으로 끝난 거래/);
   assert.doesNotMatch(html, /실제진입/);

@@ -16,10 +16,7 @@
       <nav class="tabs" aria-label="메뉴">
         <a href="/"><svg aria-hidden="true"><use href="/icons.svg#picks"/></svg>후보</a>
         <a href="/leader.html"><svg aria-hidden="true"><use href="/icons.svg#leader"/></svg>주도주</a>
-        <a href="/scout.html"><svg aria-hidden="true"><use href="/icons.svg#rebound"/></svg>반등</a>
-        <a href="/strategies.html"><svg aria-hidden="true"><use href="/icons.svg#strategy"/></svg>전략</a>
-        <a href="/simulator.html" aria-current="page"><svg aria-hidden="true"><use href="/icons.svg#paper"/></svg>모의투자</a>
-        <a href="/scoreboard.html"><svg aria-hidden="true"><use href="/icons.svg#check"/></svg>성적</a>
+        <a href="/scoreboard.html" aria-current="true"><svg aria-hidden="true"><use href="/icons.svg#check"/></svg>성적</a>
       </nav>
       <div class="bar-tools">
         <button id="refreshBtn" class="icon-btn" type="button" title="새로고침" aria-label="새로고침"><svg aria-hidden="true"><use href="/icons.svg#refresh"/></svg></button>
@@ -33,7 +30,7 @@
       </nav>
       <header class="page-head"><div>
         <h1>모의 계좌 성적</h1>
-        <p class="lead">같은 돈으로 후보를 사고팔았다면 어땠을지 기록합니다. 실제 주문은 없습니다.</p>
+        <p class="lead">같은 돈으로 후보를 사고팔았다면 어땠을지 기록합니다. 실제 주문은 없습니다. 첫 화면의 방법과는 다른 실험이니 여기 나온 종목을 따라 사지 마세요.</p>
       </div></header>
 
       <section class="panel" id="accounts">
@@ -61,7 +58,7 @@
       <section class="panel" id="queued">
         <div class="panel-head">
           <div>
-            <h2>다음 거래일에 살 주문</h2>
+            <h2>연습 계좌가 다음 거래일에 살 것</h2>
             <p id="paperAutoQueuedStatus">오늘 장 마감 신호로 나온 주문이며 다음 거래일 시가에 삽니다.</p>
           </div>
           <label class="account-pick"><span>계좌</span><select class="field account-filter"><option value="all">전체 계좌</option></select></label>

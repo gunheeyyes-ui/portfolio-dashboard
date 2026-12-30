@@ -19,7 +19,6 @@
 /* Sections that open and close under their own heading */
 .fold-grid { align-items: start; }
 .fold > summary h2, .fold > summary h3 { font-size: var(--t-lg); }
-.fold > summary p { color: var(--ink-2); font-size: var(--t-sm); }
 .fold .pairs { padding: 0 var(--s-5) var(--s-5); max-width: 420px; }
 
 .metric-tbl tbody th { font-weight: 600; font-size: var(--t-md); }

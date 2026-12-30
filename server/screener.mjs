@@ -123,6 +123,7 @@ async function attachScoutAndCombined(rows, limit, force, errors, historyByCode)
         slope5: scout.slope5,
         slope20: scout.slope20,
         ret5: scout.ret5,
+        ret15: scout.ret15,
         ret20: scout.ret20,
         rs20: rs20ByCode.get(scout.code) ?? null,
         relative5: scout.relative5,

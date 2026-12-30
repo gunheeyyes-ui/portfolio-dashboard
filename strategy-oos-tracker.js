@@ -29,6 +29,7 @@ import {
   writeFileSync
 } from "node:fs";
 import path from "node:path";
+import { isOverheated } from "./public/lib/overheat.js";
 import { freezeBaseConsensus } from "./public/strategy-consensus.js";
 import { rankMarketRowsV2, reboundRankingTier } from "./public/rebound-ranking-v2.js";
 import { haltedPriceKeys, marketStatusKey, withoutHaltedResults } from "./market-integrity.js";
@@ -175,6 +176,7 @@ export function featureFromRow(row, market) {
     leaderGrade: grade,
     leaderRank,
     rs20: numberOrNull(scout?.rs20),
+    overheated: scout ? isOverheated(scout) : null,
     rsRank: null,
     combinedScore: numberOrNull(combined?.score),
     combinedRank: numberOrNull(combined?.rank),

@@ -12,13 +12,12 @@ const REBOUND = "rebound";
 
 export const money = (returnPct) => Math.round(START_MONEY * (1 + returnPct / 100));
 export const moneyText = (returnPct) => `${fmtInt.format(money(returnPct))}만원`;
+const timesText = (times) => moneyText((times - 1) * 100);
 const method = (review, id) => review.methods.find((item) => item.id === id);
 const fullDay = (date) => `${date.slice(0, 4)}년 ${dayText(date)}`;
 export const timesOfHundred = (winPct) => `100번 중 ${Math.round(winPct)}번`;
 
 const monthNumber = (yearMonth) => Number(yearMonth.slice(4, 6));
-
-const COUNTS = ["", "첫째", "둘째", "셋째", "넷째", "다섯째", "여섯째"];
 
 /** What to know before trusting the method: [name, figure, note]. */
 export function yearFacts(review) {
@@ -36,19 +35,34 @@ export function yearFactsHtml(review) {
 }
 
 export function yearAnswer(review) {
-  const rebound = method(review, REBOUND).year;
-  const place = [...review.methods].sort((a, b) => b.year.avg - a.year.avg).findIndex(({ id }) => id === REBOUND) + 1;
-  const flat = Math.abs(rebound.avg) < 5 ? "거의 제자리" : rebound.avg > 0 ? "번 쪽" : "잃은 쪽";
-  return `${earnedText(review)} 반등 우선은 1등이 아니었습니다. 방법 ${review.methods.length}개 가운데 ${COUNTS[place]}로, 평균 ${moneyText(rebound.avg)}이라 ${flat}였습니다.`;
+  const { avg, winPct, worstPct } = review.before;
+  return `${earnedText(review)} ${fullDay(review.madeOn)}에 규칙을 고쳐 다시 계산한 값입니다. 고치기 전 규칙으로는 평균 ${moneyText(avg)}, 1년 뒤 이익은 ${timesOfHundred(winPct)}, 가장 나빴던 1년은 ${pct(worstPct)}였습니다.`;
+}
+
+/** The decade in which resting lost, in money: { from, to, hold, rest } of one market. */
+function lostDecade(review, market) {
+  const { from, to, hold, rest } = review.index.filter((item) => item.market === market && item.rest.times < 1).sort((a, b) => a.rest.times - b.rest.times)[0];
+  return { from, to, hold: timesText(hold.times), rest: timesText(rest.times) };
+}
+
+/** Both stand in index.html too, word for word: the bad news is always in sight. */
+export function oddsText(review) {
+  return `지난 기록으로는 1년씩 따라 했을 때 100번 중 ${100 - Math.round(method(review, BEST).long.winPct)}번은 손해였습니다.`;
+}
+
+export function riskText(review) {
+  const { long } = method(review, BEST);
+  const { from, to, rest } = lostDecade(review, "KOSPI");
+  return `2020년 뒤로 가장 나빴던 1년에는 1,000만원이 ${moneyText(long.worstPct)}이 됐습니다. ${from}~${to}년에 코스피 지수를 사고팔며 쉬는 규칙만 지켰다면 10년 동안 1,000만원이 ${rest}으로 줄었습니다.`;
 }
 
 export function neverSure(review) {
   const months = review.startMonths.filter(([, starts]) => starts >= 5);
   const won = months.filter(([, starts, win]) => win === starts).sort((a, b) => b[4] - a[4])[0];
   const lost = months.filter(([, starts, , loss]) => loss === starts).sort((a, b) => a[4] - b[4])[0];
-  const said = won && lost ? `언제 시작했느냐가 컸습니다. 올해 ${monthNumber(won[0])}월에 시작해 12월 말까지 했다면 모두 벌었지만, ${monthNumber(lost[0])}월에 시작했다면 모두 잃었습니다. ` : "";
-  const [days, worst] = Object.entries(review.averages).sort((a, b) => a[1] - b[1])[0];
-  return `${said}지난 결과를 보고 고른 규칙이라 앞으로는 더 못할 수 있습니다. 평균선을 ${review.averageDays}일에서 ${days}일로만 바꿔도 ${moneyText(worst)}이었습니다.`;
+  const said = won && lost ? `언제 시작했느냐가 컸습니다. ${won[0].slice(0, 4)}년 ${monthNumber(won[0])}월에 시작해 12월 말까지 했다면 모두 벌었지만, ${monthNumber(lost[0])}월에 시작했다면 모두 잃었습니다. ` : "";
+  const { from, to, hold, rest } = lostDecade(review, "KOSPI");
+  return `${said}${from}~${to}년에 코스피 지수를 사고팔며 쉬는 규칙만 지켰다면 10년 동안 1,000만원이 ${rest}으로 줄었습니다(들고만 있었다면 ${hold}). 지난 결과를 보고 고른 규칙이라 앞으로는 더 못할 수 있습니다.`;
 }
 
 /** The same method, by the month of the first purchase, held to the last day. */
@@ -83,7 +97,10 @@ export function peakText(review) {
 
 export function chanceText(review) {
   const [rest, always] = [BEST, "leaders"].map((id) => method(review, id).long);
-  return `늘 이익이었던 방법은 없었습니다. 2020년부터 아무 날에나 시작해 1년씩 따라 한 결과입니다. 보통은 쉬지 않고 계속 산 쪽이 더 벌었고(${pct(always.medianPct)}, 쉬면 ${pct(rest.medianPct)}), 쉬는 쪽은 크게 잃는 일이 적었습니다(가장 나빴던 1년 ${pct(rest.worstPct)}, 쉬지 않으면 ${pct(always.worstPct)}). '가운데 성적'은 결과를 모두 줄 세웠을 때 한가운데 값이고, '가장 크게 빠진 폭'은 7년 내내 따라 했을 때 가장 높았던 금액에서 빠진 폭입니다.`;
+  const usual = Math.abs(always.medianPct - rest.medianPct) < 1 ? `보통의 성적은 쉬나 쉬지 않으나 비슷했지만(${pct(rest.medianPct)}),`
+    : always.medianPct > rest.medianPct ? `보통은 쉬지 않고 계속 산 쪽이 더 벌었고(${pct(always.medianPct)}, 쉬면 ${pct(rest.medianPct)}),`
+      : `보통의 성적도 쉬는 쪽이 나았고(${pct(rest.medianPct)}, 쉬지 않으면 ${pct(always.medianPct)}),`;
+  return `늘 이익이었던 방법은 없었습니다. 2020년부터 아무 날에나 시작해 1년씩 따라 한 결과입니다. ${usual} 쉬는 쪽은 크게 잃는 일이 적었습니다(가장 나빴던 1년 ${pct(rest.worstPct)}, 쉬지 않으면 ${pct(always.worstPct)}). '가운데 성적'은 결과를 모두 줄 세웠을 때 한가운데 값이고, '가장 크게 빠진 폭'은 7년 내내 따라 했을 때 가장 높았던 금액에서 빠진 폭입니다.`;
 }
 
 /** Years in which resting came out ahead of holding on. */
@@ -161,6 +178,23 @@ export function chanceHtml(review) {
   </tr>`).join("");
 }
 
+/** The resting rule alone, on index closes from before the rule was made. */
+export function indexTestHtml(review) {
+  const cells = ({ yearly, worst }, label) => `<td data-label="${label}" class="${pctTone(yearly)}">한 해 ${pct(yearly)}<span class="sub">최대 하락 ${pct(worst)}</span></td>`;
+  return review.index.map(({ market, from, to, hold, rest }) => `<tr><td class="l">${marketName(market)}<span class="sub">${from}~<wbr>${to}년</span></td>${cells(hold, "들고만 있었다면")}${cells(rest, "쉬었다면")}</tr>`).join("");
+}
+
+export function indexText(review) {
+  const helped = review.index.filter(({ market, to, hold, rest }) => market === "KOSPI" && to < 2020 && rest.times > hold.times);
+  const [kospi, kosdaq] = ["KOSPI", "KOSDAQ"].map((market) => lostDecade(review, market));
+  return `지수만 사고판 것으로 치고 쉬는 규칙만 따로 시험했습니다. 코스피는 ${helped.map(({ from, to }) => `${from}~${to}년`).join(", ")}에 쉬는 쪽이 나았습니다. 하지만 지수가 오르내리기만 한 ${kospi.from}~${kospi.to}년에는 쉬는 쪽이 1,000만원을 코스피에서 ${kospi.rest}, 코스닥에서 ${kosdaq.rest}으로 줄였습니다(들고만 있었다면 ${kospi.hold}, ${kosdaq.hold}). 비싸게 다시 사고 싸게 파는 일이 되풀이됐기 때문입니다. 앞으로 그런 장이 오면 이 방법도 10년 가까이 잃을 수 있습니다. 표의 수익은 사는 날을 하루씩 옮긴 10번의 평균이고, 쉬었을 때 최대 하락은 그 가운데 가장 나쁜 값입니다.`;
+}
+
+/** How often the rule buys, for the page to warn of the costs. */
+export function boughtText(review) {
+  return `20거래일 대신 10거래일마다 갈아타면 한 해에 새로 사는 횟수가 ${review.bought["20"]}번쯤에서 ${review.bought["10"]}번쯤으로 늘고, 그만큼 팔기도 해서 수수료와 세금이 더 듭니다.`;
+}
+
 export const YEAR_COLUMNS = ["leaders-rest", "leaders", "rebound", "kospi"];
 
 export function yearsHtml(review) {
@@ -169,8 +203,8 @@ export function yearsHtml(review) {
 }
 
 export function strategiesHtml(review) {
-  return review.strategies.map(({ name, plain, rest }) => `<tr>
-    <td class="l">${escapeHtml(strategyName(name))}</td>
+  return review.strategies.map(({ name, plain, rest, poor }) => `<tr>
+    <td class="l">${escapeHtml(strategyName(name))}${poor ? '<span class="sub warn-text">두 기간 모두 못함</span>' : ""}</td>
     <td data-label="그냥 따라 했다면" class="${pctTone(plain.avg)}">${pct(plain.avg)}</td>
     <td data-label="내릴 때 쉬었다면" class="${pctTone(rest.avg)}">${pct(rest.avg)}</td>
     <td data-label="쉬었을 때 가장 나쁜 시작일" class="${pctTone(rest.min)}">${pct(rest.min)}</td>
@@ -184,9 +218,9 @@ export function followText(follow) {
   const missing = sessions > recordedDays ? ` ${sessions}거래일 가운데 기록이 남은 ${recordedDays}일의` : ` ${sessions}거래일 동안 남긴`;
   return [
     `${dayText(startDate)}부터 ${dayText(valuedDate)}까지${missing} 순위와 가격으로 계산했고, 앞으로 날마다 이어집니다.`,
-    rest.bought ? "쉬는 규칙은 2026년 12월 30일에 정했으니 진짜 시험은 그 뒤부터입니다."
+    rest.bought ? "규칙은 2026년 12월 30일에 고쳐 정했으니 진짜 시험은 그 뒤부터입니다. 급하게 오른 종목을 빼는 것도 그 뒤 기록부터입니다."
       : "쉬는 방법은 갈아타는 날마다 두 시장이 모두 평균 아래라 한 번도 사지 않은 것으로 나옵니다. 이 규칙은 2026년 12월 30일에야 정했으니 실제로 지켜 낸 성적은 아닙니다.",
-    `다음에 목록을 갈아타는 날은 ${daysToSwitch}거래일 뒤입니다.`,
+    `다음에 종목을 정하는 날은 ${daysToSwitch}거래일 뒤입니다.`,
     always.oldPrices ? `목록에서 빠진 ${always.oldPrices}종목은 며칠 전 가격으로 계산했습니다.` : ""
   ].filter(Boolean).join(" ");
 }
@@ -210,7 +244,7 @@ export function followHtml(follow) {
 
 export function wideText(review) {
   const { capped, wide, cappedBetterYears, years } = review.universe;
-  return `주도주 화면의 순위에는 거래대금 상위 종목도 섞여 있습니다. 그 순위 그대로 따라 했다면 1년 성적이 ${pct(capped)}가 아니라 ${pct(wide)}였고, ${cappedBetterYears === years ? `${years}년 모두` : `${years}년 가운데 ${cappedBetterYears}년은`} 빼는 쪽이 나았습니다.`;
+  return `주도주 화면의 순위에는 거래대금 상위 종목도 섞여 있습니다. 급등 종목을 빼기 전으로 견주면, 섞인 순위는 1년 성적이 ${pct(wide)}, 거래대금 종목을 뺀 순위는 ${pct(capped)}였고, ${cappedBetterYears === years ? `${years}년 모두` : `${years}년 가운데 ${cappedBetterYears}년은`} 빼는 쪽이 나았습니다.`;
 }
 
 /** The chosen method was not the highest number: fewer stocks scored more, by more luck. */

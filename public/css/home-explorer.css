@@ -29,8 +29,10 @@
 .ex-go { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2); margin-top: var(--s-3); }
 .ex-more { padding: var(--s-3) var(--s-5); text-align: center; border-top: 1px solid var(--line); }
 .ex-more:has([hidden]) { display: none; }
-.ex-foot { display: flex; flex-wrap: wrap; gap: 0 var(--s-5); padding: var(--s-3) var(--s-5) var(--s-4); border-top: 1px solid var(--line); }
+.ex-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-5); padding: var(--s-3) var(--s-5) var(--s-4); border-top: 1px solid var(--line); }
 .ex-foot details[open] { flex-basis: 100%; }
+.ex-more-lists { color: var(--ink-2); font-size: var(--t-sm); }
+.ex-more-lists a { display: inline-block; padding: 11px var(--s-2); }
 
 /* ---------- holdings ---------- */
 #portfolioArea { display: grid; gap: var(--s-5); }

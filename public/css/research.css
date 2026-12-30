@@ -7,7 +7,6 @@
 .verdict .basis { color: var(--ink-2); max-width: 110ch; text-wrap: pretty; }
 .panel-head > div { flex: 1 1 260px; }
 
-.fold > summary p { color: var(--ink-2); font-size: var(--t-sm); }
 .fold > .panel-body > * + *, .method .panel-body > * + * { margin-top: var(--s-3); }
 .tbl-wrap + .panel-body { padding-top: var(--s-4); }
 

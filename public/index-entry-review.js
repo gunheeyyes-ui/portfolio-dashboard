@@ -1,7 +1,7 @@
 // Home shortlist: paint the stocks first, then fill in freshness and AI.
 // One detail view serves the whole list. Wide windows keep it beside the list;
 // narrow ones move it under the chosen row.
-import { buildHomeCandidates } from "./home-candidates.js";
+import { buildHomeCandidates, overheatedOut } from "./home-candidates.js";
 import { loadFreshness } from "./home-candidate-freshness.js";
 import { reviewCandidates, reviewDetailHtml } from "./home-ai-review.js";
 import { marketFacts, messageRow, otherRanksHtml, reasonHtml, renderDetail, renderShortlist, summaryHtml, whyHtml } from "./index-entry-review-core.js";
@@ -17,6 +17,7 @@ const PLAN_SLOW_AFTER = 20;
 const PLAN_SLOW_MS = 600_000;
 const status = document.querySelector("#homeEntryStatus");
 const list = document.querySelector("#homeEntryCandidates");
+const preview = document.querySelector("#picksPreview");
 const side = document.querySelector("#picksSide");
 const detail = document.querySelector("#pickDetail");
 const narrow = matchMedia("(max-width: 1080px)");
@@ -43,7 +44,7 @@ function paintReviews() {
 }
 
 function paintFreshness() {
-  status.innerHTML = summaryHtml(shown, shownPayload, freshness);
+  status.innerHTML = summaryHtml(unfolded(), shownPayload, freshness, passedOver(shownPayload));
   for (const row of shown) {
     const item = freshOf(row.code);
     fillSlot(buttonOf(row.code), "why", reasonHtml(row, item, freshness));
@@ -117,9 +118,10 @@ function render(payload) {
   list.innerHTML = shown.length
     ? renderShortlist(shown, plan, states)
     : messageRow("주도 순위를 계산하지 못했습니다. 아래에서 다른 조건으로 종목을 찾을 수 있습니다.");
-  status.innerHTML = summaryHtml(shown, payload, null);
   side.hidden = !shown.length;
   foldResting(restOpen);
+  status.innerHTML = summaryHtml(unfolded(), payload, null, passedOver(payload));
+  preview.hidden = !plan || Object.values(plan.markets).some(({ order }) => order !== "NONE");
   const kept = shown.some((row) => row.code === keep) && (restOpen || !isResting(keep)) ? keep : null;
   select(kept ?? (narrow.matches ? null : firstCode()));
   if (focused) buttonOf(focused)?.focus({ preventScroll: true });
@@ -131,6 +133,12 @@ function render(payload) {
 }
 
 const firstCode = () => shown.find((row) => restOpen || !isResting(row.code))?.code ?? null;
+// Of a folded market the line under the title says nothing.
+const unfolded = () => shown.filter((row) => restOpen || !isResting(row.code));
+function passedOver(payload) {
+  const markets = new Set(unfolded().map((row) => row.market));
+  return overheatedOut(payload).filter(({ market }) => markets.has(market));
+}
 const isResting = (code) => Boolean(list.querySelector(`li[data-code="${code}"].rest-row`));
 
 // The method buys nothing in a market at rest, so its stocks wait behind a button.
@@ -145,6 +153,7 @@ function foldResting(open) {
 list.addEventListener("click", (event) => {
   if (event.target.closest(".picks-more")) {
     foldResting(!restOpen);
+    paintFreshness();
     if (!restOpen && isResting(selected)) select(narrow.matches ? null : firstCode());
     return;
   }

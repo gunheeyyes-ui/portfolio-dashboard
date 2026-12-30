@@ -1,7 +1,7 @@
 import { fetchJson } from "./lib/api.js";
 import { dayText, escapeHtml, fmtInt, gapText, pct, pctTone, plainPct, price, stockLink, withParticle } from "./lib/format.js";
 import { accountName, accountRule, marketName, strategyName, strategyRule } from "./lib/words.js";
-import { barsHtml, chanceHtml, chanceText, followHtml, followText, higherText, monthsHtml, neverSure, peakText, startMonthsHtml, strategiesHtml, wideText, yearAnswer, yearFactsHtml, yearsHtml, yearsText } from "./scoreboard-year.js";
+import { barsHtml, boughtText, chanceHtml, chanceText, followHtml, followText, higherText, monthsHtml, indexText, indexTestHtml, neverSure, peakText, startMonthsHtml, strategiesHtml, wideText, yearAnswer, yearFactsHtml, yearsHtml, yearsText } from "./scoreboard-year.js";
 import { byId, cell, emptyRow, runPage } from "./research-view.js";
 
 const signed = (label, value, options) => cell(label, pct(value), { tone: pctTone(value), ...options });
@@ -175,13 +175,16 @@ function renderYear(review, board) {
   byId("chances").innerHTML = chanceHtml(review);
   byId("yearsNote").textContent = yearsText(review);
   byId("years").innerHTML = yearsHtml(review);
+  byId("indexNote").textContent = indexText(review);
+  byId("indexTest").innerHTML = indexTestHtml(review);
+  byId("followBought").textContent = boughtText(review);
   byId("follow").innerHTML = followHtml(board.follow);
   if (board.follow) byId("followTitle").textContent = `${dayText(board.follow.startDate)}부터 따라 했다고 치면`;
   byId("followNote").textContent = followText(board.follow);
   byId("limitHigher").textContent = higherText(review);
   byId("limitWide").textContent = wideText(review);
   byId("strategies").innerHTML = strategiesHtml(review);
-  byId("strategiesNote").textContent = `전략 ${review.strategies.length}개를 20거래일마다 갈아타는 같은 방식으로 계산했습니다. 거래대금 상위 종목도 섞인 순위라 맨 위의 주도주 숫자와는 다릅니다. 1년 동안 고른 종목이 없던 ${review.empty}개는 뺐습니다. 이 밖에 외국인과 기관이 얼마나 샀는지를 보는 ${review.skipped}개는 지난 자료를 믿을 만큼 되살리지 못해 뺐습니다.`;
+  byId("strategiesNote").textContent = `전략 ${review.strategies.length}개를 ${review.holdDays}거래일마다 갈아타는 같은 방식으로 계산했습니다. '두 기간 모두 못함'은 2020~2022년과 2023~2026년 모두, 쉬지 않고 따라 했을 때 목록 전체를 고르게 산 것보다 못했다는 뜻입니다. 거래대금 상위 종목도 섞인 순위라 맨 위의 주도주 숫자와는 다릅니다. 1년 동안 고른 종목이 없던 ${review.empty}개는 뺐습니다. 이 밖에 외국인과 기관이 얼마나 샀는지를 보는 ${review.skipped}개는 지난 자료를 믿을 만큼 되살리지 못해 뺐습니다.`;
   byId("limitDrop").textContent = `가장 많이 보탠 3종목을 빼면, 잘게 나눠 산 계산으로 1년 성적이 ${pct(review.split.best.avg)}에서 ${pct(review.split.withoutBest["3"])}로 줄어듭니다.`;
   const averages = Object.values(review.averages);
   byId("limitAverage").textContent = `평균을 내는 날수는 다섯 가지 가운데 성적이 가장 높은 값이고, 60일에서 200일까지 바꿔 보면 1년 성적이 ${pct(Math.min(...averages))}에서 ${pct(Math.max(...averages))} 사이입니다.`;

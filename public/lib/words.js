@@ -201,7 +201,7 @@ export const METHOD_NAMES = {
   kosdaq: ["코스닥 지수", "지수를 사서 그대로 둠"]
 };
 
-export const FOLLOW_STATE = { follow: "따라가는 구간", rest: "쉬는 구간" };
+export const FOLLOW_STATE = { follow: "평균선 위", rest: "평균선 아래" };
 
 export function accountName(account) {
   return ACCOUNTS[account.baseId ?? account.id]?.[0] ?? plainWords(account.label);
