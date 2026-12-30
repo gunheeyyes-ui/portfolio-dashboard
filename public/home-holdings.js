@@ -28,7 +28,6 @@ const THEME_NAME = {
   constructionShip: "건설·조선·해운",
   platform: "플랫폼·IT서비스"
 };
-const MARKET_NAME = { NX: "넥스트레이드", UN: "통합 시세", J: "한국거래소" };
 
 function won(value) {
   return Number.isFinite(value) ? `${fmtInt.format(value)}원` : "-";
@@ -58,7 +57,7 @@ function hasTradeData(row) {
 }
 
 function dataNotes(row) {
-  const notes = [row.live ? `${MARKET_NAME[row.quote?.market] ?? "현재"} 시세` : "시세 확인 필요"];
+  const notes = [row.live ? `${row.quote?.market === "J" ? "한국거래소" : "현재"} 시세` : "시세 확인 필요"];
   if (row.investor?.investorAmountSource === "daily-confirmed") notes.push("확정 수급");
   else notes.push(row.investor?.available ? "추정 수급" : "수급 없음");
   if (String(row.quote?.source ?? "").includes("cached")) notes.push("저장해 둔 시세");
@@ -82,24 +81,34 @@ function renderAccount(summary) {
     .join("");
 }
 
+// The server keeps the holdings it had when the account does not answer.
+function balanceFailed() {
+  const { cloud, errors } = state.snapshot;
+  return Boolean(cloud && errors?.some(({ type }) => type === "balance"));
+}
+
 function sourceText() {
-  const { source, asOf, errors, accountSummary, judal, cloud } = state.snapshot;
+  const { source, asOf, errors, judal, cloud } = state.snapshot;
+  const mode = balanceFailed() ? null : cloud?.dataMode;
   const parts = [source === "kis-balance" ? "한국투자 실계좌 잔고" : source === "kis" ? "한국투자 시세, 보유 수량은 화면 캡처 기준" : "화면 캡처 기준 기본 자료"];
-  if (source === "kis-balance" && accountSummary?.valuationMarket) parts.push(`${MARKET_NAME[accountSummary.valuationMarket] ?? accountSummary.valuationMarket} 현재가로 다시 평가`);
   if (judal?.source === "judal") parts.push("연속 순매수는 주달 참고");
   parts.push(`${momentText(asOf)} 기준`);
-  if (cloud?.dataMode === "INTRADAY_PARTIAL") parts.push(`장중 시세만 갱신, 전략 판정은 ${dayText(cloud.marketDataAsOf) || "-"} 종가 기준`);
-  if (cloud?.dataMode === "INTRADAY_FULL") parts.push("장중에 다시 계산한 값, 종가 확정 전");
-  if (cloud?.dataMode === "EOD_FULL") parts.push("장 마감 확정");
+  if (mode === "INTRADAY_PARTIAL") parts.push("장중 시세로 계산한 값");
+  if (mode === "INTRADAY_FULL") parts.push("마감 전에 다시 계산한 값");
+  if (mode === "EOD_FULL") parts.push(`${dayText(cloud.marketDataAsOf)} 종가`);
   if (cloud?.refreshStatus === "running") parts.push("새로 계산하는 중");
   if (errors?.length) parts.push(`자료 ${errors.length}건 받지 못함`);
   return parts.join(", ");
 }
 
-function renderProblem() {
-  const { cloud, errors } = state.snapshot;
+function problemText() {
+  const { asOf, cloud, errors, rows, source } = state.snapshot;
+  if (balanceFailed()) {
+    const kept = rows.length && source === "kis-balance" ? `계좌 잔고를 받지 못해 ${momentText(asOf)}에 받은 보유 종목을 보여 드립니다.` : "계좌 잔고를 받지 못했습니다.";
+    return `${kept} 잠시 뒤 위쪽 새로고침을 눌러 주세요.`;
+  }
   const failed = (cloud?.lastError && cloud.refreshStatus === "error") || errors?.some((error) => error.type === "live-load");
-  showProblem(failed ? "최근 갱신이 실패해 마지막 정상 자료를 보여 드립니다. 잠시 뒤 위쪽 새로고침을 눌러 주세요." : "");
+  return failed ? "최근 갱신이 실패해 마지막 정상 자료를 보여 드립니다. 잠시 뒤 위쪽 새로고침을 눌러 주세요." : "";
 }
 
 function showProblem(text) {
@@ -264,12 +273,12 @@ function renderThemes(themes, listedPct) {
 function render() {
   const { summary, rows } = state.snapshot;
   const hasHoldings = rows.length > 0;
-  $("#holdingPanel").hidden = !hasHoldings;
-  $("#signalPanel").hidden = !hasHoldings;
+  $("#holdingPanel").hidden = !hasHoldings && !balanceFailed();
+  $("#holdingBody").hidden = !hasHoldings;
+  $("#signalPanel").hidden = !hasHoldings || balanceFailed(); // "today's" signals of holdings kept from earlier
+  showProblem(problemText());
   if (!hasHoldings) return;
-  $("#holdingBody").hidden = false;
   $("#sourceLabel").textContent = sourceText();
-  renderProblem();
   renderAccount(summary);
   renderTable();
   renderTrades(summary.todayTrades ?? []);

@@ -1,6 +1,6 @@
 // Account holdings, revaluation and the portfolio snapshot.
 import { buildIndicators, buildPortfolioSummary, classifyHolding, toNumber } from "../signals.js";
-import { FREE_FLOAT_RATES, KIS_QUOTE_MARKET, hasKisAccountConfig, kisAccountConfig } from "./config.mjs";
+import { FREE_FLOAT_RATES, hasKisAccountConfig, kisAccountConfig } from "./config.mjs";
 import { portfolio } from "./holdings.mjs";
 import { kisGetWithHeaders } from "./kis-client.mjs";
 import {
@@ -10,8 +10,7 @@ import {
   fetchInvestorTrend,
   fetchJudalStreaks,
   fetchProgramTrade,
-  fetchQuote,
-  fetchQuoteWithKrxFallback
+  fetchQuote
 } from "./market-data.mjs";
 import { cacheGet, cacheSet, clearLiveSnapshotCache } from "./ttl-cache.mjs";
 import { mapLimit, withRetry } from "./util.mjs";
@@ -53,9 +52,12 @@ export async function fetchAccountHoldings(force = false) {
       account.trId,
       trCont
     );
-    const rows = Array.isArray(data.output1) ? data.output1 : [];
+    // An empty list says the account holds nothing; no list at all is not an answer.
+    const rows = data.output1;
+    if (!Array.isArray(rows)) throw new Error("KIS account balance answered without a holdings list");
     const output2 = Array.isArray(data.output2) ? (data.output2[0] ?? {}) : (data.output2 ?? {});
     if (!accountSummary && Object.keys(output2).length) accountSummary = parseAccountSummary(output2);
+    if (!page && !rows.length && accountSummary?.totalInvested > 0) throw new Error("KIS account balance answered with an empty list although money is invested");
     const pageKey = rows.map((row) => `${row.pdno}:${row.hldg_qty}:${row.pchs_amt}:${row.evlu_amt}`).join("|");
     if (seenPageKeys.has(pageKey)) break;
     seenPageKeys.add(pageKey);
@@ -115,18 +117,13 @@ export async function fetchAccountHoldings(force = false) {
     trCont = "N";
   }
 
-  const holdings = [...holdingsByCode.values()];
-  if (!holdings.length) throw new Error("KIS account balance returned no holdings");
-  return cacheSet("account-holdings", { holdings, accountSummary });
+  return cacheSet("account-holdings", { holdings: [...holdingsByCode.values()], accountSummary });
 }
 
 async function applyQuoteValuation(holdings, errors, force = false) {
-  if (process.env.KIS_REPRICE_ACCOUNT === "0") return { holdings, accountSummary: null };
-  const market = KIS_QUOTE_MARKET;
-  const repriced = await mapLimit(holdings, 2, async (item) => {
+  return mapLimit(holdings, 2, async (item) => {
     try {
-      const quote = await withRetry(() => fetchQuote(item.code, market, force), 2);
-      if (!quote?.price) return item;
+      const quote = await withRetry(() => fetchQuote(item.code, force), 2);
       const accountInvested = item.accountInvested ?? item.avgPrice * item.qty;
       const accountValue = Math.round(quote.price * item.qty);
       const accountPnl = accountInvested !== null ? accountValue - accountInvested : item.accountPnl;
@@ -137,18 +134,13 @@ async function applyQuoteValuation(holdings, errors, force = false) {
         accountValue,
         accountPnl,
         accountPnlPct,
-        quote: {
-          ...item.quote,
-          ...quote,
-          source: `kis-${market.toLowerCase()}-reprice`
-        }
+        quote
       };
     } catch (error) {
-      errors.push({ code: item.code, name: item.name, type: "reprice", market, message: error.message });
+      errors.push({ code: item.code, name: item.name, type: "reprice", message: error.message });
       return item;
     }
   });
-  return { holdings: repriced, accountSummary: buildAccountSummaryFromHoldings(repriced) };
 }
 
 function buildAccountSummaryFromHoldings(holdings) {
@@ -160,46 +152,8 @@ function buildAccountSummaryFromHoldings(holdings) {
     totalInvested,
     totalPnl,
     totalPnlPct: totalInvested ? (totalPnl / totalInvested) * 100 : null,
-    valuationMarket: KIS_QUOTE_MARKET,
     source: "quote-repriced"
   };
-}
-
-async function applyHoldingAnalyticsQuotes(holdings, errors, force = false) {
-  const analyticsMarket = process.env.KIS_ANALYTICS_MARKET || "J";
-  return mapLimit(holdings, 3, async (item) => {
-    try {
-      const analyticsQuote = await withRetry(() => fetchQuote(item.code, analyticsMarket, force), 2);
-      const currentQuote = item.quote ?? {};
-      const hasCurrentChangeRate = Number.isFinite(currentQuote.changeRate)
-        && (Number.isFinite(currentQuote.prevClose) || currentQuote.changeRate !== 0);
-      return {
-        ...item,
-        quote: {
-          ...analyticsQuote,
-          ...currentQuote,
-          price: currentQuote.price ?? analyticsQuote.price,
-          prevClose: currentQuote.prevClose ?? analyticsQuote.prevClose,
-          open: currentQuote.open ?? analyticsQuote.open,
-          high: currentQuote.high ?? analyticsQuote.high,
-          low: currentQuote.low ?? analyticsQuote.low,
-          changeRate: hasCurrentChangeRate ? currentQuote.changeRate : analyticsQuote.changeRate,
-          volume: currentQuote.volume ?? analyticsQuote.volume,
-          tradingValue: currentQuote.tradingValue ?? analyticsQuote.tradingValue,
-          listedShares: currentQuote.listedShares ?? analyticsQuote.listedShares,
-          marketCap: currentQuote.marketCap ?? analyticsQuote.marketCap,
-          strength: currentQuote.strength ?? analyticsQuote.strength,
-          foreignNetQty: currentQuote.foreignNetQty ?? analyticsQuote.foreignNetQty,
-          programNetQty: currentQuote.programNetQty ?? analyticsQuote.programNetQty,
-          source: currentQuote.source && analyticsQuote.source ? `${currentQuote.source}+${analyticsQuote.market ?? analyticsMarket}-analytics` : (currentQuote.source ?? analyticsQuote.source),
-          market: currentQuote.market ?? analyticsQuote.market
-        }
-      };
-    } catch (error) {
-      errors.push({ code: item.code, name: item.name, type: "holding-analytics-quote", market: analyticsMarket, message: error.message });
-      return item;
-    }
-  });
 }
 
 function parseAccountSummary(row = {}) {
@@ -297,19 +251,11 @@ export async function buildSnapshot(useLive, force = false) {
   if (useLive && hasKisAccountConfig()) {
     try {
       const accountData = await fetchAccountHoldings(force);
-      holdings = accountData.holdings;
-      accountSummary = accountData.accountSummary;
+      holdings = await applyQuoteValuation(accountData.holdings, errors, force);
       holdingsSource = "kis-balance";
-      const repriced = await applyQuoteValuation(holdings, errors, force);
-      holdings = repriced.holdings;
-      const brokerSummary = accountData.accountSummary;
-      accountSummary = brokerSummary
-        ? {
-            ...brokerSummary,
-            source: "kis-balance",
-            nxtRepriced: repriced.accountSummary ?? null
-          }
-        : repriced.accountSummary;
+      accountSummary = accountData.accountSummary
+        ? { ...accountData.accountSummary, source: "kis-balance" }
+        : buildAccountSummaryFromHoldings(holdings);
     } catch (error) {
       errors.push({ type: "balance", message: error.message });
     }
@@ -317,7 +263,6 @@ export async function buildSnapshot(useLive, force = false) {
   const fastAccountMode = useLive && holdingsSource === "kis-balance" && process.env.KIS_ENRICH_ACCOUNT !== "1";
   const judal = useLive ? await fetchJudalStreaks() : { foreign: {}, fund: {}, source: "off" };
   if (useLive && fastAccountMode) {
-    holdings = await applyHoldingAnalyticsQuotes(holdings, errors, force);
     const holdingHistories = await fetchHoldingHistories(holdings, errors);
     for (const [code, history] of holdingHistories.entries()) {
       historyMap.set(code, history);
@@ -344,7 +289,7 @@ export async function buildSnapshot(useLive, force = false) {
     await mapLimit(holdings, 2, async (item) => {
       let quote = null;
       try {
-        quote = await withRetry(() => fetchQuoteWithKrxFallback(item.code, force));
+        quote = await withRetry(() => fetchQuote(item.code, force));
         quoteMap.set(item.code, quote);
       } catch (error) {
         errors.push({ code: item.code, name: item.name, type: "quote", message: error.message });

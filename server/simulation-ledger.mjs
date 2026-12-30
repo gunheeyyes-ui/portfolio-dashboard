@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 import { simulationCategory } from "../simulation-category.js";
 import { SIMULATION_FILE, SIM_TRADE_AMOUNT, hasKisKeys } from "./config.mjs";
-import { fetchQuoteWithKrxFallback } from "./market-data.mjs";
+import { fetchQuote } from "./market-data.mjs";
 import { buildSnapshot } from "./portfolio.mjs";
 import { buildMarketScreener } from "./screener.mjs";
 import { kstDateKey, mapLimit, structuredLog, withRetry } from "./util.mjs";
@@ -122,14 +122,16 @@ async function collectSimulationCandidates({ force = false, limit = 100, cloudSn
       live ? buildMarketScreener(limit, force, "ALL") : Promise.resolve({ rows: { KOSPI: [], KOSDAQ: [] }, errors: [] })
     ]);
   const cloudMeta = cloudSnapshot
-    ? { dataMode: cloudSnapshot.dataMode ?? null, marketDataAsOf: cloudSnapshot.marketDataAsOf ?? null }
+    ? { dataMode: cloudSnapshot.dataMode ?? null, marketDataAsOf: cloudSnapshot.marketDataAsOf ?? null, pricedAt: cloudSnapshot.generatedAt ?? null }
     : null;
   const marketRows = [
     ...(screener.rows?.KOSPI ?? []),
     ...(screener.rows?.KOSDAQ ?? [])
   ];
   const leaderByCode = new Map(marketRows.filter((row) => row.leader).map((row) => [row.code, row.leader]));
-  const holdings = (snapshot.rows ?? []).map((row) => normalizeSimulationCandidate(row, "holding", leaderByCode.get(row.code) ?? null));
+  // While the account does not answer, the holdings on hand may be earlier ones at the prices of then.
+  const held = snapshot.errors?.some(({ type }) => type === "balance") ? [] : snapshot.rows ?? [];
+  const holdings = held.map((row) => normalizeSimulationCandidate(row, "holding", leaderByCode.get(row.code) ?? null));
   const market = marketRows.map((row) => normalizeSimulationCandidate(row, "market"));
   return {
     asOf: new Date().toISOString(),
@@ -201,7 +203,7 @@ async function quoteSimulationOpenPositions(positions, candidateByCode, runDate)
     let changeRate = candidate?.changeRate ?? null;
     try {
       if (!candidate?.price) {
-        const quote = await withRetry(() => fetchQuoteWithKrxFallback(position.code), 2);
+        const quote = await withRetry(() => fetchQuote(position.code), 2);
         price = quote.price ?? price;
         changeRate = quote.changeRate ?? changeRate;
       }
@@ -324,6 +326,7 @@ export async function buildSimulation({ record = false, force = false, limit = 1
     skippedReason,
     dataMode: collected.cloudMeta?.dataMode ?? "local",
     marketDataAsOf: collected.cloudMeta?.marketDataAsOf ?? null,
+    pricedAt: collected.cloudMeta?.pricedAt ?? null,
     opened,
     summary: summarizeSimulation(ledger, todayCandidates),
     todayCandidates,

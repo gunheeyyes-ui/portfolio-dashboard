@@ -10,13 +10,14 @@
 //                        for that signal date; when that date has none yet, the date before it
 // getToday               () => { plan, trend } of strategy-scoreboard.js: what the method does next, and
 //                        whether each index is above its average
+// openDays               what the broker said about open days, for the calendar
 //
 // A failing source never fails the digest: the text says what is missing instead.
 import { buildHomeCandidates } from "../../public/home-candidates.js";
 import { buildRadarDigest } from "./radar-digest.mjs";
 
 export async function collectRadarDigest({
-  slot, screener, getFreshness, getPreviousCandidates, getMarketStatuses, getToday, now = new Date(), radarUrl = null, log = () => {}
+  slot, screener, getFreshness, getPreviousCandidates, getMarketStatuses, getToday, openDays, now = new Date(), radarUrl = null, log = () => {}
 }) {
   const signalDate = screener?.marketDataAsOf ?? null;
   const load = async (label, source, params) => {
@@ -33,5 +34,5 @@ export async function collectRadarDigest({
   const previousCandidates = signalDate && await load("previous candidates", getPreviousCandidates, { signalDate });
   const marketStatuses = await load("market statuses", getMarketStatuses, { signalDate });
   const { plan = null, planFailed = false, trend: marketTrend = null } = await load("plan", getToday) ?? { planFailed: Boolean(getToday) };
-  return buildRadarDigest({ slot, screener, freshness, previousCandidates, marketStatuses, plan, planFailed, marketTrend, now, radarUrl });
+  return buildRadarDigest({ slot, screener, freshness, previousCandidates, marketStatuses, plan, planFailed, marketTrend, openDays, now, radarUrl });
 }

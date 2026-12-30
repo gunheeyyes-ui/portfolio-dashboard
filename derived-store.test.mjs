@@ -325,6 +325,19 @@ test("a restart serves from disk; a rewritten index file shows its new update ti
   assert.equal((await store.getObject("simulation-v2")).health.indexUpdatedAt, "2026-10-19T09:00:00.000Z");
 });
 
+test("a holiday the broker tells of moves the days of the plan without a new computation", async (t) => {
+  const f = fixture(t);
+  const earlier = Array.from({ length: 150 }, (_, index) => ({ date: compact(new Date(Date.UTC(2026, 4, 1 + index)).toISOString().slice(0, 10)), close: 100 }));
+  const bars = [...earlier, ...f.bars];
+  writeFileSync(f.file("market-index-history.json"), JSON.stringify({ updatedAt: "2026-10-19T07:00:00.000Z", markets: { KOSPI: bars, KOSDAQ: bars } }));
+  const store = f.open();
+  const orderDate = async () => (await store.getObject("scoreboard")).plan.orderDate;
+  assert.equal(await orderDate(), "2026-10-20");
+  writeFileSync(f.file("market-open-days.json"), JSON.stringify({ askedOn: "2026-10-20", days: { "2026-10-20": false } }));
+  assert.equal(await orderDate(), "2026-10-21");
+  await f.computed(1);
+});
+
 test("reading the input stamps never keeps the index file from being replaced", async (t) => {
   const f = fixture(t);
   const readStamps = createInputStamps(f.dataDir);

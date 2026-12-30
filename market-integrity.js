@@ -26,13 +26,16 @@ export function buildMarketStatusFromKisQuote(output = {}, meta = {}) {
     ? (referencePrice / prevClose - 1) * 100
     : null;
 
+  // Checked on real halted stocks (2026-12-30): temp_stop_yn stays "N" while a stock is
+  // halted for days or months. The state code is the one that says so.
+  const state = text(output.iscd_stat_cls_code);
   const flags = {
-    temporaryHalt: yes(output.temp_stop_yn),
+    temporaryHalt: yes(output.temp_stop_yn) || state === "58",
     liquidationTrading: yes(output.sltr_yn),
     managedIssue: nonNormalCode(output.mang_issu_cls_code),
     investmentCaution: yes(output.invt_caful_yn),
     marketWarning: nonNormalCode(output.mrkt_warn_cls_code),
-    shortTermOverheat: yes(output.short_over_yn),
+    shortTermOverheat: yes(output.short_over_yn) || state === "59",
     referencePriceDiscontinuity: finite(referenceGapPct) && Math.abs(referenceGapPct) >= 45
   };
   const blockReasons = [];
@@ -58,6 +61,7 @@ export function buildMarketStatusFromKisQuote(output = {}, meta = {}) {
       ...(flags.shortTermOverheat ? ["SHORT_TERM_OVERHEAT"] : [])
     ],
     raw: {
+      iscd_stat_cls_code: state,
       temp_stop_yn: text(output.temp_stop_yn),
       sltr_yn: text(output.sltr_yn),
       mang_issu_cls_code: text(output.mang_issu_cls_code),

@@ -380,13 +380,35 @@ test("the first session of the year opens at 10:00", () => {
   assert.doesNotMatch(open.text, /순위가 오래됐습니다/, "12/30 is the previous session");
 });
 
-test("the morning after a session that ended late does not call its ranking the close", () => {
+test("a session that ends at 16:30 is waited for until 17:30, and its ranking is a close like any other", () => {
+  const evening = (time, dataMode, signalDate) => digest({
+    slot: "close", now: new Date(`2027-11-18T${time}:00+09:00`),
+    screener: screener({ cloud: { dataMode }, edit: (value) => { value.marketDataAsOf = signalDate; } })
+  });
+  const running = evening("16:10", "INTRADAY_PARTIAL", "2027-11-17");
+  assert.deepEqual([running.action, running.waitUntil], ["WAIT", "17:30"]);
+  const closed = evening("17:02", "EOD_FULL", "2027-11-18");
+  assert.equal(closed.action, "SEND");
+  assert.doesNotMatch(closed.text, /잠정치/);
+
   const payload = morningScreener({ cloud: { generatedAt: "2027-11-19T00:21:00Z" }, after: (value) => { value.marketDataAsOf = "2027-11-18"; } });
   const { action, text } = digest({ slot: "morning", screener: payload, now: new Date("2027-11-19T00:30:00Z") });
   assert.equal(action, "SEND");
-  assert.match(text, /순위는 11\/18 기준\n/);
-  assert.match(text, /11\/18은 16:30에 끝난 날이라 순위가 마감 전 값일 수 있습니다/);
-  assert.doesNotMatch(text, /마감 기준|순위가 오래됐습니다/);
+  assert.match(text, /순위는 11\/18 마감 기준\n/);
+  assert.doesNotMatch(text, /마감 전 값|순위가 오래됐습니다/);
+});
+
+test("a holiday the broker told of is skipped, and the ranking of the day before it is not an old one", () => {
+  const openDays = { "2026-12-24": false };
+  for (const slot of ["morning", "close"]) {
+    const { action, reason } = digest({ slot, screener: screener(), now: MORNING_NOW, openDays });
+    assert.deepEqual([action, reason], ["SKIP", "MARKET_HOLIDAY:임시 휴장"]);
+  }
+  const monday = (known) => digest({
+    slot: "morning", now: new Date("2026-12-28T00:30:00Z"), openDays: known, screener: morningScreener({ cloud: { generatedAt: "2026-12-28T00:21:00Z" } })
+  }).text;
+  assert.doesNotMatch(monday(openDays), /순위가 오래됐습니다/);
+  assert.match(monday({}), /순위가 오래됐습니다/);
 });
 
 test("weekends and holidays are skipped, not warned about", () => {
@@ -420,6 +442,7 @@ test("collector: asks for every listed stock and passes the day before on", asyn
     getToday: async () => ({ plan: PLAN, trend: null }),
     getMarketStatuses: async ({ signalDate }) => statusesFor(payload).filter((item) => item.signalDate === signalDate)
   });
+  assert.equal((await collectRadarDigest({ slot: "close", screener: payload, now: CLOSE_NOW, openDays: { [SIGNAL]: false } })).action, "SKIP");
   assert.match(result.text, /사지 않고 기다립니다/);
   assert.deepEqual(result.dropped.map((item) => item.name), ["한일시멘트"]);
   assert.doesNotMatch(result.text, /알아 둘 것/);

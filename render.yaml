@@ -24,8 +24,6 @@ services:
         value: https://openapi.koreainvestment.com:9443
       - key: KIS_CUSTTYPE
         value: P
-      - key: KIS_QUOTE_MARKET
-        value: UN
       - key: KIS_REQUEST_GAP_MS
         value: 300
       - key: SCREENER_CONCURRENCY

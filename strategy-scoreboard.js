@@ -189,22 +189,23 @@ function latestPicks(strategyId, selections, index) {
  * What the best rule of the one-year review does next: at the open of `orderDate`, and on
  * `decisionDate`, when the list is read again after the close (`buyDate` is the open after it).
  */
-export function followPlan(history, follow, trend) {
+export function followPlan(history, follow, trend, openDays) {
   if (!follow) return null;
   const dashed = (date) => String(date).replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
   const { valuedDate } = follow;
   const last = dashed(history.lastSession);
   const left = history.sessionsLeft;
+  const next = (date, count = 1) => nextTradingDay(date, count, openDays);
   // The session of the switch when it is not recorded yet is the deciding one itself.
-  const decisionDate = left > 0 ? nextTradingDay(last, left) : last > valuedDate ? last : nextTradingDay(last);
+  const decisionDate = left > 0 ? next(last, left) : last > valuedDate ? last : next(last);
   return {
     basis: valuedDate,
     // Without the index close of that day the orders would be made from the day before, and
     // without the opens of a recorded day its trades are missing and its lists are passed over.
     ready: !history.opensMissing && ["KOSPI", "KOSDAQ"].every((market) => trend[market] && dashed(trend[market].date) >= valuedDate),
-    orderDate: nextTradingDay(valuedDate),
+    orderDate: next(valuedDate),
     decisionDate,
-    buyDate: nextTradingDay(decisionDate),
+    buyDate: next(decisionDate),
     switchDays: follow.switchDays,
     markets: Object.fromEntries(["KOSPI", "KOSDAQ"].map((market) => [market, {
       above: follow.above[market],
@@ -234,7 +235,7 @@ function planStocks(history, follow, market) {
 }
 
 /** Index levels change all day and live in their own small file, so they join on the way out. */
-export function withMarketMoves({ followHistory: history, ...board }, indexData) {
+export function withMarketMoves({ followHistory: history, ...board }, indexData, openDays) {
   // Accounts are valued with the latest prices, which can be a session past the last signal.
   const moves = (startDate) => marketMoves(indexData, startDate, board.period.valuedDate);
   const trend = marketTrend(indexData);
@@ -243,7 +244,7 @@ export function withMarketMoves({ followHistory: history, ...board }, indexData)
     ...board,
     trend,
     follow,
-    plan: followPlan(history, follow, trend),
+    plan: followPlan(history, follow, trend, openDays),
     period: { ...board.period, marketPct: moves(board.period.firstDate) },
     bestAccounts: board.bestAccounts && { ...board.bestAccounts, marketPct: moves(board.bestAccounts.startDate) },
     accounts: { ...board.accounts, marketPct: moves(board.accounts.startDate) }
@@ -253,7 +254,7 @@ export function withMarketMoves({ followHistory: history, ...board }, indexData)
 // The file also takes the unfinished bar of the day. It is a close only if it was fetched
 // after one: 15:40 in Seoul is 06:40 UTC.
 export function settledIndex(indexData) {
-  const at = closeState(indexData?.updatedAt);
+  const at = closeState(indexData?.updatedAt ?? null); // undefined would mean now
   if (!at || at.final) return indexData;
   const today = at.date.replaceAll("-", "");
   return { ...indexData, markets: Object.fromEntries(Object.entries(indexData.markets ?? {}).map(([market, rows]) => [market, rows.filter(({ date }) => date !== today)])) };

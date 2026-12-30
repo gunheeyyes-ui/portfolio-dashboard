@@ -53,6 +53,7 @@ import { Pack, etagOf } from "./pack.mjs";
 import { createResponseCache } from "./response-cache.mjs";
 import { isDefaultSimulation, renderSimulationPage, simulationParams } from "./simulation-v2.mjs";
 import { renderStrategyDetail } from "./strategy-detail.mjs";
+import { readJsonFileSafe } from "../util.mjs";
 
 const WORKER_FILE = fileURLToPath(new URL("./worker.mjs", import.meta.url));
 const MARKETS = ["ALL", "KOSPI", "KOSDAQ"];
@@ -483,7 +484,12 @@ export function createDerivedStore({
 
   async function scoreboard() {
     const pack = await ready("scoreboard");
-    return withMarketMoves(await pack.use(() => pack.object("")), createMarketIndexTracker({ file: path.join(dataDir, INPUT_FILES.indexes) }).read());
+    const board = await pack.use(() => pack.object(""));
+    return withMarketMoves(
+      board,
+      createMarketIndexTracker({ file: path.join(dataDir, INPUT_FILES.indexes) }).read(),
+      readJsonFileSafe(path.join(dataDir, INPUT_FILES.openDays))?.days
+    );
   }
 
   // Reviews are few and change on their own; only their outcomes come from the
@@ -530,7 +536,7 @@ export function createDerivedStore({
     "simulation-integrity": fixed("simulation-integrity"),
     "paper-auto": fixed("paper-auto"),
     "strategy-paper-lab": fixed("strategy-paper-lab"),
-    scoreboard: composed("scoreboard", ["indexes"], scoreboard),
+    scoreboard: composed("scoreboard", ["indexes", "openDays"], scoreboard),
     "strategy-validation": async (params) => entryResponse(await ready("strategy-validation"), marketOf(params)),
     "strategy-validation-detail": strategyDetail,
     "ranking-validation": rankingValidation,

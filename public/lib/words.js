@@ -1,5 +1,6 @@
 // The one place that turns names from the server and the calculation modules into the
 // words on screen. Ids, labels and texts in the data stay as they are. No DOM access.
+import { dayText } from "./format.js";
 
 const SIGNALS = {
   R: "엄격한 눌림",
@@ -138,6 +139,15 @@ const MARKETS = { KOSPI: "코스피", KOSDAQ: "코스닥", ALL: "전체" };
 
 export function marketName(market) {
   return MARKETS[market] ?? market ?? "";
+}
+
+/** What a page says on a day without a session, from the `cloud` part of an answer; "" on any other day. */
+export function closedDayText(cloud) {
+  const { closedToday, dataMode, marketDataAsOf } = cloud ?? {};
+  if (!closedToday) return "";
+  const known = dataMode === "EOD_FULL" && marketDataAsOf === closedToday.lastSession;
+  return `오늘은 휴장일입니다(${closedToday.reason}). ${dayText(closedToday.lastSession)} 종가${
+    known ? "입니다." : "를 아직 받지 못했습니다. 위쪽 새로고침을 누르면 받습니다."}`;
 }
 
 // 반등 상태 (confirmation.reboundState): the state every page shows for a stock.

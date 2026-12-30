@@ -17,9 +17,9 @@ const { createSchedulerTick } = await import("./server/cloud.mjs");
 after(() => rmSync(dataDir, { recursive: true, force: true }));
 
 const TODAY = "2026-12-24";
-const kst = (time) => Date.parse(`${TODAY}T${time}:00+09:00`);
+const kst = (time, day = TODAY) => Date.parse(`${day}T${time}:00+09:00`);
 
-function setup(t, { loaded = null, state = {}, latestRecordedDate = "2026-12-23", recorded, failures = [] }) {
+function setup(t, { loaded = null, state = {}, latestRecordedDate = "2026-12-23", recorded, failures = [], calendar }) {
   t.mock.method(console, "log", () => {});
   t.mock.timers.enable({ apis: ["Date"], now: kst("15:51") });
   const runs = [];
@@ -35,9 +35,9 @@ function setup(t, { loaded = null, state = {}, latestRecordedDate = "2026-12-23"
         return { promise: failure ? Promise.reject(new Error(failure)) : Promise.resolve(snapshot) };
       }
     },
-    recorded, latestRecordedDate, onEod: () => {}
+    recorded, latestRecordedDate, onEod: () => {}, calendar
   });
-  return { runs, at: async (time) => { t.mock.timers.setTime(kst(time)); await tick(); } };
+  return { runs, at: async (time, day) => { t.mock.timers.setTime(kst(time, day)); await tick(); } };
 }
 
 test("a close that was refreshed but not recorded is refreshed again after 20 minutes, then left alone", async (t) => {
@@ -80,6 +80,27 @@ test("after a restart a recorded close is not refreshed again", async (t) => {
   const done = setup(t, { loaded: { dataMode: "EOD_FULL", marketDataAsOf: TODAY }, latestRecordedDate: TODAY, recorded: async () => {} });
   await done.at("16:20");
   assert.deepEqual(done.runs, []);
+});
+
+test("nothing runs on a closed day, and the first session of the year starts at 10:00", async (t) => {
+  const { runs, at } = setup(t, { recorded: async () => {} });
+  for (const time of ["08:50", "09:30", "11:00", "15:51", "17:00"]) await at(time, "2026-12-31");
+  for (const time of ["08:50", "09:30"]) await at(time, "2027-01-04");
+  assert.deepEqual(runs, []);
+  await at("10:05", "2027-01-04");
+  assert.deepEqual(runs, ["intraday"]);
+});
+
+test("the first step of a day waits for the broker's answer, and goes by the list when there is none", async (t) => {
+  let known = {};
+  const calendar = { days: () => known, ensure: async () => { await null; known = { "2027-01-05": false }; } };
+  const holiday = setup(t, { recorded: async () => {}, calendar });
+  for (const time of ["09:01", "15:51"]) await holiday.at(time, "2027-01-05");
+  assert.deepEqual(holiday.runs, []);
+  t.mock.reset();
+  const unanswered = setup(t, { recorded: async () => {}, calendar: { days: () => ({}), ensure: async () => {} } });
+  await unanswered.at("09:01", "2027-01-05");
+  assert.deepEqual(unanswered.runs, ["intraday"]);
 });
 
 test("restarts do not shorten the 20 minutes between full refreshes", async (t) => {

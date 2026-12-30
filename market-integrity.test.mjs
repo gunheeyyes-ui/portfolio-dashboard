@@ -139,3 +139,14 @@ test("bonus issues, crashes and rallies within the daily limit stay in the resul
     { ...priced("2026-09-07", "000005", 60000, 60000), outcomes: { 1: { exitPrice: 20000, netReturnPct: -0.23 } } }
   ]).size, 0);
 });
+
+test("a halted stock is known by its state code, not by temp_stop_yn", () => {
+  // The answer for six stocks that were halted on 2026-12-30: temp_stop_yn "N", state 58, volume 0.
+  const status = buildMarketStatusFromKisQuote({ temp_stop_yn: "N", iscd_stat_cls_code: "58", mang_issu_cls_code: "N", mrkt_warn_cls_code: "00" });
+  assert.equal(status.flags.temporaryHalt, true);
+  assert.ok(status.blockReasons.includes("TEMPORARY_HALT"));
+  for (const state of ["00", "51", "53", "55", "57", "", undefined]) {
+    assert.equal(buildMarketStatusFromKisQuote({ temp_stop_yn: "N", iscd_stat_cls_code: state }).flags.temporaryHalt, false, `state ${state}`);
+  }
+  assert.equal(buildMarketStatusFromKisQuote({ iscd_stat_cls_code: "59" }).flags.shortTermOverheat, true);
+});

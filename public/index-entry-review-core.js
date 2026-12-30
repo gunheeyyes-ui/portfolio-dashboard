@@ -1,7 +1,7 @@
 // Markup of the home shortlist (먼저 볼 종목). Selection lives in home-candidates.js.
 import { freshnessView, rankDetail } from "./home-candidate-freshness.js";
 import { dayText, escapeHtml, finite, fmtInt, momentText, naverStockUrl, price, toneClass } from "./lib/format.js";
-import { FOLLOW_STATE, marketName, plainWords, reboundState, reboundStep, SIGNAL_NAMES } from "./lib/words.js";
+import { closedDayText, FOLLOW_STATE, marketName, plainWords, reboundState, reboundStep, SIGNAL_NAMES } from "./lib/words.js";
 import { listNote } from "./today-plan.js";
 
 const ABOVE_VWAP = "당일 평균가보다 위";
@@ -237,6 +237,8 @@ export function renderDetail(row, { item, meta, aiHtml = "" } = {}) {
 /* ---------- line under the page title ---------- */
 
 export function basisText(payload) {
+  const closed = closedDayText(payload.cloud);
+  if (closed) return closed;
   const asOf = payload.marketDataAsOf ?? payload.cloud?.marketDataAsOf;
   const mode = String(payload.dataMode ?? payload.cloud?.dataMode ?? "");
   const [, pricedDay, time] = /^(\d+월 \d+일) (.+)$/.exec(momentText(payload.asOf)) ?? [];

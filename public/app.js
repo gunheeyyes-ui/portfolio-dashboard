@@ -85,8 +85,9 @@ async function pollBackgroundRefresh(refreshId) {
         await loadExplorer({ refresh: true });
         await holdings?.loadHoldings();
       }
-      // Another refresh may have been asked for while this answer was on its way.
-      if ((finished || status.status === "error") && id === watchedId) return;
+      // Another refresh may have been asked for while this answer was on its way. On a closed
+      // day a failure is "idle": the last close is still all there is.
+      if ((finished || ["error", "idle"].includes(status.status)) && id === watchedId) return;
     }
   } catch {
     showBackgroundRefresh(null);

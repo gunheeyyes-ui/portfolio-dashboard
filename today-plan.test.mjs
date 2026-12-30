@@ -94,13 +94,14 @@ test("what to sell, buy and keep is told by name", () => {
 test("the days of the plan are trading days", () => {
   const follow = { valuedDate: "2026-12-30", switchDays: 20, above: { KOSPI: false, KOSDAQ: true }, rest: { holding: { KOSPI: false, KOSDAQ: false }, held: { KOSPI: [], KOSDAQ: [] }, orders: { KOSPI: "NONE", KOSDAQ: "NONE" } } };
   const trend = { KOSPI: { date: "20261230", gapPct: -14.9 }, KOSDAQ: { date: "20261229", gapPct: 0.9 } };
-  const days = (sessionsLeft, lastSession = "20261230") => {
-    const { basis, orderDate, decisionDate, buyDate } = followPlan({ lastSession, sessionsLeft }, follow, trend);
+  const days = (sessionsLeft, lastSession = "20261230", openDays = undefined) => {
+    const { basis, orderDate, decisionDate, buyDate } = followPlan({ lastSession, sessionsLeft }, follow, trend, openDays);
     return [basis, orderDate, decisionDate, buyDate];
   };
   assert.deepEqual(days(2), ["2026-12-30", "2027-01-04", "2027-01-05", "2027-01-06"]);
   assert.deepEqual(days(0), ["2026-12-30", "2027-01-04", "2027-01-04", "2027-01-05"]);
   assert.deepEqual(days(0, "20270104"), ["2026-12-30", "2027-01-04", "2027-01-04", "2027-01-05"], "a session without a record yet decides");
+  assert.deepEqual(days(2, "20261230", { "2027-01-05": false }), ["2026-12-30", "2027-01-04", "2027-01-06", "2027-01-07"], "a holiday declared later");
   const { markets } = followPlan({ lastSession: "20261230", sessionsLeft: 2 }, follow, trend);
   assert.deepEqual([markets.KOSPI.gapPct, markets.KOSDAQ.gapPct], [-14.9, null], "a gap of another day is not shown");
   assert.equal(followPlan({}, null, trend), null);

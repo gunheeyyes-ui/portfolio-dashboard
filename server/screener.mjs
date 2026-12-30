@@ -14,15 +14,16 @@ import {
   fetchInvestorTrend,
   fetchJudalStreaks,
   fetchMarketCapCandidates,
-  fetchQuoteWithKrxFallback,
+  fetchQuote,
   fetchTwoYearHistory,
   fetchVolumeRankCandidates,
   mergeCandidates
 } from "./market-data.mjs";
 import { scheduleRankingLiveMaintenance, scheduleStrategyOosMaintenance } from "./live-trackers.mjs";
+import { openDays } from "./open-days.mjs";
 import { buildCombinedDecision, calcScoutBase, compareReboundCandidate, enrichScoutScores, scoutSortPriority } from "./scout.mjs";
 import { cacheGet, cacheSet } from "./ttl-cache.mjs";
-import { avgNumber, mapLimit, structuredLog, withRetry } from "./util.mjs";
+import { avgNumber, kstDateKey, mapLimit, structuredLog, withRetry } from "./util.mjs";
 
 // Supplemental, display-only external-strategy badges. Fail-soft: a
 // StockEasy outage must never affect KIS data, Ranking V2, or page render.
@@ -240,6 +241,7 @@ export async function buildMarketScreener(limit = 100, force = false, marketFilt
       });
     }
   }
+  const startedAt = new Date();
   const errors = [];
   const judal = await fetchJudalStreaks();
   const markets = normalizedMarket === "ALL" ? ["KOSPI", "KOSDAQ"] : [normalizedMarket];
@@ -260,7 +262,7 @@ export async function buildMarketScreener(limit = 100, force = false, marketFilt
     let history = null;
     let investor = null;
     try {
-      quote = await withRetry(() => fetchQuoteWithKrxFallback(candidate.code, force));
+      quote = await withRetry(() => fetchQuote(candidate.code, force));
     } catch (error) {
       errors.push({ code: candidate.code, name: candidate.name, type: "quote", message: error.message });
     }
@@ -370,7 +372,9 @@ export async function buildMarketScreener(limit = 100, force = false, marketFilt
       minLiveRatio: process.env.CLOUD_MIN_LIVE_RATIO || 0.9,
       minRankedRows: 50
     });
-    const eodConfirmed = cloudFullDataMode({ tradingDate: signalDate }) === "EOD_FULL";
+    // A refresh on a closed day also ends in an official close, but only today's may be recorded.
+    const eodConfirmed = signalDate === kstDateKey(startedAt)
+      && cloudFullDataMode({ tradingDate: signalDate, date: startedAt, openDays: openDays.days() }) === "EOD_FULL";
     if (qualityIssue) {
       structuredLog("OOS_SNAPSHOT_SKIPPED_QUALITY", { reason: qualityIssue, signalDate });
       scheduleRankingLiveMaintenance();
