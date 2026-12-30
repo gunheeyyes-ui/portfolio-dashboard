@@ -142,7 +142,7 @@ export function whyHtml(row, item, meta) {
   const axes = (row.axisLabels ?? []).map(plainWords).join(", ");
   return [
     row.coreCandidate
-      ? "핵심 후보: 주도 순위 10위 안, 전략 5개 이상 통과"
+      ? "핵심 후보: 시총 100위 안, 주도 순위 10위 안, 전략 5개 이상 통과"
       : "강한 후보: 주도 등급 A, 상대강도 80 이상",
     rankDetail(row, item),
     `전략 ${row.strategyCount}개, 계열 ${row.axisCount}개 통과${axes ? `: ${axes}` : ""}`,

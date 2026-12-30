@@ -66,6 +66,7 @@ export function slimRecord(row) {
     live: live ? {
       currentPrice: live.currentPrice,
       currentReturnPct: live.currentReturnPct,
+      currentGrossReturnPct: live.currentGrossReturnPct,
       tradingDaysElapsed: live.tradingDaysElapsed,
       lastEvaluatedDate: live.lastEvaluatedDate
     } : live

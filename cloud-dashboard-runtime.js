@@ -18,12 +18,18 @@ function errorMessage(error) {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function marketRefreshQualityIssue(marketScreener, { minMarketRows = 80, minLiveRatio = 0.9 } = {}) {
+export function marketRefreshQualityIssue(marketScreener, { minMarketRows = 80, minLiveRatio = 0.9, minRankedRows = 0 } = {}) {
   const kospi = marketScreener?.rows?.KOSPI ?? [];
   const kosdaq = marketScreener?.rows?.KOSDAQ ?? [];
   const minimum = Math.max(10, Number(minMarketRows || 80));
   if (kospi.length < minimum || kosdaq.length < minimum) {
     return `Incomplete market refresh: KOSPI ${kospi.length}, KOSDAQ ${kosdaq.length}`;
+  }
+  // Relative strength exists only for the largest companies. Without it the list of those
+  // did not arrive, and the shortlist and the ranks would be made of turnover stocks alone.
+  const ranked = [kospi, kosdaq].map((rows) => rows.filter((row) => Number.isFinite(row.scout?.rs20)).length);
+  if (minRankedRows && Math.min(...ranked) < minRankedRows) {
+    return `Incomplete market cap ranking: KOSPI ${ranked[0]}, KOSDAQ ${ranked[1]}`;
   }
   const allRows = [...kospi, ...kosdaq];
   const liveRows = allRows.filter((row) => row.live && Number(row.price) > 0).length;

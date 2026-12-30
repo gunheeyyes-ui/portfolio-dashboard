@@ -5,6 +5,7 @@
 // The highest average is not the answer by itself. One stock that tripled can carry a
 // strategy that loses everywhere else, so a strategy has to pass every check below, at
 // every holding period, before it is called steady.
+import { aboveAverage, followAccount, followHistory, followList } from "./follow-account.js";
 import { marketStatusKey } from "./market-integrity.js";
 import { rowFlags } from "./simulation-integrity-service.js";
 import { enabledStrategies } from "./strategy-oos-registry.js";
@@ -25,6 +26,10 @@ const SAME_PICKS = 0.7;
 const ABOUT_AS_GOOD_PCT = 0.25;
 const TOP_LIMIT = 4;
 const PICKS_PER_MARKET = 10;
+
+// The rule the one-year review came out for: follow the leader list, but only in a market
+// whose index closed above its average of this many days (public/year-review.json).
+export const TREND_DAYS = 120;
 
 const GROUPS = ["core", "strong", "actual"];
 
@@ -180,15 +185,40 @@ function latestPicks(strategyId, selections, index) {
 }
 
 /** Index levels change all day and live in their own small file, so they join on the way out. */
-export function withMarketMoves(board, indexData) {
+export function withMarketMoves({ followHistory: history, ...board }, indexData) {
   // Accounts are valued with the latest prices, which can be a session past the last signal.
   const moves = (startDate) => marketMoves(indexData, startDate, board.period.valuedDate);
   return {
     ...board,
+    trend: marketTrend(indexData),
+    follow: followAccount(history, settledIndex(indexData), TREND_DAYS),
     period: { ...board.period, marketPct: moves(board.period.firstDate) },
     bestAccounts: board.bestAccounts && { ...board.bestAccounts, marketPct: moves(board.bestAccounts.startDate) },
     accounts: { ...board.accounts, marketPct: moves(board.accounts.startDate) }
   };
+}
+
+// The file also takes the unfinished bar of the day. It is a close only if it was fetched
+// after one: 15:40 in Seoul is 06:40 UTC.
+export function settledIndex(indexData) {
+  const at = new Date(indexData?.updatedAt ?? NaN);
+  if (Number.isNaN(at.getTime())) return indexData;
+  const today = new Date(at.getTime() + 9 * 3600_000).toISOString().slice(0, 10).replaceAll("-", "");
+  if (at.toISOString().slice(11, 16) >= "06:40" && at.toISOString().slice(11, 13) < "15") return indexData;
+  return { ...indexData, markets: Object.fromEntries(Object.entries(indexData.markets ?? {}).map(([market, rows]) => [market, rows.filter(({ date }) => date !== today)])) };
+}
+
+/** Where each index closed against its average; null while there are too few closes. */
+export function marketTrend(indexData, days = TREND_DAYS) {
+  return Object.fromEntries(["KOSPI", "KOSDAQ"].map((market) => {
+    const all = (settledIndex(indexData)?.markets?.[market] ?? []).filter((row) => Number(row.close) > 0);
+    const rows = all.slice(-days);
+    if (rows.length < days) return [market, null];
+    const average = mean(rows.map((row) => Number(row.close)));
+    const states = [...aboveAverage(all, days).values()];
+    const { date, close } = rows.at(-1);
+    return [market, { date, close: Number(close), average: round(average), gapPct: round((Number(close) / average - 1) * 100), above: Number(close) > average, changed: states.length > 1 && states.at(-1) !== states.at(-2) }];
+  }));
 }
 
 function marketMoves(indexData, from, to) {
@@ -241,7 +271,7 @@ function labAccounts(lab, strategyId) {
 }
 
 export function buildStrategyScoreboard({
-  records = [], selections = [], halted = new Set(), arena = null, lab = null,
+  records = [], selections = [], sessions = [], halted = new Set(), arena = null, lab = null,
   registry = enabledStrategies(), generatedAt = new Date().toISOString()
 } = {}) {
   const usable = records.filter((row) => !halted.has(keyOf(row)));
@@ -282,6 +312,12 @@ export function buildStrategyScoreboard({
     lucky: lucky && publish(lucky),
     groups: GROUPS.map((id) => ({ id, holds: holdsOf(flagged.filter((row) => row[id]), averages) })),
     picks: best && latestPicks(best.id, selections, index),
+    followed: lastDate && {
+      signalDate: lastDate,
+      rows: ["KOSPI", "KOSDAQ"].flatMap((market) => followList(usable.filter((row) => row.signalDate === lastDate), market)
+        .map((row) => ({ market, code: row.code, name: row.name, rank: row.factors.leaderRank, price: row.signalPrice ?? null })))
+    },
+    followHistory: followHistory(usable, sessions),
     bestAccounts: best && labAccounts(lab, best.id),
     accounts: accountTable(arena)
   };

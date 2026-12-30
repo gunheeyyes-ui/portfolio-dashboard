@@ -77,7 +77,9 @@ export function rowFlags(records, selections) {
   return [...all].map((recordKey) => {
     const row = recordIndex.get(recordKey);
     if (!row) return null;
-    return { ...row, actual: actual.has(recordKey), core: core.has(recordKey), strong: strong.has(recordKey) };
+    // The shortlist takes 핵심 from the 100 largest companies only; others have no rs20.
+    const flags = { actual: actual.has(recordKey), core: core.has(recordKey) && finite(row.factors?.rs20), strong: strong.has(recordKey) };
+    return flags.actual || flags.core || flags.strong ? { ...row, ...flags } : null;
   }).filter(Boolean);
 }
 

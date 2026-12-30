@@ -11,10 +11,14 @@ function reviewCandidate(item) {
   // Historical V3 consensus backtest:
   // 1) strongest broad cohort: Leader TOP10 + 5 strategies + 3 independent axes
   // 2) broad secondary cohort: Leader A + RS80 + 3 independent axes
+  // rs20 exists only inside the 100 largest companies of a market. Requiring it keeps out
+  // stocks that rank only for their turnover: over 2020-2026 the shortlist did worse with
+  // them (research/year-review).
   // These are review candidates, not a replacement for the existing live
   // actionable verdict. The simulator ledger still records actionable only.
   const coreCandidate = leaderRank !== null
     && leaderRank <= 10
+    && rs20 !== null
     && strategyCount >= 5
     && axisCount >= 3;
   const strongCandidate = feature.leaderGrade === "A"

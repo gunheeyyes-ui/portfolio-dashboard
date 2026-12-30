@@ -3,11 +3,11 @@ import path from "node:path";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 
 import { toNumber } from "../signals.js";
-import { fetchNpayMarketCapCandidates } from "../market-cap-source.js";
+import { fetchNpayMarketCapCandidates, isPreferredShare, isStockCode } from "../market-cap-source.js";
 import { DASHBOARD_CACHE_DIR, KIS_QUOTE_MARKET, USER_AGENT } from "./config.mjs";
 import { kisGet, kisGetWithHeaders } from "./kis-client.mjs";
 import { cacheGet, cacheSet } from "./ttl-cache.mjs";
-import { addDays, hasPositiveQuoteValue, parseYmd, structuredLog, yyyymmdd } from "./util.mjs";
+import { hasPositiveQuoteValue, parseYmd, structuredLog, yyyymmdd } from "./util.mjs";
 
 let backtestPriceFileIndex = null;
 
@@ -119,10 +119,10 @@ function volumeRankInputCode(market) {
   return market === "KOSDAQ" ? "1001" : "0001";
 }
 
-function isExcludedMarketCandidate(name = "") {
+function isExcludedMarketCandidate(name = "", code = "") {
   const normalized = String(name).toUpperCase().replace(/\s/g, "");
   const keywords = ["KODEX", "TIGER", "ACE", "SOL", "KBSTAR", "HANARO", "RISE", "PLUS", "TIMEFOLIO", "ETF", "ETN", "인버스", "레버리지", "선물", "스팩", "SPAC"];
-  return keywords.some((keyword) => normalized.includes(keyword)) || /우(B|C)?$/.test(String(name).trim());
+  return keywords.some((keyword) => normalized.includes(keyword)) || isPreferredShare(name, code);
 }
 
 function stripHtml(value = "") {
@@ -156,13 +156,13 @@ async function fetchLegacyMarketCapCandidates(market, count) {
     });
     if (!response.ok) break;
     const html = await readKoreanHtml(response);
-    const matches = html.matchAll(/<a\s+href="\/item\/main\.naver\?code=(\d{6})"[^>]*class="tltle"[^>]*>([\s\S]*?)<\/a>/g);
+    const matches = html.matchAll(/<a\s+href="\/item\/main\.naver\?code=(\d[0-9A-Z]{5})"[^>]*class="tltle"[^>]*>([\s\S]*?)<\/a>/g);
     let found = 0;
     for (const match of matches) {
       found += 1;
       const code = match[1];
       const name = stripHtml(match[2]);
-      if (!/^\d{6}$/.test(code) || seen.has(code) || isExcludedMarketCandidate(name)) continue;
+      if (!isStockCode(code) || seen.has(code) || isExcludedMarketCandidate(name, code)) continue;
       seen.add(code);
       candidates.push({ market, code, name, rank: candidates.length + 1, rankType: "시총" });
       if (candidates.length >= count) break;
@@ -254,7 +254,7 @@ export async function fetchVolumeRankCandidates(market, count) {
     for (const row of Array.isArray(output) ? output : []) {
       const code = String(row.mksc_shrn_iscd ?? "").trim().padStart(6, "0");
       const name = String(row.hts_kor_isnm ?? code).trim();
-      if (!/^\d{6}$/.test(code) || seen.has(code) || isExcludedMarketCandidate(name)) continue;
+      if (!isStockCode(code) || seen.has(code) || isExcludedMarketCandidate(name, code)) continue;
       seen.add(code);
       candidates.push({ market, code, name, rank: candidates.length + 1, rankType: "거래" });
       if (candidates.length >= count) break;
@@ -514,7 +514,8 @@ export async function fetchTwoYearHistory(code, force = false, recentRows = null
     if (!oldest || oldest <= startDate) break;
     const parsedOldest = parseYmd(oldest);
     if (!parsedOldest) break;
-    cursorEnd = yyyymmdd(addDays(parsedOldest, -1));
+    // Midnight in Seoul is still the day before in UTC, which yyyymmdd() prints.
+    cursorEnd = yyyymmdd(parsedOldest);
   }
 
   const result = rows
@@ -537,7 +538,7 @@ export async function fetchJudalStreaks() {
       const rows = html.match(/<tr[\s\S]*?<\/tr>/g) ?? [];
       let rowsFound = 0;
       for (const row of rows) {
-        const code = row.match(/code=(\d{6})/)?.[1];
+        const code = row.match(/code=(\d[0-9A-Z]{5})/)?.[1];
         const streak = row.match(/(\d+)일연속/)?.[1];
         if (!code) continue;
         rowsFound += 1;

@@ -103,7 +103,7 @@ export function rankingPage(page) {
       return Number.isFinite(number) ? number : last;
     };
     return filteredRows(market, state.filter)
-      .filter((row) => !query || row.name.toLowerCase().includes(query) || row.code.includes(query))
+      .filter((row) => !query || row.name.toLowerCase().includes(query) || row.code.toLowerCase().includes(query))
       .sort((a, b) => (state.sortKey === "name"
         ? String(a.name).localeCompare(String(b.name), "ko") * direction
         : (value(a) - value(b)) * direction || page.tieBreak(a, b)));

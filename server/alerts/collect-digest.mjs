@@ -8,6 +8,7 @@
 //                        candidate of the recorded day before, ranked today or not
 // getMarketStatuses      ({ signalDate }) => rows of market-status-history.jsonl (or a Map of them)
 //                        for that signal date; when that date has none yet, the date before it
+// getMarketTrend         () => marketTrend() of strategy-scoreboard.js: is each index above its average
 //
 // A failing source never fails the digest: the text says what is missing instead.
 import { buildHomeEntryCandidates } from "../../public/home-candidates.js";
@@ -17,7 +18,7 @@ import { buildRadarDigest } from "./radar-digest.mjs";
 const FRESHNESS_LIMIT = 32;
 
 export async function collectRadarDigest({
-  slot, screener, getFreshness, getPreviousCandidates, getMarketStatuses, now = new Date(), radarUrl = null, log = () => {}
+  slot, screener, getFreshness, getPreviousCandidates, getMarketStatuses, getMarketTrend, now = new Date(), radarUrl = null, log = () => {}
 }) {
   const signalDate = screener?.marketDataAsOf ?? null;
   const load = async (label, source, params) => {
@@ -33,5 +34,6 @@ export async function collectRadarDigest({
   const freshness = signalDate && await load("freshness", getFreshness, { signalDate, candidates });
   const previousCandidates = signalDate && await load("previous candidates", getPreviousCandidates, { signalDate });
   const marketStatuses = await load("market statuses", getMarketStatuses, { signalDate });
-  return buildRadarDigest({ slot, screener, freshness, previousCandidates, marketStatuses, now, radarUrl });
+  const marketTrend = await load("market trend", getMarketTrend);
+  return buildRadarDigest({ slot, screener, freshness, previousCandidates, marketStatuses, marketTrend, now, radarUrl });
 }

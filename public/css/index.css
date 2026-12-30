@@ -7,9 +7,9 @@
 .picks-summary b.down { color: var(--down); }
 
 /* Room for its lines before the answer arrives. */
-.best-line { min-height: calc(var(--lines, 1) * 1.55em); margin-top: var(--s-3); }
-@media (max-width: 1080px) { .best-line { --lines: 2; } }
-@media (max-width: 760px) { .best-line { --lines: 3; padding: 0 var(--gutter); }
+.best-line { min-height: calc(var(--lines, 2) * 1.55em); margin-top: var(--s-3); }
+@media (max-width: 1080px) { .best-line { --lines: 3; } }
+@media (max-width: 760px) { .best-line { --lines: 5; padding: 0 var(--gutter); }
   .best-line a { display: inline-block; margin: -10px 0; padding: 10px 0; } }
 .best-line a { white-space: nowrap; }
 
@@ -25,7 +25,7 @@
 
 .pick {
   display: grid;
-  grid-template-columns: 20px 132px 68px minmax(0, 1fr) 62px 84px 64px 76px;
+  grid-template-columns: 20px 150px 68px minmax(0, 1fr) 62px 84px 64px 76px;
   grid-template-areas: "no name verdict why ai price change days";
   gap: 0 var(--s-3);
   align-items: center;
@@ -39,7 +39,7 @@
 .pick:hover, .pick[aria-expanded="true"] { background: var(--sunken); }
 .pick[aria-expanded="true"] { box-shadow: inset 3px 0 var(--ink); }
 .pick:focus-visible { outline-offset: -2px; }
-.no-ai .pick { grid-template-columns: 20px 132px 68px minmax(0, 1fr) 0 84px 64px 76px; }
+.no-ai .pick { grid-template-columns: 20px 150px 68px minmax(0, 1fr) 0 84px 64px 76px; }
 .pick-no { grid-area: no; color: var(--ink-2); font-size: var(--t-sm); }
 /* One line: its two parts are cells of their own. */
 .pick-head { display: contents; }

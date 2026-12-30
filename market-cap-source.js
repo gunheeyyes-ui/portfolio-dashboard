@@ -1,5 +1,12 @@
 const NPAY_STOCK_API = "https://stock.naver.com/api/domestic/market/stock/default";
 
+// Six characters, first a digit. Stocks listed since 2025 can carry a letter (0126Z0).
+export const isStockCode = (code) => /^\d[0-9A-Z]{5}$/.test(code);
+
+// Preferred shares are named "...우" or "...우(전환)" but so are some companies (성우, 이오플로우): the code
+// tells them apart, because only a common share ends in 0.
+export const isPreferredShare = (name, code = "") => /우(B|C)?(\(.*\))?$/.test(String(name).trim()) && !String(code).endsWith("0");
+
 export function npayMarketCapUrl(market, page = 0, pageSize = 100) {
   const normalizedMarket = market === "KOSDAQ" ? "KOSDAQ" : "KOSPI";
   const params = new URLSearchParams({
@@ -37,7 +44,7 @@ export async function fetchNpayMarketCapCandidates(market, count, {
     for (const row of rows) {
       const code = String(row?.itemcode ?? "").trim().padStart(6, "0");
       const name = String(row?.itemname ?? code).trim();
-      if (!/^\d{6}$/.test(code) || seen.has(code) || isExcluded(name)) continue;
+      if (!isStockCode(code) || seen.has(code) || isExcluded(name, code)) continue;
       seen.add(code);
       accepted += 1;
       candidates.push({

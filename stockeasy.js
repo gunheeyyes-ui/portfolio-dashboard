@@ -30,7 +30,7 @@ export function extractHoldingCodes(payload) {
     if (!Array.isArray(sector)) continue;
     for (const item of sector) {
       const code = item?.stock_code;
-      if (typeof code === "string" && /^\d{6}$/.test(code)) codes.add(code);
+      if (typeof code === "string" && /^\d[0-9A-Z]{5}$/.test(code)) codes.add(code);
     }
   }
   return codes;

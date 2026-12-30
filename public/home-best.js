@@ -1,25 +1,24 @@
-// One line on the home page: which strategy has done best, and how this list itself did.
+// One line on the home page: what following for a year would have come to, and whether
+// that rule is following or resting today.
 import { sharedJson } from "./lib/api.js";
-import { escapeHtml, gapText } from "./lib/format.js";
-import { strategyName } from "./lib/words.js";
+import { pct, withParticle } from "./lib/format.js";
+import { METHOD_NAMES, marketName } from "./lib/words.js";
+import { BEST, followState } from "./scoreboard-year.js";
 
-export function bestLine({ period, rules, steady, groups }) {
-  if (!period.days) return "아직 견줄 성적 기록이 없습니다.";
-  const hold = rules.mainHold;
-  const [best] = steady;
-  const core = groups.find(({ id }) => id === "core")?.holds[hold];
-  const measured = `${hold}거래일 보유, 시장 목록 평균보다`;
-  const name = best && `<b>${escapeHtml(strategyName(best.name))}</b> 전략`;
-  const first = !best ? "꾸준히 앞선 전략이 아직 없습니다."
-    : `${name}이 가장 ${best.passedHolds === rules.holds.length ? "꾸준했습니다" : "나았지만 아직 들쭉날쭉합니다"}(${measured} ${gapText(best.holds[hold].gapPct)}).`;
-  const second = core?.days ? ` 그동안 핵심 후보였던 종목들은 ${gapText(core.gapPct)}였습니다${best ? "" : `(${measured})`}.` : "";
-  return `지난 ${period.days}거래일 기록에서는 ${first}${second}`;
+export function bestLine(review, board) {
+  const year = (id) => pct(review.methods.find((item) => item.id === id).year.avg);
+  const states = ["KOSPI", "KOSDAQ"].map((market) => [marketName(market), followState(board?.trend, market)?.name]).filter(([, name]) => name);
+  const resting = states.every(([market]) => market) && ["KOSPI", "KOSDAQ"].every((market) => board?.trend?.[market]?.above === false);
+  const now = !states.length ? ""
+    : states.length === 2 && states[0][1] === states[1][1] ? `지금은 두 시장 모두 <b>${states[0][1]}</b>입니다${resting ? "(성적이 앞섰던 방법대로면 새로 사지 않고 현금으로 기다림)" : ""}. `
+      : `지금 ${states.map(([market, name]) => `${withParticle(market, "은", "는")} <b>${name}</b>`).join(", ")}입니다. `;
+  return `${now}지난 1년 계산에서 <b>${METHOD_NAMES[BEST][0]}</b>는 평균 ${year(BEST)}, 반등 우선은 ${year("rebound")}였습니다. 결과를 보고 고른 규칙이라 앞으로는 다를 수 있습니다.`;
 }
 
 const line = globalThis.document?.querySelector("#bestLine");
 if (line) {
-  sharedJson("/api/scoreboard").then((board) => { line.querySelector("span").innerHTML = bestLine(board); }).catch((error) => {
+  Promise.all([sharedJson("/year-review.json"), sharedJson("/api/scoreboard")]).then(([review, board]) => { line.querySelector("span").innerHTML = bestLine(review, board); }).catch((error) => {
     console.warn(error);
-    line.querySelector("span").textContent = "전략과 모의 계좌의 성적을 한 화면에서 견줍니다.";
+    line.querySelector("span").textContent = "1년을 따라 했을 때의 성적을 한 화면에서 견줍니다.";
   });
 }

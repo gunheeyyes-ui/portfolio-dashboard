@@ -77,7 +77,7 @@ function searchText() {
 // A search looks through both markets; the chosen view waits until it is cleared.
 function foundRows() {
   const query = searchText().toLowerCase();
-  return allRows(state.screener).filter((row) => row.name.toLowerCase().includes(query) || row.code.includes(query));
+  return allRows(state.screener).filter((row) => row.name.toLowerCase().includes(query) || row.code.toLowerCase().includes(query));
 }
 
 function defaultSort(rows) {

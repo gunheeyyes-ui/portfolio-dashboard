@@ -67,7 +67,7 @@ function signalChips(row) {
 }
 
 function whyListed(row) {
-  if (row.coreCandidate) return "주도 순위 10위 안, 전략 5개 이상, 계열 3개 이상";
+  if (row.coreCandidate) return "시총 100위 안, 주도 순위 10위 안, 전략 5개 이상, 계열 3개 이상";
   if (row.strongCandidate) return "주도력 A, 상대강도 80 이상, 계열 3개 이상";
   return plainWords(row.judgement || row.reasons?.slice(0, 3).join(", ") || "진입판정을 통과함");
 }
