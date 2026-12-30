@@ -35,17 +35,12 @@
 .ex-more-lists a { display: inline-block; padding: 11px var(--s-2); }
 
 /* ---------- holdings ---------- */
-#portfolioArea { display: grid; gap: var(--s-5); }
-.holding-detail > td { background: var(--sunken); }
-.tbl tbody .holding-detail:hover { background: none; }
-.holding-judgement { font-size: var(--t-md); }
-.holding-groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4) var(--s-6); margin: var(--s-3) 0; }
-.holding-groups h4 { margin: 0 0 var(--s-2); font-size: var(--t-sm); }
-.signal-foot { padding-top: var(--s-4); gap: var(--s-6); border-top: 1px solid var(--line); }
-.signal-foot h3 { margin-bottom: var(--s-2); font-size: var(--t-md); }
+#holdingSearch { margin-left: 0; }
+.holding-themes { padding-top: var(--s-4); border-top: 1px solid var(--line); }
+.holding-themes h3 { margin-bottom: var(--s-2); font-size: var(--t-md); }
+.count-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); column-gap: var(--s-6); }
 .count-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); padding: var(--s-2) 0; }
 .count-list li > span { flex: 1; }
-.count-list small { display: block; color: var(--ink-2); }
 .count-list b { white-space: nowrap; }
 /* One width for every figure, or the bars beside them would have different scales. */
 #themeList b { flex: 0 0 6ch; text-align: right; }
@@ -59,8 +54,6 @@
 @media (max-width: 1080px) {
   .tbl.stack .ex-flow { grid-column: span 2; }
   .tbl.stack .sub { white-space: normal; }
-  .tbl.stack .holding-detail { border-top: 0; padding-top: 0; }
-  .tbl.stack .holding-detail > td { padding: var(--s-3); border-radius: var(--r-control); }
 }
 
 @media (max-width: 760px) {
@@ -77,8 +70,5 @@
   .ex-more, .ex-foot { padding-inline: var(--gutter); }
   .ex-more .btn { width: 100%; }
 
-  #portfolioArea { gap: var(--s-3); }
   .holding-help { padding-inline: var(--gutter); }
-  #holdingTable .wide .btn { padding: 0; background: none; border: 0; color: var(--ink-2); text-decoration: underline; text-underline-offset: 4px; }
-  .holding-groups { grid-template-columns: minmax(0, 1fr); }
 }

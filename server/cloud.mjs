@@ -34,17 +34,16 @@ function assertFullRefreshQuality(marketScreener) {
  * ones stay, marked with a "balance" error; an account without holdings has answered.
  */
 export async function refreshPortfolio(previous, build) {
-  let fresh = null;
   let failure;
   try {
-    fresh = await build();
+    const fresh = await build();
     failure = fresh.errors.find(({ type }) => type === "balance");
     if (!failure) return fresh;
   } catch (error) {
     failure = { type: "balance", message: error.message };
   }
-  // A list typed in by hand only stands in for the account: there the newest prices are the better ones.
-  const kept = previous?.source === "kis-balance" ? previous : fresh ?? previous ?? { rows: [] };
+  // Only what the account itself gave is kept. A snapshot saved earlier may hold a list typed in by hand.
+  const kept = previous?.source === "kis-balance" ? previous : { source: "none", rows: [] };
   return { ...kept, errors: [...(kept.errors ?? []).filter(({ type }) => type !== "balance"), failure] };
 }
 

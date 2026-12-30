@@ -189,26 +189,28 @@ test("the page names the session and the close only where they were", async () =
 
 test("the account panel tells holdings kept from earlier and none received from an empty account", async () => {
   const { loadHoldings } = await import("./public/home-holdings.js");
-  const load = async (rows, errors, source = "kis-balance", dataMode = "EOD_FULL") => {
-    answers["/api/snapshot"] = { body: {
-      source, asOf: "2026-12-30T07:00:00Z", rows, errors, summary: {}, cloud: { dataMode, marketDataAsOf: "2026-12-30" }
-    } };
+  const answered = async (answer) => {
+    answers["/api/snapshot"] = answer;
     await loadHoldings();
     const text = (selector) => (element(selector).hidden ? null : element(selector).textContent);
-    return { panel: !element("#holdingPanel").hidden, table: !element("#holdingBody").hidden, signals: !element("#signalPanel").hidden, problem: text("#holdingProblem") };
+    return { panel: !element("#holdingPanel").hidden, table: !element("#holdingBody").hidden, problem: text("#holdingProblem") };
   };
+  const load = (rows, errors, source = "kis-balance", dataMode = "EOD_FULL") => answered({ body: {
+    source, asOf: "2026-12-30T07:00:00Z", rows, errors, summary: {}, cloud: { dataMode, marketDataAsOf: "2026-12-30" }
+  } });
   const refused = [{ type: "balance", message: "raw" }];
-  assert.deepEqual(await load([], []), { panel: false, table: false, signals: false, problem: null });
-  assert.deepEqual(await load([], refused), { panel: true, table: false, signals: false, problem: "계좌 잔고를 받지 못했습니다. 잠시 뒤 위쪽 새로고침을 눌러 주세요." });
-  assert.deepEqual(await load([row("000001")], []), { panel: true, table: true, signals: true, problem: null });
+  const nothing = { panel: true, table: false, problem: "계좌 잔고를 받지 못했습니다. 잠시 뒤 위쪽 새로고침을 눌러 주세요." };
+  assert.deepEqual(await load([], []), { panel: false, table: false, problem: null });
+  assert.deepEqual(await load([], refused, "none"), nothing);
+  assert.deepEqual(await load([row("000001")], []), { panel: true, table: true, problem: null });
   assert.equal(element("#sourceLabel").textContent, "한국투자 실계좌 잔고, 12월 30일 오후 4:00 기준, 12월 30일 종가");
   await load([row("000001")], [], "kis-balance", "INTRADAY_PARTIAL");
-  assert.match(element("#sourceLabel").textContent, /기준, 장중 시세로 계산한 값$/, "the verdicts on holdings are made anew each time");
+  assert.match(element("#sourceLabel").textContent, /기준, 장중 시세로 계산한 값$/, "the holdings are asked for anew each time");
   assert.deepEqual(await load([row("000001")], refused), {
-    panel: true, table: true, signals: false, problem: "계좌 잔고를 받지 못해 12월 30일 오후 4:00에 받은 보유 종목을 보여 드립니다. 잠시 뒤 위쪽 새로고침을 눌러 주세요."
+    panel: true, table: true, problem: "12월 30일 오후 4:00에 받은 보유 종목입니다. 지금 잔고는 받지 못했습니다. 잠시 뒤 위쪽 새로고침을 눌러 주세요."
   });
   assert.doesNotMatch(element("#sourceLabel").textContent, /종가|raw/, "what is shown may be older than the close");
-  assert.match((await load([row("000001")], refused, "kis")).problem, /^계좌 잔고를 받지 못했습니다\./, "a list typed in by hand did not come from the account");
+  assert.deepEqual(await load([row("000001")], refused, "kis"), nothing, "a list typed in by hand did not come from the account");
 });
 
 test("a shortlist that changes during an AI review is reviewed right after it", async () => {

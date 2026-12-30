@@ -103,9 +103,11 @@ test("holdings stay while the account does not answer, and leave when it answers
   const empty = { source: "kis-balance", rows: [], errors: [] };
   assert.equal(await refreshPortfolio(before, async () => empty), empty);
   const kept = { ...before, errors: [{ type: "reprice" }, failure] };
-  const typedIn = (price) => ({ source: "kis", rows: [{ code: "002000", price }], errors: [failure] });
-  assert.deepEqual(await refreshPortfolio(before, async () => typedIn(110)), kept);
-  assert.deepEqual(await refreshPortfolio(typedIn(100), async () => typedIn(110)), typedIn(110), "a list typed in by hand comes with its newest prices");
-  assert.deepEqual(await refreshPortfolio(before, async () => { throw new Error("refused"); }), kept);
-  assert.deepEqual(await refreshPortfolio(undefined, async () => { throw new Error("refused"); }), { rows: [], errors: [failure] });
+  const nothing = { source: "none", rows: [], errors: [failure] };
+  const typedIn = { source: "kis", rows: [{ code: "002000", price: 100 }], errors: [failure] };
+  for (const build of [async () => nothing, async () => { throw new Error("refused"); }]) {
+    assert.deepEqual(await refreshPortfolio(before, build), kept);
+    assert.deepEqual(await refreshPortfolio(typedIn, build), nothing, "an earlier version saved a list typed in by hand here");
+    assert.deepEqual(await refreshPortfolio(undefined, build), nothing);
+  }
 });
