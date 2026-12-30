@@ -29,7 +29,7 @@ function numberOrNull(value) {
 function cleanCandidate(candidate = {}) {
   const code = String(candidate.code ?? "").trim();
   const market = String(candidate.market ?? "").trim().toUpperCase();
-  if (!/^\d{6}$/.test(code)) throw new Error(`INVALID_CANDIDATE_CODE:${code || "EMPTY"}`);
+  if (!/^\d[0-9A-Z]{5}$/.test(code)) throw new Error(`INVALID_CANDIDATE_CODE:${code || "EMPTY"}`);
   if (!["KOSPI", "KOSDAQ"].includes(market)) throw new Error(`INVALID_CANDIDATE_MARKET:${market || "EMPTY"}`);
   return {
     code,
@@ -47,12 +47,17 @@ function freshnessBucket(streak) {
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** The key of a record outside the 100 largest companies (no rs20): never a 핵심 candidate. */
+export function turnoverOnlyKey(row) {
+  return finite(row.factors?.rs20) ? null : recordKey(row.signalDate, row.market, row.code);
+}
+
 /** Everything a freshness answer needs, small enough to keep precomputed. */
-export function buildFreshnessIndex(selections = []) {
-  const coreKeys = intersect(
+export function buildFreshnessIndex(selections = [], turnoverOnly = new Set()) {
+  const coreKeys = [...intersect(
     memberKeys(selections, "LEADER_TOP10"),
     memberKeys(selections, "CONSENSUS_5S_3A")
-  );
+  )].filter((key) => !turnoverOnly.has(key));
   const strongKeys = intersect(
     memberKeys(selections, "LEADER_A_AND_RS80"),
     memberKeys(selections, "CONSENSUS_AXIS_3_PLUS")
@@ -155,7 +160,7 @@ export function freshnessFromIndex({ dates, membership: datesByStock }, { signal
 
 export function buildCandidateFreshness({ records = [], selections = [], signalDate, candidates = [] } = {}) {
   const request = parseFreshnessRequest({ signalDate, candidates });
-  const index = buildFreshnessIndex(selections);
+  const index = buildFreshnessIndex(selections, new Set((records ?? []).map(turnoverOnlyKey)));
   const previousDate = previousDateOf(index.dates, request.signalDate);
   const ranks = new Map((records ?? [])
     .filter((row) => row.signalDate === previousDate)

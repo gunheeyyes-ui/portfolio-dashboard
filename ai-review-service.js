@@ -23,7 +23,7 @@ const REVIEW_SCHEMA = {
         type: "object",
         additionalProperties: false,
         properties: {
-          code: { type: "string", pattern: "^[0-9]{6}$" },
+          code: { type: "string", pattern: "^[0-9][0-9A-Z]{5}$" },
           verdict: { type: "string", enum: AI_VERDICTS },
           confidence: { type: "integer", minimum: 0, maximum: 100 },
           bull_case: { type: "string", maxLength: 260 },
@@ -77,7 +77,7 @@ function boundedInt(value, fallback, min, max) {
 
 export function sanitizeCandidate(candidate = {}) {
   const code = String(candidate.code ?? "").trim();
-  if (!/^\d{6}$/.test(code)) throw new Error(`INVALID_CANDIDATE_CODE:${code || "EMPTY"}`);
+  if (!/^\d[0-9A-Z]{5}$/.test(code)) throw new Error(`INVALID_CANDIDATE_CODE:${code || "EMPTY"}`);
   return {
     code,
     name: cleanText(candidate.name, 80),

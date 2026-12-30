@@ -22,7 +22,8 @@ import { mapLimit, structuredLog, withRetry } from "./util.mjs";
 function assertFullRefreshQuality(marketScreener, portfolioSnapshot) {
   const qualityIssue = marketRefreshQualityIssue(marketScreener, {
     minMarketRows: process.env.CLOUD_MIN_MARKET_ROWS || 80,
-    minLiveRatio: process.env.CLOUD_MIN_LIVE_RATIO || 0.9
+    minLiveRatio: process.env.CLOUD_MIN_LIVE_RATIO || 0.9,
+    minRankedRows: 50
   });
   if (qualityIssue) throw new Error(qualityIssue);
   if (!Array.isArray(portfolioSnapshot?.rows) || !portfolioSnapshot.rows.length) {

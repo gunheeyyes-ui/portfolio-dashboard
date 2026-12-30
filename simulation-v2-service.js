@@ -510,11 +510,13 @@ export function buildSimulationV2ServerModel({
     .map((key) => {
       const record = recordIndex.get(key);
       if (!record) return null;
-      return enrichRecord(record, {
+      const flags = {
         actual: actualKeys.has(key),
-        core: coreKeys.has(key),
+        // The shortlist takes 핵심 from the 100 largest companies only; others have no rs20.
+        core: coreKeys.has(key) && finite(record.factors?.rs20),
         strong: strongKeys.has(key)
-      }, maps, indexData);
+      };
+      return flags.actual || flags.core || flags.strong ? enrichRecord(record, flags, maps, indexData) : null;
     })
     .filter(Boolean)
     .sort((a, b) => String(b.signalDate).localeCompare(String(a.signalDate))

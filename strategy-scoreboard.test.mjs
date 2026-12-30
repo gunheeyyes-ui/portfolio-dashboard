@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bestLine } from "./public/home-best.js";
 import { withParticle } from "./public/lib/format.js";
-import { buildStrategyScoreboard, withMarketMoves } from "./strategy-scoreboard.js";
+import { buildStrategyScoreboard, marketTrend, settledIndex, withMarketMoves } from "./strategy-scoreboard.js";
 
 const DAYS = Array.from({ length: 40 }, (_, index) => new Date(Date.UTC(2026, 8, 1 + index)).toISOString().slice(0, 10));
 const HOLDS = ["5", "10", "20"];
@@ -42,7 +41,6 @@ test("a strategy carried by one stock is named as such and a broad one wins", ()
   assert.ok(lucky.bestStock.withoutPct < 0 && lucky.checks.broad === false);
   assert.equal(board.picks.signalDate, DAYS.at(-1));
   assert.equal(board.picks.rows[0].rank, 1);
-  assert.match(bestLine(board), /BROAD/);
 });
 
 test("too few days or a lead in only one half never makes a winner", () => {
@@ -53,7 +51,6 @@ test("too few days or a lead in only one half never makes a winner", () => {
   });
   assert.deepEqual(board.steady, []);
   assert.equal(board.picks, null);
-  assert.match(bestLine(board), /아직 없습니다/);
 });
 
 test("a halted record is in no average, neither the strategy's nor the day's", () => {
@@ -112,4 +109,22 @@ test("particles follow the last sound", () => {
 test("no record at all gives an empty board, not an error", () => {
   const board = withMarketMoves(buildStrategyScoreboard(), null);
   assert.deepEqual([board.period.days, board.steady, board.lucky, board.accounts.rows], [0, [], null, []]);
+});
+
+test("a market is followed only while its index closes above the 120-day average", () => {
+  const closes = (last) => Array.from({ length: 130 }, (_, day) => ({ date: String(20260101 + day), close: day === 129 ? last : 100 }));
+  const trend = marketTrend({ markets: { KOSPI: closes(90), KOSDAQ: closes(110) } });
+  assert.deepEqual([trend.KOSPI.above, trend.KOSDAQ.above], [false, true]);
+  assert.equal(trend.KOSPI.average, Number(((119 * 100 + 90) / 120).toFixed(3)));
+  assert.deepEqual(marketTrend({ markets: { KOSPI: closes(90).slice(0, 119) } }), { KOSPI: null, KOSDAQ: null });
+});
+
+test("the unfinished index bar of the day is no close", () => {
+  const rows = [{ date: "20261229", close: 1 }, { date: "20261230", close: 2 }];
+  const last = (updatedAt) => settledIndex({ updatedAt, markets: { KOSPI: rows, KOSDAQ: rows } }).markets.KOSPI.at(-1).date;
+  assert.equal(last("2026-12-30T00:30:00.000Z"), "20261229", "09:30 in Seoul");
+  assert.equal(last("2026-12-30T06:39:00.000Z"), "20261229", "15:39");
+  assert.equal(last("2026-12-30T07:01:00.000Z"), "20261230", "16:01");
+  assert.equal(last("2026-12-30T22:30:00.000Z"), "20261230", "07:30 the morning after");
+  assert.equal(last(undefined), "20261230");
 });

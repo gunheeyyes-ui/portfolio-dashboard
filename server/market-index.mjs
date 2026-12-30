@@ -4,8 +4,9 @@ import { createMarketIndexTracker, MARKET_INDEX_CODES } from "../market-index-tr
 import { MARKET_INDEX_HISTORY_FILE, hasKisKeys } from "./config.mjs";
 import { kisGet } from "./kis-client.mjs";
 import { cacheGet, cacheSet } from "./ttl-cache.mjs";
-import { addDays, parseYmd, structuredLog, withRetry, yyyymmdd } from "./util.mjs";
+import { parseYmd, structuredLog, withRetry, yyyymmdd } from "./util.mjs";
 
+const SEEDED_BARS = 400;
 const marketIndexTracker = createMarketIndexTracker({ file: MARKET_INDEX_HISTORY_FILE });
 let marketIndexMaintenanceRunning = false;
 let mergedSeries = [];
@@ -19,12 +20,13 @@ async function fetchMarketIndexHistory(market, force = false) {
   const end = new Date();
   const start = new Date();
   const existingCount = marketIndexTracker.read().markets?.[market]?.length ?? 0;
-  // First bootstrap pulls a multi-year regime/benchmark seed. Daily EOD refreshes
-  // only need the recent window; mergeMany keeps the older persisted bars forever.
-  start.setDate(end.getDate() - (existingCount ? 220 : 365 * 5));
+  // Until there is a multi-year seed (120-day averages, regimes, benchmarks) ask for all of
+  // it. After that the recent window is enough; mergeMany keeps the older bars forever.
+  start.setDate(end.getDate() - (existingCount >= SEEDED_BARS ? 90 : 365 * 5));
   const startDate = yyyymmdd(start);
   let cursorEnd = yyyymmdd(end);
   const byDate = new Map();
+  let reached = null;
   for (let page = 0; page < 15; page += 1) {
     const data = await kisGet(
       "/uapi/domestic-stock/v1/quotations/inquire-daily-indexchartprice",
@@ -53,11 +55,14 @@ async function fetchMarketIndexHistory(market, force = false) {
         volume: toNumber(row.acml_vol)
       });
     }
-    const oldest = chunk.at(-1)?.stck_bsop_date;
-    if (!oldest || oldest <= startDate || chunk.length < 100) break;
+    // An answer can hold fewer bars than the range asks for: a short page is not the end.
+    const oldest = chunk.reduce((min, row) => (/^\d{8}$/.test(row.stck_bsop_date ?? "") && row.stck_bsop_date < min ? row.stck_bsop_date : min), cursorEnd);
+    if (oldest <= startDate || oldest === reached) break;
+    reached = oldest;
     const parsed = parseYmd(oldest);
     if (!parsed) break;
-    cursorEnd = yyyymmdd(addDays(parsed, -1));
+    // Midnight in Seoul is still the day before in UTC, which yyyymmdd() prints.
+    cursorEnd = yyyymmdd(parsed);
   }
   return cacheSet(cacheKey, [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)));
 }

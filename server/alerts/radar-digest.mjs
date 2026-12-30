@@ -228,6 +228,7 @@ function droppedStocks({ candidates, previousCandidates, screener }) {
         dataFailed: failed.has(row.code),
         ranked: Boolean(now),
         leaderRank: num(now?.leader?.rank),
+        inTop100: num(now?.scout?.rs20) !== null,
         previousLeaderRank: num(row.previousLeaderRank)
       };
     })
@@ -289,6 +290,7 @@ function droppedText(item) {
   const why = item.dataFailed ? "지표 수신 실패"
     : !item.ranked ? "순위권 밖"
     : item.leaderRank === null ? "순위 없음"
+    : item.leaderRank <= 10 && !item.inTop100 ? "시총 100위 밖"
     : item.leaderRank <= Math.max(10, item.previousLeaderRank ?? 0) ? "조건 부족"
     : `주도 ${item.leaderRank}위로 밀림`;
   return `${escapeHtml(item.name)}(${why})`;
@@ -358,6 +360,19 @@ function specialLines({ slot, items, shown, freshness, previousCandidates, signa
   return lines;
 }
 
+// Followers of the leader list rest in a market that closed below its 120-day average.
+function trendLine(marketTrend) {
+  const known = Object.entries(MARKET_LABEL).map(([market, label]) => ({ label, ...marketTrend?.[market] })).filter((item) => typeof item.above === "boolean" && Number.isFinite(item.gapPct));
+  if (!known.length) return null;
+  const states = known.map(({ label, above, changed, gapPct }) =>
+    `${label} <b>${above ? "따라가는 구간" : "쉬는 구간"}</b>(120일 평균 ${gapPct > 0 ? "+" : ""}${gapPct.toFixed(1)}%${changed ? ", 이번에 바뀜" : ""})`);
+  return `🚦 ${states.join(", ")} · ${shortDate(isoDate(known[0].date))} 마감`;
+}
+
+function isoDate(date) {
+  return String(date ?? "").replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+}
+
 function restLine({ items, total, shown, caps }) {
   const up = items.filter((item) => item.changeRate !== null && change(item).startsWith("▲")).length;
   const down = items.filter((item) => item.changeRate !== null && change(item).startsWith("▼")).length;
@@ -370,12 +385,14 @@ function restLine({ items, total, shown, caps }) {
   ].filter(Boolean);
 }
 
-function compose({ slot, today, signalDate, screener, freshness, previousCandidates, candidates, items, dropped, radarUrl, caps }) {
+function compose({ slot, today, signalDate, screener, freshness, previousCandidates, candidates, items, dropped, marketTrend, radarUrl, caps }) {
   const lines = [headline(slot, today)];
+  const trend = trendLine(marketTrend);
   if (slot === "morning") {
     const at = kstDateTime(screener?.cloud?.generatedAt);
     lines.push(`가격은 ${at && at.date !== today ? `${shortDate(at.date)} ` : ""}${at?.time ?? "시각 미상"}, 종목과 순위는 ${rankingBasis(signalDate, today)}`);
   }
+  if (trend) lines.push(trend);
   const radar = radarUrl ? `<a href="${escapeHtml(radarUrl)}">레이더 열기</a>` : null;
 
   if (!items.length) {
@@ -420,12 +437,12 @@ function compose({ slot, today, signalDate, screener, freshness, previousCandida
 
   lines.push("", ...restLine({ items, total: candidates.length, shown, caps }));
   if (radar) lines.push(radar);
-  lines.push("<i>주도 = 시장별 주도주 순위, 전략·계열 = 통과한 조건 수와 종류 수</i>");
+  lines.push("<i>주도 = 시장별 주도주 순위, 전략·계열 = 통과한 조건 수와 종류 수. 쉬는 구간은 지난 기록에 맞춘 규칙이며 매매 권유가 아닙니다</i>");
   return lines.join("\n");
 }
 
 export function buildRadarDigest({
-  slot, screener, freshness = null, previousCandidates = null, marketStatuses = null, now = new Date(), radarUrl = null
+  slot, screener, freshness = null, previousCandidates = null, marketStatuses = null, marketTrend = null, now = new Date(), radarUrl = null
 }) {
   if (!DIGEST_SLOTS.includes(slot)) throw new Error("INVALID_DIGEST_SLOT");
   const at = kstDateTime(now);
@@ -443,7 +460,7 @@ export function buildRadarDigest({
   let digest = "";
   for (const caps of [{ fresh: 8, names: 6, rest: 11 }, { fresh: 4, names: 4, rest: 5 }, { fresh: 0, names: 2, rest: 2 }]) {
     digest = compose({
-      slot, today, signalDate, screener, freshness: usableFreshness, previousCandidates: usablePrevious, candidates, items, dropped, radarUrl, caps
+      slot, today, signalDate, screener, freshness: usableFreshness, previousCandidates: usablePrevious, candidates, items, dropped, marketTrend, radarUrl, caps
     });
     if (digest.length <= DIGEST_MAX_CHARS) break;
   }

@@ -26,7 +26,7 @@ writeFileSync(path.join(dir, "strategy-oos-selections.jsonl"), jsonl([
   selection("CONSENSUS_AXIS_3_PLUS", [])
 ]));
 writeFileSync(path.join(dir, "strategy-oos-history.jsonl"), jsonl([
-  { signalDate: "2026-09-04", market: "KOSPI", code: "000001", factors: { leaderRank: 8 } }
+  { signalDate: "2026-09-04", market: "KOSPI", code: "000001", factors: { leaderRank: 8, rs20: 90 } }
 ]));
 writeFileSync(path.join(dir, "market-status-history.jsonl"), "");
 writeFileSync(path.join(dir, "strategy-oos-summary.json"), JSON.stringify({

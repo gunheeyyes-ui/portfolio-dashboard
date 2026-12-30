@@ -8,7 +8,7 @@ import { runInNewContext } from "node:vm";
 import { gunzipSync } from "node:zlib";
 
 import { createAiReviewStore } from "./ai-review-store.js";
-import { buildCandidateFreshness } from "./candidate-freshness-service.js";
+import { buildCandidateFreshness, parseFreshnessRequest } from "./candidate-freshness-service.js";
 import { createMarketIndexTracker } from "./market-index-tracker.js";
 import { buildPaperAutoIntegrityArena } from "./paper-auto-integrity-arena.js";
 import { buildRankingLiveSummary, previousRanksFrom } from "./ranking-live-tracker.js";
@@ -494,7 +494,7 @@ test("a stock bought at a frozen price counts nowhere, and its record stays in t
   const expected = buildSimulationV2ServerModel({ records: kept, selections, indexData, limit: 500 });
   same(simulation.rows, expected.rows);
   same(simulation.portfolio, expected.portfolio);
-  same(await store.getObject("scoreboard"), withMarketMoves(buildStrategyScoreboard({ records, selections, halted, arena: paper, lab }), indexData));
+  same(await store.getObject("scoreboard"), withMarketMoves(buildStrategyScoreboard({ records, selections, sessions: indexData.markets.KOSPI.map(({ date }) => date), halted, arena: paper, lab }), indexData));
   assert.equal((await store.getObject("simulation-integrity")).schemaVersion, buildSimulationIntegrityModel({ records, selections, marketStatuses: statuses }).schemaVersion);
 });
 
@@ -508,8 +508,12 @@ test("the rows of the full pass can be released before the simulation is built",
   const gc = runInNewContext("gc");
   for (const candidateFile of [path.join(f.root, "candidates.jsonl"), null]) {
     const kept = collect(candidateFile);
-    await new Promise((resolve) => setImmediate(resolve));
-    gc();
+    // On a busy machine a background compile can hold the rows a moment longer. A real leak
+    // holds them however often this asks.
+    for (let round = 0; round < 40 && (kept.records.deref() || kept.selections.deref()); round += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      gc();
+    }
     assert.equal(kept.records.deref(), undefined);
     assert.equal(kept.selections.deref(), undefined);
     assert.ok(kept.loadCandidates().candidates.length > 0);
@@ -534,6 +538,7 @@ test("bad freshness requests keep their messages and never start a worker", asyn
   const store = f.open();
   await assert.rejects(store.get("candidate-freshness", { signalDate: "x", candidates: [] }), { message: "INVALID_CANDIDATE_FRESHNESS_SIGNAL_DATE", statusCode: 400 });
   await assert.rejects(store.get("candidate-freshness", { signalDate: DATES[0], candidates: [{ code: "1", market: "KOSPI" }] }), /INVALID_CANDIDATE_CODE:1/);
+  assert.equal(parseFreshnessRequest({ signalDate: DATES[0], candidates: [{ code: "0126Z0", market: "KOSPI" }] }).candidates[0].code, "0126Z0", "one new kind of code must not fail the whole list");
   await assert.rejects(store.get("nope"), /UNKNOWN_DERIVED:nope/);
   assert.equal(f.events.length, 0);
 });

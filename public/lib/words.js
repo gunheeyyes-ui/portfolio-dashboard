@@ -180,7 +180,7 @@ export const COHORTS = [
 
 const ACCOUNTS = {
   actual: ["진입판정", "진입판정을 통과한 종목"],
-  core: ["핵심 후보", "주도 순위 10위 안, 전략 5개 이상, 계열 3개 이상"],
+  core: ["핵심 후보(옛 기준)", "주도 순위 10위 안, 전략 5개 이상, 계열 3개 이상. 시총 100위 밖 종목도 넣던 때의 기준 그대로"],
   strong: ["강한 후보(핵심 제외)", "주도력 A, 상대강도 80 이상, 계열 3개 이상. 핵심 후보는 뺌"],
   timing: ["진입 타이밍 상위 10", "진입 타이밍 점수로 시장마다 상위 10종목"],
   rebound: ["반등 우선 상위 10", "반등 우선 순위로 시장마다 상위 10종목"],
@@ -190,6 +190,18 @@ const ACCOUNTS = {
   cafe: ["눌림목(CAFE)", "눌림목(CAFE) 조건을 통과한 종목"],
   mtt: ["장기추세(MTT)", "장기추세(MTT) 조건을 통과한 종목"]
 };
+
+// The ways of following compared on the scoreboard, and what each one means.
+export const METHOD_NAMES = {
+  "leaders-rest": ["주도주 + 내릴 때 쉬기", "꾸준히 오르는 큰 회사 10종목씩, 시장이 내리면 팔고 쉼"],
+  leaders: ["주도주만 계속", "주도주 10종목씩. 시장이 내려도 쉬지 않음"],
+  "home-core": ["핵심 후보", "첫 화면 맨 앞에 뜨는 종목. 쉬지 않음"],
+  rebound: ["반등 우선", "크게 내렸다가 하락이 멈춘 10종목씩. 쉬지 않음"],
+  kospi: ["코스피 지수", "지수를 사서 그대로 둠"],
+  kosdaq: ["코스닥 지수", "지수를 사서 그대로 둠"]
+};
+
+export const FOLLOW_STATE = { follow: "따라가는 구간", rest: "쉬는 구간" };
 
 export function accountName(account) {
   return ACCOUNTS[account.baseId ?? account.id]?.[0] ?? plainWords(account.label);

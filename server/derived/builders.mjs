@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { buildFreshnessIndex } from "../../candidate-freshness-service.js";
+import { buildFreshnessIndex, turnoverOnlyKey } from "../../candidate-freshness-service.js";
 import { haltedPriceStatuses } from "../../market-integrity.js";
 import { createMarketIndexTracker } from "../../market-index-tracker.js";
 import { buildPaperAutoIntegrityArena } from "../../paper-auto-integrity-arena.js";
@@ -19,6 +19,10 @@ import { writeRanking } from "./ranking.mjs";
 import { writeSimulationPack } from "./simulation-v2.mjs";
 import { createStatusCandidateCollector } from "./status-candidates.mjs";
 import { createDetailWriter } from "./strategy-detail.mjs";
+
+// Only for counting the sessions between recorded days, so this file is no declared input:
+// its levels change all day and none of them ends up in the result.
+export const sessionDates = (file) => createMarketIndexTracker({ file }).read().markets.KOSPI.map(({ date }) => date);
 
 const VALIDATION_MARKETS = ["ALL", ...MARKETS];
 const PERFORMANCE_HORIZONS = ["3", "5", "10"];
@@ -98,7 +102,7 @@ export async function runTasks({ dataDir, tasks, candidateFile = null, emit, flu
     }),
     scoreboard: () => emit("scoreboard", (pack) => {
       const { records, selections, halted } = fullPass();
-      pack.add("", buildStrategyScoreboard({ records, selections, halted, arena: paperArena(), lab: paperLab() }));
+      pack.add("", buildStrategyScoreboard({ records, selections, sessions: sessionDates(source.indexes), halted, arena: paperArena(), lab: paperLab() }));
     }),
     "simulation-v2": () => emit("simulation-v2", (pack) => {
       const input = (candidateFile && readCandidateFile(candidateFile)) || fullPass().loadCandidates();
@@ -145,6 +149,7 @@ function readAllOos({ source, candidateFile, emit, wanted }) {
   let candidates;
   let ranks;
   let performance;
+  let turnoverOnly;
   const dayOf = (map, date) => {
     if (!map.has(date)) map.set(date, {});
     return map.get(date);
@@ -155,6 +160,7 @@ function readAllOos({ source, candidateFile, emit, wanted }) {
     candidates = createStatusCandidateCollector();
     ranks = new Map();
     performance = new Map();
+    turnoverOnly = new Set();
     result = readOosSource({
       historyFile: source.history,
       selectionFile: source.selections,
@@ -162,6 +168,7 @@ function readAllOos({ source, candidateFile, emit, wanted }) {
       onRecord(row, slim) {
         candidates.addRecord(row);
         detail?.addRecord(row, slim);
+        turnoverOnly.add(turnoverOnlyKey(slim));
         dayOf(ranks, slim.signalDate)[`${slim.market}|${slim.code}`] = slim.factors?.leaderRank;
         dayOf(performance, slim.signalDate)[slim.code] = PERFORMANCE_HORIZONS.map((horizon) => slim.outcomes[horizon]?.netReturnPct ?? null);
       }
@@ -181,7 +188,7 @@ function readAllOos({ source, candidateFile, emit, wanted }) {
   if (wanted.has("oos-index")) {
     emit("oos-index", (pack) => {
       for (const selection of result.selections) candidates.addSelection(selection);
-      const freshness = buildFreshnessIndex(result.selections);
+      const freshness = buildFreshnessIndex(result.selections, turnoverOnly);
       pack.add("freshness", freshness);
       pack.add("candidate-names", candidateNames(result.selections, freshness.membership));
       pack.add("actionable", actionableSelections(result.selections));

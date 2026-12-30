@@ -2,12 +2,15 @@
 import { existsSync } from "node:fs";
 
 import { collectRadarDigest } from "./alerts/collect-digest.mjs";
+import { createMarketIndexTracker } from "../market-index-tracker.js";
+import { marketTrend } from "../strategy-scoreboard.js";
 import { DIGEST_SLOTS } from "./alerts/radar-digest.mjs";
 import { aiReviewStatus, handleReview } from "./ai-review.mjs";
 import {
   APP_VERSION,
   CLOUD_MODE,
   KIS_QUOTE_MARKET,
+  MARKET_INDEX_HISTORY_FILE,
   PUBLIC_DIR,
   RANKING_LIVE_HISTORY_FILE,
   STARTUP_GIT_COMMIT,
@@ -196,6 +199,7 @@ export function createRoutes({ derived, views, cloudManager }) {
       getFreshness: (params) => derived.getObject("candidate-freshness", params),
       getPreviousCandidates: (params) => derived.getObject("previous-candidates", params),
       getMarketStatuses: readMarketStatuses,
+      getMarketTrend: () => marketTrend(createMarketIndexTracker({ file: MARKET_INDEX_HISTORY_FILE }).read()),
       radarUrl: process.env.RADAR_PUBLIC_URL || null,
       log: (message) => console.error(`[radar-digest] ${message}`)
     }));

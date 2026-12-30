@@ -366,7 +366,8 @@ export async function buildMarketScreener(limit = 100, force = false, marketFilt
   if (normalizedMarket === "ALL") {
     const qualityIssue = marketRefreshQualityIssue(payload, {
       minMarketRows: process.env.CLOUD_MIN_MARKET_ROWS || 80,
-      minLiveRatio: process.env.CLOUD_MIN_LIVE_RATIO || 0.9
+      minLiveRatio: process.env.CLOUD_MIN_LIVE_RATIO || 0.9,
+      minRankedRows: 50
     });
     const eodConfirmed = cloudFullDataMode({ tradingDate: signalDate }) === "EOD_FULL";
     if (qualityIssue) {

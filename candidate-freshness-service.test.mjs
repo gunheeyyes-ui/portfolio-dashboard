@@ -82,3 +82,13 @@ test("reports previous-signal Leader rank delta without changing ranking logic",
   assert.equal(result.rows[0].currentLeaderRank, 5);
   assert.equal(result.rows[0].leaderRankDelta, -3);
 });
+
+test("a stock listed only for its turnover was never a 핵심 candidate, so it cannot have left", () => {
+  const selections = [...day("2026-09-01", { core: ["000001", "000002"] }), ...day("2026-09-02")];
+  const record = (code, rs20) => ({ signalDate: "2026-09-01", market: "KOSPI", code, factors: { leaderRank: 3, rs20 } });
+  const result = buildCandidateFreshness({
+    selections, records: [record("000001", 90), record("000002", null)], signalDate: "2026-09-02",
+    candidates: [{ code: "000001", market: "KOSPI" }, { code: "000002", market: "KOSPI" }]
+  });
+  assert.deepEqual(result.rows.map((row) => row.status), ["MAINTAIN", "NEW"]);
+});

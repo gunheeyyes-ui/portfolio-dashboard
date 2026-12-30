@@ -5,14 +5,74 @@
 .verdict .tbl.holds :is(th, td):last-child { padding-right: 0; }
 .holds td { font-size: var(--t-md); white-space: nowrap; }
 
-/* Room for the usual rows while they load, so nothing below moves. */
-.verdict .basis { min-height: 3.1em; }
-#bestHolds { height: 138px; }
-#bestPicks { min-height: 389px; }
-#gaps { min-height: 456px; }
-#accounts:has(> tr > .empty) { height: 630px; }
-.no-data :is(.basis, #bestPicks, #gaps) { min-height: 0; }
-.no-data :is(#bestHolds, #accounts) { height: auto; }
+.board-half { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); align-items: stretch; }
+
+/* Room for the text and rows while they load, so nothing below moves. */
+#yearAnswer { min-height: 6.2em; }
+.panel-head p, .steps li, .points li, .trend small { text-wrap: pretty; }
+#trend { min-height: 132px; }
+#bars { min-height: 372px; }
+#followed { min-height: 353px; }
+.no-data :is(#yearAnswer, #trend, #bars, #followed) { min-height: 0; }
+
+.trend > div { display: flex; gap: var(--s-4); padding: var(--s-3) 0; border-top: 1px solid var(--line); }
+.trend > div:first-child { border-top: 0; padding-top: 0; }
+.trend dt { flex: none; width: 4em; color: var(--ink-2); }
+.trend b { font-size: var(--t-lg); }
+.trend small { display: block; color: var(--ink-2); font-size: var(--t-sm); }
+.basis.small { color: var(--ink-2); font-size: var(--t-sm); }
+
+/* What 1,000만원 became: the bar grows from the money put in, the thin line spans the
+   worst and best starting day. The amounts beside it say the same thing. */
+.won-rows { padding: 0 var(--s-5) var(--s-4); }
+.won-row { display: grid; grid-template-columns: 300px minmax(0, 1fr) 168px; align-items: center; gap: var(--s-4); min-height: 60px; border-top: 1px solid var(--line); }
+.won-row:first-child { border-top: 0; }
+.won-row small { display: block; color: var(--ink-2); font-size: var(--t-xs); }
+.won { text-align: right; white-space: nowrap; }
+.won b { font-size: var(--t-lg); }
+.won-row.best .won b { font-size: var(--t-xl); }
+.won-track { position: relative; height: 32px; }
+.won-track i { position: absolute; }
+.won-track .fill { inset-block: 6px; left: var(--from); width: calc(var(--to) - var(--from)); min-width: 2px; background: currentcolor; opacity: .55; }
+.won-row.best .won-track .fill { opacity: 1; }
+.won-track .reach { top: calc(50% - 1px); left: var(--low); width: calc(var(--high) - var(--low)); border-top: 2px solid var(--ink); box-shadow: 0 0 0 1px var(--surface); }
+.won-track .zero { inset: -14px auto -14px var(--zero); border-left: 1px solid var(--line-strong); }
+
+/* Value at each month end. Ink only: the heavy line is the way that did best. */
+#months { min-height: 288px; padding-top: var(--s-5); }
+.months { display: grid; grid-template-columns: minmax(0, 1fr) 210px; column-gap: var(--s-4); }
+.months-plot { height: 220px; }
+.months svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.months :is(polyline, line) { fill: none; stroke: var(--ink-3); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.months .start { stroke: var(--line-strong); stroke-width: 1; }
+.months polyline.leaders-rest { stroke: var(--ink); stroke-width: 4; }
+.months polyline.rebound { stroke-dasharray: 5 4; }
+.months rect { fill: transparent; }
+.months rect:hover { fill: var(--line); fill-opacity: .5; }
+.months-names { position: relative; color: var(--ink-2); font-size: var(--t-sm); }
+.months-names span { position: absolute; left: 0; transform: translateY(-50%); white-space: nowrap; }
+.months-names .leaders-rest { color: var(--ink); }
+.months-axis { display: flex; margin-top: var(--s-2); color: var(--ink-3); font-size: var(--t-xs); }
+.months-axis span { flex: 1; text-align: right; white-space: nowrap; }
+
+.tbl tr.best td { background: var(--sunken); }
+/* Stacked cards: one background for the whole card, and four figures in even columns. */
+.months-plot { position: relative; }
+.months-plot .mark { position: absolute; transform: translateY(-100%); padding-bottom: 3px; color: var(--ink-2); font-size: var(--t-xs); white-space: nowrap; }
+.months-plot .mark.start { transform: none; padding: 3px 0 0; }
+.months-plot .mark.peak { transform: translate(-50%, -100%); color: var(--ink); }
+
+.steps { counter-reset: step; }
+.steps li { display: flex; gap: var(--s-3); padding: var(--s-3) 0; border-top: 1px solid var(--line); counter-increment: step; }
+.steps li:first-child { border-top: 0; padding-top: 0; }
+.steps li::before { content: counter(step); flex: none; width: 1.2em; color: var(--ink-2); font-weight: 600; }
+
+.record { padding-bottom: var(--s-4); }
+.record > * + * { border-top: 1px solid var(--line); }
+.record-picks { padding: var(--s-5); }
+.record-picks > * + * { margin-top: var(--s-3); }
+.record h3 { font-size: var(--t-lg); }
+.record .picks-two h3 { font-size: var(--t-sm); }
 
 /* What the strategy picked: one column per market, in rank order. */
 .picks-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--s-5); }
@@ -50,17 +110,37 @@
 .tbl tr.few td { color: var(--ink-2); }
 
 @media (max-width: 1080px) {
-  .board-top { grid-template-columns: minmax(0, 1fr); }
+  .board-top, .board-half { grid-template-columns: minmax(0, 1fr); }
+  .won-row { grid-template-columns: 220px minmax(0, 1fr) 150px; }
+  .won-rows { padding-inline: var(--gutter); }
+  .tbl.stack tr.best { background: var(--sunken); }
+  .tbl.stack tr.best td { background: none; }
+  .tbl.stack.fours tr { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .gap-row { grid-template-columns: 200px minmax(0, 1fr) 76px 76px; padding-inline: var(--gutter); }
 }
 
 @media (max-width: 760px) {
-  .board-top { gap: var(--s-3); }
+  .board-top, .board-half { gap: var(--s-3); }
+  #yearAnswer { min-height: 13.95em; }
+  #bars { min-height: 560px; }
+  .won-row { grid-template-columns: minmax(0, 1fr) max-content; gap: var(--s-1) var(--s-3); padding: var(--s-3) 0; }
+  .months { grid-template-columns: minmax(0, 1fr); }
+  .months-axis span:nth-child(odd) { visibility: hidden; }
+  .months-names { grid-row: 1; display: grid; gap: var(--s-1); margin-bottom: var(--s-6, 32px); }
+  .months-names span { position: static; transform: none; }
+  .months-names span::before { content: ""; display: inline-block; width: 22px; margin-right: 8px; vertical-align: middle; border-top: 2px solid var(--ink-3); }
+  .months-names .leaders-rest::before { border-top: 4px solid var(--ink); }
+  .months-names .rebound::before { border-top-style: dashed; }
+  .won-track { grid-row: 2; grid-column: 1 / -1; height: 20px; }
+  .won-track .fill { inset-block: 3px; }
+  .won-track .zero { inset-block: -2px; }
+  .tbl.stack.fours tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .years { font-size: var(--t-xs); }
+  .years :is(th, td) { padding-inline: 4px; }
+  .years th { white-space: normal; }
+  .years td { font-size: var(--t-sm); }
   .holds { font-size: var(--t-xs); }
   .holds :is(th, td) { padding-inline: 6px; }
-  .verdict .basis { min-height: 7.75em; }
-  #bestPicks { min-height: 548px; }
-  #gaps { min-height: 802px; }
   .picks-two { gap: 0 var(--s-4); }
   .picks-two li { min-height: 40px; align-items: center; }
   .picks-two li a { display: flex; align-items: center; min-height: 40px; }

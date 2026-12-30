@@ -176,12 +176,16 @@ test("yesterday's candidates that are gone are named with the cause, in the even
     { code: "300720", market: "KOSPI", name: "한일시멘트", previousLeaderRank: 5 }
   ]);
   const edit = (value) => Object.assign(value.rows.KOSDAQ.find((item) => item.code === code(151)), {
-    leader: { rank: 9, score: 40, grade: "C" }, confirmation: {}, strategy: { flags: {} }, scout: {}, combined: {}
+    leader: { rank: 9, score: 40, grade: "C" }, confirmation: {}, strategy: { flags: {} }, scout: { rs20 }, combined: {}
   });
+  let rs20 = 30;
   const payload = screener({ edit });
   const result = digest({ screener: payload, previousCandidates: gone(payload) });
   assert.deepEqual(result.dropped.map((item) => item.name), ["종목151", "한일시멘트", "종목51", "종목52"]);
   assert.match(result.text, /목록에서 빠짐: 종목151\(조건 부족\), 한일시멘트\(순위권 밖\), 종목51\(주도 20위로 밀림\), 종목52\(조건 부족\)/);
+  rs20 = null;
+  const smaller = screener({ edit });
+  assert.match(digest({ screener: smaller, previousCandidates: gone(smaller) }).text, /종목151\(시총 100위 밖\)/, "still ranked, but only for its turnover");
   const morning = morningScreener();
   assert.doesNotMatch(digest({ slot: "morning", screener: morning, previousCandidates: gone(morning) }).text, /목록에서 빠짐/);
   assert.match(digest({ screener: payload, previousCandidates: null }).text, /빠진 종목은 이번에 계산하지 못했습니다/);
@@ -432,4 +436,14 @@ test("collector: failing sources do not fail the digest", async () => {
   assert.match(result.text, /빠진 종목은 이번에/);
   assert.equal(logs.length, 3);
   assert.equal((await collectRadarDigest({ slot: "close", screener: screener(), now: CLOSE_NOW })).deliver, true);
+});
+
+test("the digest says whether each market is being followed or rested, and skips it when unknown", () => {
+  const payload = screener();
+  const state = (gapPct, changed = false) => ({ date: "20261223", gapPct, above: gapPct > 0, changed });
+  const build = (marketTrend) => buildRadarDigest({ slot: "close", screener: payload, freshness: freshnessFor(payload), marketTrend, now: CLOSE_NOW }).text;
+  const text = build({ KOSPI: state(-15.49), KOSDAQ: state(0.9, true) });
+  assert.match(text, /코스피 <b>쉬는 구간<\/b>\(120일 평균 -15\.5%\), 코스닥 <b>따라가는 구간<\/b>\(120일 평균 \+0\.9%, 이번에 바뀜\) · 12\/23 마감/);
+  assert.doesNotMatch(build(null), /🚦/);
+  assert.doesNotMatch(build({ KOSPI: null, KOSDAQ: null }), /🚦/);
 });

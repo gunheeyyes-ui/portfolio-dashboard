@@ -54,6 +54,13 @@ test("market quality rejects weak live quote coverage", () => {
   assert.match(marketRefreshQualityIssue(marketPayload(80, 80, 0.8)), /Incomplete quote coverage/);
 });
 
+test("market quality rejects a refresh whose list of the largest companies did not arrive", () => {
+  const payload = marketPayload(80, 80);
+  assert.match(marketRefreshQualityIssue(payload, { minRankedRows: 50 }), /Incomplete market cap ranking: KOSPI 0, KOSDAQ 0/);
+  for (const rows of Object.values(payload.rows)) for (const row of rows) row.scout = { rs20: 50 };
+  assert.equal(marketRefreshQualityIssue(payload, { minRankedRows: 50 }), null);
+});
+
 test("market quality accepts complete live universe", () => {
   assert.equal(marketRefreshQualityIssue(marketPayload(80, 80, 0.95)), null);
 });

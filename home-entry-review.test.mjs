@@ -30,7 +30,7 @@ test("the shortlist stands before the market explorer, with one detail view and 
   assert.ok(html.indexOf("homeEntryCandidates") < html.indexOf('<section id="explorer"'));
   assert.ok(html.indexOf('<section id="explorer"') < html.indexOf('id="portfolioArea"'));
   const help = html.slice(html.indexOf("picks-help"), html.indexOf('<section id="explorer"'));
-  for (const words of ["10위 안이면서 전략 5개 이상, 계열 3개 이상", "상대강도 80 이상이고 계열 3개 이상", "최근 2년의 가장 높은 종가",
+  for (const words of ["시가총액 100위 안에서 주도 순위도 10위 안이고, 전략 5개 이상, 계열 3개 이상", "상대강도 80 이상이고 계열 3개 이상", "최근 2년의 가장 높은 종가",
     "기본 70점", "반등 30점", "위험 65 이상", "40점 이상만 순위", "직전 확정 거래일과 비교"]) {
     assert.ok(help.includes(words), words);
   }

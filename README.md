@@ -58,7 +58,7 @@ npm start
 | 반등 (`scout.html`) | 많이 내린 종목의 위험, 하락 멈춤, 반등 상태 |
 | 전략 (`strategies.html`) | 눌림목(CAFE), 장기추세(MTT) 등 조건을 통과한 종목 |
 | 모의투자 (`simulator.html`, `strategy-paper-lab.html`) | 실제 주문 없이 후보를 사고판 계좌의 성적 |
-| 성적 (`scoreboard.html`, `ranking-validation.html` 외) | 지금까지 어느 전략과 모의 계좌가 나았는지 한눈에. 이어서 순위와 전략의 그 뒤 수익률, 과거 백테스트, 자료 점검 |
+| 성적 (`scoreboard.html`, `ranking-validation.html` 외) | 1년을 따라 했다면 무엇이 나았는지, 지금은 따라가는 구간인지 쉬는 구간인지. 이어서 순위와 전략의 그 뒤 수익률, 과거 백테스트, 자료 점검 |
 
 코드의 이름과 화면의 이름은 다릅니다(Leader는 주도력, Scout는 반등, Risk는 위험, Stabilize는 하락 멈춤, Ranking V2 Tier는 반등 우선 단계). 바꾸는 곳은 `public/lib/words.js`이고, 화면 규칙은 [docs/ui.md](docs/ui.md)에 있습니다.
 

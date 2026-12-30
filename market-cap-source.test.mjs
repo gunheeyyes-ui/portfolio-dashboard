@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fetchNpayMarketCapCandidates, npayMarketCapUrl } from "./market-cap-source.js";
+import { isPreferredShare, isStockCode, fetchNpayMarketCapCandidates, npayMarketCapUrl } from "./market-cap-source.js";
 
 test("Npay market-cap URL uses the live stock API contract", () => {
   const url = new URL(npayMarketCapUrl("KOSDAQ", 1, 100));
@@ -54,4 +54,9 @@ test("Npay source fails closed on a non-array response", async () => {
     }),
     /not an array/
   );
+});
+
+test("a letter in the code or a name ending in 우 does not drop a common share", () => {
+  assert.deepEqual(["005930", "0126Z0", "Q50012", "5930"].map(isStockCode), [true, true, false, false]);
+  assert.deepEqual([["삼성전자우", "005935"], ["현대차2우B", "005387"], ["CJ4우(전환)", "00104K"], ["이오플로우", "294090"], ["성우", "458650"]].map(([name, code]) => isPreferredShare(name, code)), [true, true, true, false, false]);
 });
