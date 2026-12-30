@@ -12,7 +12,7 @@
 .year-facts b { display: block; font-size: var(--t-2xl, 28px); line-height: 1.4; }
 .year-facts small { color: var(--ink-2); font-size: var(--t-sm); }
 
-.more { margin-top: var(--s-4); font-size: var(--t-lg); }
+.more { margin: var(--s-5) 0 calc(var(--s-2) * -1); font-size: var(--t-lg); }
 .fold-note { padding: 0 var(--s-5) var(--s-4); }
 .fold-note .basis { max-width: 110ch; color: var(--ink-2); font-size: var(--t-sm); text-wrap: pretty; }
 
@@ -150,7 +150,7 @@
   .tbl.stack.fours tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .won-rows { padding-inline: var(--gutter); }
   .record-picks { padding: var(--s-4) var(--gutter); }
-  .tbl.starts td:not(.l, .empty, :first-child) { white-space: normal; }
+  .tbl.starts td:nth-child(2):not(.l, .empty) { white-space: normal; }
   .years { font-size: var(--t-xs); }
   .years :is(th, td) { padding-inline: 4px; }
   .years th { white-space: normal; }

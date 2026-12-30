@@ -149,7 +149,7 @@ test("what to do comes first, then the followed market; the resting one is only 
 test("an order names its stocks, and names from outside are escaped", () => {
   const stocks = { sell: ["가<나"], buy: ["다"], keep: ["라", "마"] };
   const result = digest({ screener: screener(), plan: { ...PLAN, markets: { ...PLAN.markets, KOSDAQ: { ...PLAN.markets.KOSDAQ, order: "SWITCH", stocks } } } });
-  assert.match(plain(result.text), /코스닥 팔 종목: 가&lt;나\n코스닥 살 종목: 다\n코스닥 그대로 둘 종목: 라, 마\n/);
+  assert.match(plain(result.text), /코스닥에서 이 방법이 팔 종목: 가&lt;나\n코스닥에서 이 방법이 살 종목: 다\n코스닥에서 이 방법이 계속 가질 종목: 라, 마\n/);
   assertValidTelegramHtml(result.text);
 });
 

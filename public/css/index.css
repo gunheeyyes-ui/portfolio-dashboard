@@ -20,19 +20,28 @@
 .today-steps li:first-child::before { border-color: var(--ink); background: var(--ink); }
 .today-steps li:not(:last-child)::after { content: ""; position: absolute; left: 5px; top: 21px; bottom: -5px; width: 2px; background: var(--line-strong); }
 .today-steps span { color: var(--ink-2); }
-.today-stocks { grid-column: 1 / -1; display: grid; gap: var(--s-2); padding-top: var(--s-3); border-top: 1px solid var(--line); }
-.today-stocks > div { display: grid; grid-template-columns: 16ch minmax(0, 1fr); gap: 0 var(--s-3); }
+.today-stocks { grid-column: 1 / -1; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s-2) var(--s-4); padding-top: var(--s-3); border-top: 1px solid var(--line); }
+.today-stocks > div { display: contents; }
 .today-stocks dt { font-weight: 600; }
+.today-odds { color: var(--caution); font-size: var(--t-sm); }
 .today-note b { color: var(--ink); }
 .today-note { grid-column: 1 / -1; padding-top: var(--s-3); border-top: 1px solid var(--line); font-size: var(--t-sm); text-wrap: pretty; }
 .picks-why { max-width: 110ch; min-height: 2lh; margin-top: var(--s-4); font-size: var(--t-sm); text-wrap: pretty; }
 .picks-why a { white-space: nowrap; }
 #picks { margin-top: var(--s-5); }
-@media (max-width: 1080px) { .today { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 760px) { .today-stocks > div { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1080px) {
+  .today { grid-template-columns: minmax(0, 1fr); }
+  /* The names of the day come before the dates of the next one. */
+  .today-steps { order: 1; }
+  .today-note { order: 2; }
+}
+@media (max-width: 760px) {
+  .today-stocks { grid-template-columns: minmax(0, 1fr); }
+  .today-stocks > div { display: block; }
+}
 @media (max-width: 760px) {
   .today { gap: var(--s-4); padding: var(--s-4) var(--gutter); }
-  .picks-why { min-height: 6lh; padding-inline: var(--gutter); }
+  .picks-why { min-height: 4lh; padding-inline: var(--gutter); }
   .picks-why a { display: inline-block; margin: -10px 0; padding: 10px 0; }
 }
 

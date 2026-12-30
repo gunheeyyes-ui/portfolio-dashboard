@@ -52,10 +52,10 @@ export function marketStates(states) {
 function planStocks(markets) {
   return MARKETS.flatMap((market) => {
     const { order, stocks } = markets[market];
-    const keep = order === "KEEP" ? "들고 있는 종목" : "그대로 둘 종목";
+    const keep = order === "KEEP" ? "들고 있는 종목" : "계속 가질 종목";
     return [["sell", "팔 종목"], ["buy", "살 종목"], ["keep", keep]]
       .filter(([kind]) => stocks?.[kind]?.length)
-      .map(([kind, label]) => ({ label: `${marketName(market)} ${label}`, names: stocks[kind] }));
+      .map(([kind, label]) => ({ label: `${marketName(market)}에서 이 방법이 ${label}`, names: stocks[kind] }));
   });
 }
 
@@ -81,20 +81,23 @@ export function planView(plan, today = "") {
   // Above the line only a stock that could not be traded on its day is still to be sold.
   const rests = selling.some((market) => markets[market].above === false);
   const reasons = [
-    ...(selling.length ? [rests ? "지수가 평균선 아래에서 마감한 시장은 팔고 쉽니다." : "거래가 멈춰 팔지 못했던 종목을 마저 팝니다."] : []),
-    ...(by("BUY", "SWITCH").length ? [`시장마다 전체 돈의 절반까지, 종목마다 같은 금액으로 삽니다. ${EACH}`] : [])
+    ...(selling.length ? [rests ? "지수가 평균선 아래에서 마감한 시장은 팔고 쉽니다." : "앞서 팔았어야 했는데 못 판 종목을 팝니다."] : []),
+    ...(by("KEEP").some((market) => markets[market].stocks?.sell?.length) ? ["거래가 멈춰 팔지 못한 종목은 거래가 다시 되는 날 아침에 팝니다."] : []),
+    ...(by("BUY", "SWITCH").length ? [`시장마다 전체 돈의 절반까지, 종목마다 같은 금액으로 삽니다. ${EACH}`] : []),
+    ...(by("SWITCH").length ? ["계속 가질 종목은 금액이 15% 넘게 벗어났을 때만 다시 맞춥니다. 처음 따라 하는 경우라면 계속 가질 종목도 함께 사는 것이 이 방법입니다."] : [])
   ];
-  const reason = reasons.join(" ") || `이 방법은 종목을 ${switchDays}거래일에 한 번만 정합니다. 다음은 ${decision}입니다.${holding.length ? " 아직 안 샀다면 그때까지 기다립니다." : ""}`;
+  const next = `이 방법은 종목을 ${switchDays}거래일에 한 번만 정합니다. 다음은 ${decision}입니다.${holding.length ? " 아직 안 샀다면 그때까지 기다립니다." : ""}`;
+  const reason = [...reasons, ...(acting ? [] : [next])].join(" ");
 
   const steps = [];
   if (holding.length) {
-    steps.push({ when: "그 사이", what: `${joined(holding)} 지수가 평균선 아래에서 마감하면 다음 날 아침 ${holding.length > 1 ? "그 시장을 " : ""}모두 팔기` });
+    steps.push({ when: `${dayWithWeekday(decisionDate)}까지`, what: `${holding.length > 1 ? "코스피나 코스닥" : marketName(holding[0])} 지수가 평균선 아래에서 마감하면 다음 날 아침 그 시장 종목만 모두 팔기` });
   }
   if (!holding.length && !acting) steps.push({ when: "그때까지", what: "할 일이 없습니다" });
   steps.push({ when: decision, what: `레이더가 평균선 위에서 마감한 시장의 ${LIST_SIZE}종목을 정합니다. 저녁에 여기서 확인하면 됩니다` });
   steps.push({
     when: `${dayWithWeekday(buyDate)} 아침`,
-    what: holding.length ? "정한 시장은 전체 돈의 절반씩 새 목록으로 맞추기. 정하지 않은 시장은 모두 팔고 쉬기" : `정해진 시장마다 전체 돈의 절반으로 ${LIST_SIZE}종목을 똑같이 나눠 사기. ${EACH} 정해진 시장이 없으면 계속 쉬기`
+    what: holding.length ? "평균선 위인 시장은 전체 돈의 절반씩 새 목록으로 맞추기. 아래인 시장은 모두 팔고 쉬기" : `정해진 시장마다 전체 돈의 절반으로 ${LIST_SIZE}종목을 똑같이 나눠 사기. ${EACH} 정해진 시장이 없으면 계속 쉬기`
   });
   return { title, reason, stocks: planStocks(markets), steps, late: Boolean(today) && today > orderDate };
 }

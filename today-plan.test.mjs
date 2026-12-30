@@ -3,7 +3,7 @@ import test from "node:test";
 import { firstMarket, gapWords, listNote, marketStates, planView, statesOn } from "./public/today-plan.js";
 import { marketsHtml, stepsHtml, stocksHtml, whyText } from "./public/home-today.js";
 import { followPlan } from "./strategy-scoreboard.js";
-import { riskText } from "./public/scoreboard-year.js";
+import { oddsText, riskText } from "./public/scoreboard-year.js";
 import { readFileSync } from "node:fs";
 
 const market = (order, above = order !== "NONE" && order !== "SELL", gapPct = above ? 5 : -5) => ({ order, above, gapPct, held: ["KEEP", "SELL", "SWITCH"].includes(order) });
@@ -27,15 +27,17 @@ test("an order names the market, sells first, and says how much", () => {
   assert.match(planView(plan(market("BUY"), market("BUY"))).title, /두 시장 10종목씩 사기$/);
   assert.match(planView(plan(market("SELL"), market("NONE"))).reason, /평균선 아래에서 마감한 시장은 팔고 쉽니다/);
   assert.match(planView(plan(market("SELL"), market("BUY"))).reason, /팔고 쉽니다\. 시장마다/, "both reasons");
-  assert.match(planView(plan(market("SELL", true, 1), market("NONE"))).reason, /거래가 멈춰 팔지 못했던/);
+  assert.match(planView(plan(market("SELL", true, 1), market("NONE"))).reason, /앞서 팔았어야 했는데 못 판/);
 });
 
 test("holding: keep, and the rule that would end it", () => {
   const view = planView(plan(market("KEEP"), market("NONE")));
   assert.equal(view.title, "이 방법은 지금 그대로 들고 있습니다");
   assert.match(view.reason, /아직 안 샀다면 그때까지 기다립니다/);
-  assert.match(view.steps[0].what, /코스피 지수가 평균선 아래에서 마감하면 다음 날 아침 모두 팔기/);
-  assert.match(view.steps.at(-1).what, /절반씩 새 목록으로 맞추기\. 정하지 않은 시장은 모두 팔고 쉬기/);
+  assert.match(view.steps[0].what, /코스피 지수가 평균선 아래에서 마감하면 다음 날 아침 그 시장 종목만 모두 팔기/);
+  assert.equal(view.steps[0].when, "1월 5일(화)까지");
+  assert.match(planView(plan(market("KEEP"), market("KEEP"))).steps[0].what, /^코스피나 코스닥 지수가/, "each market on its own");
+  assert.match(view.steps.at(-1).what, /절반씩 새 목록으로 맞추기\. 아래인 시장은 모두 팔고 쉬기/);
 });
 
 test("without a plan there are no invented words", () => {
@@ -72,15 +74,20 @@ test("the page says the money, the bad year and that it is over", () => {
 test("the bad news stands on the home page in plain sight, with the numbers of the review", () => {
   const review = JSON.parse(readFileSync(new URL("./public/year-review.json", import.meta.url), "utf8"));
   const home = readFileSync(new URL("./public/index.html", import.meta.url), "utf8");
-  assert.match(riskText(review), /100번 중 18번은 손해.*818만원.*2010~2019년.*767만원으로 줄었습니다/);
+  assert.match(riskText(review), /818만원.*2010~2019년.*767만원으로 줄었습니다/);
   assert.ok(home.includes(`<span id="todayRisk">${riskText(review)}</span>`), "written by hand, so it must be renewed with the review");
+  assert.match(oddsText(review), /100번 중 18번은 손해/);
+  assert.ok(home.includes(`class="today-odds">${oddsText(review)}</p>`));
   assert.ok(home.indexOf('id="todayRisk"') < home.indexOf('id="picks"'));
 });
 
 test("what to sell, buy and keep is told by name", () => {
   const stocks = (sell, buy, keep) => ({ sell, buy, keep });
   const view = planView(plan({ ...market("SWITCH"), stocks: stocks(["가"], ["나"], ["다", "라"]) }, { ...market("KEEP"), stocks: stocks([], [], ["마"]) }));
-  assert.deepEqual(view.stocks.map(({ label }) => label), ["코스피 팔 종목", "코스피 살 종목", "코스피 그대로 둘 종목", "코스닥 들고 있는 종목"]);
+  assert.deepEqual(view.stocks.map(({ label }) => label), ["팔", "살", "계속 가질"].map((what) => `코스피에서 이 방법이 ${what} 종목`).concat("코스닥에서 이 방법이 들고 있는 종목"));
+  assert.match(view.reason, /처음 따라 하는 경우라면 계속 가질 종목도/);
+  const halted = planView(plan({ ...market("KEEP"), stocks: stocks(["가"], [], ["나"]) }, market("NONE")));
+  assert.match(halted.reason, /거래가 다시 되는 날 아침에 팝니다\. 이 방법은 종목을/);
   assert.equal(stocksHtml([{ label: "x", names: ["<b>", "나"] }]), "<div><dt>x</dt><dd>&lt;b&gt;, 나</dd></div>");
 });
 

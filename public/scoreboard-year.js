@@ -45,11 +45,15 @@ function lostDecade(review, market) {
   return { from, to, hold: timesText(hold.times), rest: timesText(rest.times) };
 }
 
-/** What can go wrong, always in sight: also in index.html, word for word. */
+/** Both stand in index.html too, word for word: the bad news is always in sight. */
+export function oddsText(review) {
+  return `지난 기록으로는 1년씩 따라 했을 때 100번 중 ${100 - Math.round(method(review, BEST).long.winPct)}번은 손해였습니다.`;
+}
+
 export function riskText(review) {
   const { long } = method(review, BEST);
   const { from, to, rest } = lostDecade(review, "KOSPI");
-  return `2020년 뒤로 1년씩 따라 했다고 치면 100번 중 ${100 - Math.round(long.winPct)}번은 손해였고, 가장 나빴던 1년에는 1,000만원이 ${moneyText(long.worstPct)}이 됐습니다. ${from}~${to}년에 코스피로 쉬는 규칙만 지켰다면 10년 동안 1,000만원이 ${rest}으로 줄었습니다.`;
+  return `2020년 뒤로 가장 나빴던 1년에는 1,000만원이 ${moneyText(long.worstPct)}이 됐습니다. ${from}~${to}년에 코스피 지수를 사고팔며 쉬는 규칙만 지켰다면 10년 동안 1,000만원이 ${rest}으로 줄었습니다.`;
 }
 
 export function neverSure(review) {
@@ -58,7 +62,7 @@ export function neverSure(review) {
   const lost = months.filter(([, starts, , loss]) => loss === starts).sort((a, b) => a[4] - b[4])[0];
   const said = won && lost ? `언제 시작했느냐가 컸습니다. ${won[0].slice(0, 4)}년 ${monthNumber(won[0])}월에 시작해 12월 말까지 했다면 모두 벌었지만, ${monthNumber(lost[0])}월에 시작했다면 모두 잃었습니다. ` : "";
   const { from, to, hold, rest } = lostDecade(review, "KOSPI");
-  return `${said}${from}~${to}년에 코스피로 쉬는 규칙만 지켰다면 10년 동안 1,000만원이 ${rest}으로 줄었습니다(들고만 있었다면 ${hold}). 지난 결과를 보고 고른 규칙이라 앞으로는 더 못할 수 있습니다.`;
+  return `${said}${from}~${to}년에 코스피 지수를 사고팔며 쉬는 규칙만 지켰다면 10년 동안 1,000만원이 ${rest}으로 줄었습니다(들고만 있었다면 ${hold}). 지난 결과를 보고 고른 규칙이라 앞으로는 더 못할 수 있습니다.`;
 }
 
 /** The same method, by the month of the first purchase, held to the last day. */
@@ -176,19 +180,19 @@ export function chanceHtml(review) {
 
 /** The resting rule alone, on index closes from before the rule was made. */
 export function indexTestHtml(review) {
-  const cells = ({ yearly, worst }, label) => `<td data-label="${label}" class="${pctTone(yearly)}">한 해 ${pct(yearly)}<span class="sub">가장 크게 빠진 폭 ${pct(worst)}</span></td>`;
+  const cells = ({ yearly, worst }, label) => `<td data-label="${label}" class="${pctTone(yearly)}">한 해 ${pct(yearly)}<span class="sub">최대 하락 ${pct(worst)}</span></td>`;
   return review.index.map(({ market, from, to, hold, rest }) => `<tr><td class="l">${marketName(market)}<span class="sub">${from}~<wbr>${to}년</span></td>${cells(hold, "들고만 있었다면")}${cells(rest, "쉬었다면")}</tr>`).join("");
 }
 
 export function indexText(review) {
   const helped = review.index.filter(({ market, to, hold, rest }) => market === "KOSPI" && to < 2020 && rest.times > hold.times);
   const [kospi, kosdaq] = ["KOSPI", "KOSDAQ"].map((market) => lostDecade(review, market));
-  return `지수만 사고판 것으로 치고 쉬는 규칙만 따로 시험했습니다. 코스피는 ${helped.map(({ from, to }) => `${from}~${to}년`).join(", ")}에 쉬는 쪽이 나았습니다. 하지만 지수가 오르내리기만 한 ${kospi.from}~${kospi.to}년에는 쉬는 쪽이 1,000만원을 코스피에서 ${kospi.rest}, 코스닥에서 ${kosdaq.rest}으로 줄였습니다(들고만 있었다면 ${kospi.hold}, ${kosdaq.hold}). 비싸게 다시 사고 싸게 파는 일이 되풀이됐기 때문입니다. 앞으로 그런 장이 오면 이 방법도 10년 가까이 잃을 수 있습니다. 표의 수익은 사는 날을 하루씩 옮긴 10번의 평균이고, 쉬었을 때 빠진 폭은 그 가운데 가장 나쁜 값입니다.`;
+  return `지수만 사고판 것으로 치고 쉬는 규칙만 따로 시험했습니다. 코스피는 ${helped.map(({ from, to }) => `${from}~${to}년`).join(", ")}에 쉬는 쪽이 나았습니다. 하지만 지수가 오르내리기만 한 ${kospi.from}~${kospi.to}년에는 쉬는 쪽이 1,000만원을 코스피에서 ${kospi.rest}, 코스닥에서 ${kosdaq.rest}으로 줄였습니다(들고만 있었다면 ${kospi.hold}, ${kosdaq.hold}). 비싸게 다시 사고 싸게 파는 일이 되풀이됐기 때문입니다. 앞으로 그런 장이 오면 이 방법도 10년 가까이 잃을 수 있습니다. 표의 수익은 사는 날을 하루씩 옮긴 10번의 평균이고, 쉬었을 때 최대 하락은 그 가운데 가장 나쁜 값입니다.`;
 }
 
 /** How often the rule buys, for the page to warn of the costs. */
 export function boughtText(review) {
-  return `한 해에 새로 사는 횟수가 ${review.bought["20"]}번쯤에서 ${review.bought["10"]}번쯤으로 늘고, 그만큼 팔기도 해서 수수료와 세금이 더 듭니다.`;
+  return `20거래일 대신 10거래일마다 갈아타면 한 해에 새로 사는 횟수가 ${review.bought["20"]}번쯤에서 ${review.bought["10"]}번쯤으로 늘고, 그만큼 팔기도 해서 수수료와 세금이 더 듭니다.`;
 }
 
 export const YEAR_COLUMNS = ["leaders-rest", "leaders", "rebound", "kospi"];
@@ -216,7 +220,7 @@ export function followText(follow) {
     `${dayText(startDate)}부터 ${dayText(valuedDate)}까지${missing} 순위와 가격으로 계산했고, 앞으로 날마다 이어집니다.`,
     rest.bought ? "규칙은 2026년 12월 30일에 고쳐 정했으니 진짜 시험은 그 뒤부터입니다. 급하게 오른 종목을 빼는 것도 그 뒤 기록부터입니다."
       : "쉬는 방법은 갈아타는 날마다 두 시장이 모두 평균 아래라 한 번도 사지 않은 것으로 나옵니다. 이 규칙은 2026년 12월 30일에야 정했으니 실제로 지켜 낸 성적은 아닙니다.",
-    `다음에 목록을 갈아타는 날은 ${daysToSwitch}거래일 뒤입니다.`,
+    `다음에 종목을 정하는 날은 ${daysToSwitch}거래일 뒤입니다.`,
     always.oldPrices ? `목록에서 빠진 ${always.oldPrices}종목은 며칠 전 가격으로 계산했습니다.` : ""
   ].filter(Boolean).join(" ");
 }
