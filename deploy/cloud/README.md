@@ -45,7 +45,9 @@ tailscale serve status
 
 Complete the displayed browser authentication step, sign in to Tailscale on the phone, and open the private HTTPS URL. See `tailscale-notes.md`.
 
-The holdings need a password. While `DASHBOARD_PASSWORD` is empty, `/api/snapshot` and `/api/simulation` answer other devices with 403, and a request passed on by a proxy (`X-Forwarded-For`) counts as one of them, so a phone behind `tailscale serve` does too. Set `DASHBOARD_USERNAME` and `DASHBOARD_PASSWORD` in `/etc/portfolio-dashboard.env`, restart `portfolio-dashboard`, and put the same two into `/etc/radar-digest.env`; otherwise the Telegram digest is refused.
+Opened this way, the holdings need no password. While `DASHBOARD_PASSWORD` is empty, `/api/snapshot` and `/api/simulation` answer this computer and the visitors `tailscale serve` names in `Tailscale-User-Login`; everyone else gets 403. Serve removes a name the visitor made up, and gives none to traffic through Funnel or from a tagged device. Someone this machine is shared with in Tailscale is named as well and sees the holdings. Keep `HOST=127.0.0.1` and put nothing else in front of the app: a proxy or TCP forward that lets a made-up name through, or adds no `X-Forwarded-For`, would open them to anyone.
+
+To ask for a password as well, set `DASHBOARD_USERNAME` and `DASHBOARD_PASSWORD` in `/etc/portfolio-dashboard.env`, restart `portfolio-dashboard`, and put the same two into `/etc/radar-digest.env`; otherwise the Telegram digest is refused.
 
 ## Operations
 

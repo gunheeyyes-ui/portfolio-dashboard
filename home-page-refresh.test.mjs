@@ -212,7 +212,7 @@ test("the account panel tells holdings kept from earlier and none received from 
   assert.doesNotMatch(element("#sourceLabel").textContent, /종가|raw/, "what is shown may be older than the close");
   assert.deepEqual(await load([row("000001")], refused, "kis"), nothing, "a list typed in by hand did not come from the account");
   assert.deepEqual(await answered({ status: 403, body: { error: "PASSWORD_REQUIRED", message: "raw" } }), {
-    panel: true, table: false, problem: "비밀번호를 정해야 다른 기기에서 볼 수 있습니다."
+    panel: true, table: false, problem: "비밀번호를 정하거나 사설망(Tailscale) 주소로 열어야 다른 기기에서 볼 수 있습니다."
   });
 });
 

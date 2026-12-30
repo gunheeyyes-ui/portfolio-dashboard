@@ -24,7 +24,7 @@ npm start
 `.env`와 `portfolio.js`는 개인 정보(API 키, 보유 수량·평단가)이므로 git에 올라가지 않습니다.
 저장소에는 `.env.example`과 `portfolio.example.js`만 들어 있습니다.
 
-비밀번호(`DASHBOARD_PASSWORD`)가 비어 있으면 보유 종목이 든 응답(`/api/snapshot`, `/api/simulation`)은 이 컴퓨터에만 줍니다. 다른 기기에는 403으로 답하고, 중계를 거친 요청(`X-Forwarded-For`)도 다른 기기로 봅니다. 휴대폰에서도 보려면 `.env`에 `DASHBOARD_USERNAME`과 `DASHBOARD_PASSWORD`를 정합니다.
+비밀번호(`DASHBOARD_PASSWORD`)가 비어 있으면 보유 종목이 든 응답(`/api/snapshot`, `/api/simulation`)은 이 컴퓨터와 사설망(Tailscale)에만 줍니다. 사설망에서 온 요청은 `tailscale serve`가 붙이는 이름(`Tailscale-User-Login`)으로 압니다. 그 밖의 기기, 그리고 이름 없이 중계된 요청(`X-Forwarded-For`만 있는 것, 누구나 여는 Funnel도)에는 403으로 답합니다. 사설망 밖의 기기에서도 보려면 `.env`에 `DASHBOARD_USERNAME`과 `DASHBOARD_PASSWORD`를 정합니다.
 
 ## 서버 구조
 

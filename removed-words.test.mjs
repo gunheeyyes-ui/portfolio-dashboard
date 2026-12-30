@@ -29,8 +29,15 @@ const { createRequestHandler, createRoutes } = await import("./server/routes.mjs
 const { loadHoldings } = await import("./public/home-holdings.js");
 const { showFailure } = await import("./public/simulator-view.js");
 
-const handler = createRequestHandler({ routes: createRoutes({}) });
+// What the evening's refresh has stored: /api/simulation answers from it, as on the server.
+let stored = null;
+const handler = createRequestHandler({ routes: createRoutes({ cloudManager: { getSnapshot: () => stored } }) });
+
+// Where the connection comes from, and what whoever passed the request on has added.
 const HERE = { from: "127.0.0.1" };
+const ELSEWHERE = { from: "192.0.2.10" };
+const PASSED_ON = { ...HERE, headers: { "x-forwarded-for": "192.0.2.10" } }; // by Funnel or another proxy
+const NAMED = { ...HERE, headers: { ...PASSED_ON.headers, "tailscale-user-login": "made-up-user" } }; // by tailscale serve
 
 /** Asks the routes the way a device at that address would. */
 async function ask(url, { from, headers = {} } = HERE) {
@@ -161,31 +168,54 @@ test("prices made up by an earlier version stay off the screen until its saved s
   assert.match((await panel()).rows[0], /^시험넷 900004 .* 3일 - - -$/);
 });
 
-test("without a password the holdings go to this computer only, and a page elsewhere says why", async (t) => {
+/** The addresses that give the owner's holdings away, once both have some to give. */
+async function holdingsAddresses(t) {
+  const refreshed = await (await ask("/api/snapshot?live=1&t=1")).json(); // t: not the balance of the test before
+  stored = { portfolio: refreshed, marketScreener: { rows: {} } };
+  t.after(() => { stored = null; });
+  return ["/api/snapshot?live=1", "/api/snapshot?live=0&cached=1", "/api/simulation"];
+}
+
+test("without a password the holdings go to this computer and to a visitor Tailscale names; a page elsewhere says why not", async (t) => {
   const answers = madeUpBroker(t);
-  const said = "비밀번호를 정해야 다른 기기에서 볼 수 있습니다.";
-  const elsewhere = { from: "192.0.2.10" };
-  const passedOn = { from: "127.0.0.1", headers: { "x-forwarded-for": "192.0.2.10" } };
-  for (const url of ["/api/snapshot?live=1", "/api/snapshot?live=0&cached=1", "/api/simulation"]) {
-    for (const who of [elsewhere, { from: "::ffff:192.0.2.10" }, passedOn, { from: undefined }]) {
+  const said = "비밀번호를 정하거나 사설망(Tailscale) 주소로 열어야 다른 기기에서 볼 수 있습니다.";
+  const seen = [HERE, { from: "::1" }, { from: "::ffff:127.0.0.1" }, NAMED];
+  const turnedAway = [
+    ELSEWHERE, { from: "::ffff:192.0.2.10" }, { from: undefined }, PASSED_ON,
+    { ...HERE, headers: { ...PASSED_ON.headers, "tailscale-user-login": "" } },
+    { ...ELSEWHERE, headers: { "tailscale-user-login": "made-up-user" } }, { ...ELSEWHERE, headers: NAMED.headers }
+  ];
+  for (const url of await holdingsAddresses(t)) {
+    for (const who of seen) {
       const answer = await ask(url, who);
-      assert.deepEqual([answer.status, await answer.json()], [403, { error: "PASSWORD_REQUIRED", message: said }], `${url} ${who.from}`);
+      assert.equal(answer.status, 200, `${url} ${JSON.stringify(who)}`);
+      assert.match(await answer.text(), /"code":"900001"/, url);
+    }
+    for (const who of turnedAway) {
+      const answer = await ask(url, who);
+      assert.deepEqual([answer.status, await answer.json()], [403, { error: "PASSWORD_REQUIRED", message: said }], `${url} ${JSON.stringify(who)}`);
     }
   }
-  for (const from of ["127.0.0.1", "::1", "::ffff:127.0.0.1"]) {
-    assert.equal((await (await ask("/api/snapshot?live=1&t=1", { from })).json()).rows[0].code, "900001", from);
-  }
 
-  answers.visitor = passedOn;
+  answers.visitor = NAMED;
+  assert.equal((await panel()).rows.length, 1, "the owner's phone");
+  answers.visitor = PASSED_ON;
   assert.deepEqual(await panel(), { problem: said, source: "", facts: "", rows: [] });
   showFailure("#oldFailure", "옛 방식 기록을", false, Object.assign(new Error("raw"), { status: 403 }));
   assert.equal(element("#oldFailure").textContent, said);
+});
 
+test("with a password everyone logs in, a visitor Tailscale names too", async (t) => {
+  madeUpBroker(t);
+  const addresses = await holdingsAddresses(t);
   process.env.DASHBOARD_PASSWORD = "only-test";
   t.after(() => { delete process.env.DASHBOARD_PASSWORD; });
-  const authorization = `Basic ${Buffer.from("lab-user:only-test").toString("base64")}`;
-  for (const who of [HERE, elsewhere, passedOn]) {
-    assert.equal((await ask("/api/snapshot?live=1", who)).status, 401);
-    assert.equal((await ask("/api/snapshot?live=1", { ...who, headers: { ...who.headers, authorization } })).status, 200);
+  const login = (password) => ({ authorization: `Basic ${Buffer.from(`lab-user:${password}`).toString("base64")}` });
+  for (const url of addresses) {
+    for (const who of [HERE, ELSEWHERE, PASSED_ON, NAMED]) {
+      const statuses = [];
+      for (const extra of [{}, login("wrong"), login("only-test")]) statuses.push((await ask(url, { ...who, headers: { ...who.headers, ...extra } })).status);
+      assert.deepEqual(statuses, [401, 401, 200], `${url} ${JSON.stringify(who)}`);
+    }
   }
 });

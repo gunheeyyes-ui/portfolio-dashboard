@@ -50,7 +50,7 @@ function forceParam(url) {
  *   login              "none" (public), "text" or "json" (shape of the 401 answer)
  *   failure            error code when a handler throws without a message
  *   authFirst          answer 401 before 405; the other JSON routes do the opposite
- *   holdings           the answer names the owner's holdings: 403 for other devices while no password is set
+ *   holdings           the answer names the owner's holdings: 403 for whoever mayReadHoldings() turns away
  * A route with GET/POST answers any other method with 405; `any` ignores the method.
  */
 const INDEX_ASK_MS = 5 * 60 * 1000;
